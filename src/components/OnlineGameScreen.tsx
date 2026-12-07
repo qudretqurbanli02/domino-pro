@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -387,7 +387,7 @@ export function OnlineGameScreen({
   if (!room || room.status === 'waiting' || !gs) {
     return (
       <div
-        className={`min-h-screen bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
+        className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
       >
         <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/40 p-6 shadow-2xl space-y-5">
           <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto" />
@@ -458,7 +458,7 @@ export function OnlineGameScreen({
 
   return (
     <div
-      className={`min-h-screen bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
+      className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
       {/* Üst Panel */}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">

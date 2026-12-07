@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -475,7 +475,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   return (
     <div
-      className={`min-h-screen bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
+      className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
       {/* Üst Panel */}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
