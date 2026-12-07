@@ -45,6 +45,21 @@ interface GameScreenProps {
   tableBorder: string
 }
 
+const SHUFFLE_OFFSETS = [
+  { x: [-58, 46, -24, 0], y: [-22, 18, -10, 0], r: [-18, 14, -8, 0] },
+  { x: [54, -42, 20, 0], y: [20, -16, 12, 0], r: [16, -20, 9, 0] },
+  { x: [-36, 62, -18, 0], y: [24, -20, 8, 0], r: [-12, 22, -6, 0] },
+  { x: [42, -56, 26, 0], y: [-26, 14, -12, 0], r: [20, -15, 10, 0] },
+  { x: [-64, 34, -28, 0], y: [12, -24, 14, 0], r: [-24, 12, -10, 0] },
+  { x: [60, -38, 22, 0], y: [-14, 22, -8, 0], r: [14, -22, 7, 0] },
+  { x: [-28, 52, -16, 0], y: [-28, 16, -14, 0], r: [-16, 18, -9, 0] },
+  { x: [32, -48, 18, 0], y: [26, -18, 10, 0], r: [22, -14, 8, 0] },
+  { x: [-48, 40, -20, 0], y: [16, -22, 12, 0], r: [-20, 16, -7, 0] },
+  { x: [46, -44, 16, 0], y: [-18, 20, -10, 0], r: [18, -18, 6, 0] },
+  { x: [-22, 36, -12, 0], y: [22, -12, 6, 0], r: [-10, 14, -5, 0] },
+  { x: [26, -34, 14, 0], y: [-20, 12, -6, 0], r: [12, -16, 5, 0] },
+]
+
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const { t } = useTranslation()
   const {
@@ -85,7 +100,28 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
   const [matchOver, setMatchOver] = useState(false)
 
+  // Intro Shuffle & Alternating Deal Animation State
+  const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('shuffling')
+  const [flyingTarget, setFlyingTarget] = useState<{
+    id: number
+    to: 'player' | 'opponent'
+  } | null>(null)
+  const [undealtCount, setUndealtCount] = useState(14)
+
   const botTimerRef = useRef<number | null>(null)
+  const shuffleTimerRef = useRef<number | null>(null)
+  const dealIntervalRef = useRef<number | null>(null)
+
+  const clearIntroTimers = useCallback(() => {
+    if (shuffleTimerRef.current) {
+      window.clearTimeout(shuffleTimerRef.current)
+      shuffleTimerRef.current = null
+    }
+    if (dealIntervalRef.current) {
+      window.clearInterval(dealIntervalRef.current)
+      dealIntervalRef.current = null
+    }
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -106,6 +142,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       if (botTimerRef.current) {
         window.clearTimeout(botTimerRef.current)
       }
+      clearIntroTimers()
+
       const dealt = dealVariantRound(dominoVariant)
       setRoundNumber(nextRoundNum)
       if (resetMatch) {
@@ -113,9 +151,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         setOpponentScore(0)
         setMatchOver(false)
       }
-      setPlayerHand(dealt.playerHand)
-      setOpponentHand(dealt.opponentHand)
-      setBazaar(dealt.bazaar)
+
+      setPlayerHand([])
+      setOpponentHand([])
+      setBazaar([])
       setRootTile(null)
       setLeftArm([])
       setRightArm([])
@@ -125,16 +164,58 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setSelectedTileId(null)
       setRoundSummary(null)
       setTurn(dealt.starter)
+
+      const totalToDeal = dealt.playerHand.length + dealt.opponentHand.length
+      setUndealtCount(totalToDeal)
+      setFlyingTarget(null)
+      setDealPhase('shuffling')
+
+      // Mərhələ 1: Daşlar masanın üzərində o yan-bu yana qarışır (1.25 san)
+      shuffleTimerRef.current = window.setTimeout(() => {
+        setDealPhase('dealing')
+        let step = 0
+
+        // Mərhələ 2: Bir oyunçuya, bir rəqibə növbə ilə paylanır
+        dealIntervalRef.current = window.setInterval(() => {
+          if (step >= totalToDeal) {
+            if (dealIntervalRef.current) {
+              window.clearInterval(dealIntervalRef.current)
+              dealIntervalRef.current = null
+            }
+            setFlyingTarget(null)
+            setBazaar(dealt.bazaar)
+            setDealPhase('ready')
+            return
+          }
+
+          const isPlayerTurnToReceive = step % 2 === 0
+          const cardIdx = Math.floor(step / 2)
+
+          playDrawSound(soundEnabled)
+          setUndealtCount(totalToDeal - step - 1)
+
+          if (isPlayerTurnToReceive && dealt.playerHand[cardIdx]) {
+            setFlyingTarget({ id: step, to: 'player' })
+            setPlayerHand((prev) => [...prev, dealt.playerHand[cardIdx]])
+          } else if (!isPlayerTurnToReceive && dealt.opponentHand[cardIdx]) {
+            setFlyingTarget({ id: step, to: 'opponent' })
+            setOpponentHand((prev) => [...prev, dealt.opponentHand[cardIdx]])
+          }
+
+          step += 1
+        }, 95)
+      }, 1250)
     },
-    [dominoVariant],
+    [dominoVariant, clearIntroTimers, soundEnabled],
   )
 
   useEffect(() => {
     startRound(1, true)
     return () => {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+      clearIntroTimers()
     }
-  }, [startRound])
+  }, [startRound, clearIntroTimers])
 
   const finishRound = useCallback(
     (
@@ -340,7 +421,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   )
 
   useEffect(() => {
-    if (turn !== 'opponent' || roundSummary) return
+    if (dealPhase !== 'ready' || turn !== 'opponent' || roundSummary) return
 
     botTimerRef.current = window.setTimeout(() => {
       const action = chooseBotAction(
@@ -383,6 +464,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
     }
   }, [
+    dealPhase,
     turn,
     roundSummary,
     botDifficulty,
@@ -399,7 +481,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   ])
 
   const handleSelectPlayerTile = (tile: DominoTileData) => {
-    if (turn !== 'player' || roundSummary) return
+    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary) return
     const sides = getPlayableSides(tile, leftEnd, rightEnd)
     if (sides.length === 0) {
       playInvalidSound(soundEnabled)
@@ -421,7 +503,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   }
 
   const handlePlayerDraw = () => {
-    if (turn !== 'player' || roundSummary || bazaar.length === 0) return
+    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary || bazaar.length === 0) return
     playDrawSound(soundEnabled)
     const [drawn, ...rest] = bazaar
     setBazaar(rest)
@@ -432,7 +514,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   }
 
   const handlePlayerPass = () => {
-    if (turn !== 'player' || roundSummary || bazaar.length > 0) return
+    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary || bazaar.length > 0) return
     if (!hasAnyLegalMove(opponentHand, leftEnd, rightEnd)) {
       const pPips = calculateHandPips(playerHand)
       const oPips = calculateHandPips(opponentHand)
@@ -454,24 +536,28 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
   const validDropSides = useMemo(
     () =>
-      selectedTile && turn === 'player' && !roundSummary
+      dealPhase === 'ready' && selectedTile && turn === 'player' && !roundSummary
         ? getPlayableSides(selectedTile, leftEnd, rightEnd)
         : [],
-    [selectedTile, turn, roundSummary, leftEnd, rightEnd],
+    [dealPhase, selectedTile, turn, roundSummary, leftEnd, rightEnd],
   )
 
   const playerCanMove = hasAnyLegalMove(playerHand, leftEnd, rightEnd)
 
   const statusBanner =
-    turn === 'opponent'
-      ? t('bot_thinking')
-      : validDropSides.length > 0
-        ? t('choose_side_hint')
-        : playerCanMove
-          ? t('tap_playable_hint')
-          : bazaar.length > 0
-            ? t('draw_tile')
-            : t('pass_turn')
+    dealPhase === 'shuffling'
+      ? 'Daşlar qarışdırılır...'
+      : dealPhase === 'dealing'
+        ? 'Daşlar paylanır...'
+        : turn === 'opponent'
+          ? t('bot_thinking')
+          : validDropSides.length > 0
+            ? t('choose_side_hint')
+            : playerCanMove
+              ? t('tap_playable_hint')
+              : bazaar.length > 0
+                ? t('draw_tile')
+                : t('pass_turn')
 
   return (
     <div
@@ -526,7 +612,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
-            turn === 'opponent'
+            dealPhase === 'ready' && turn === 'opponent'
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
           }`}
@@ -540,16 +626,22 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </span>
         </div>
 
-        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5">
+        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5 min-h-[76px] items-center">
           {opponentHand.map((tile) => (
-            <DominoTile
+            <motion.div
               key={tile.id}
-              top={tile.a}
-              bottom={tile.b}
-              theme={tileTheme}
-              size="sm"
-              faceDown
-            />
+              initial={{ opacity: 0, y: 28, scale: 0.75 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+            >
+              <DominoTile
+                top={tile.a}
+                bottom={tile.b}
+                theme={tileTheme}
+                size="sm"
+                faceDown
+              />
+            </motion.div>
           ))}
         </div>
       </div>
@@ -582,19 +674,112 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         )}
       </AnimatePresence>
 
-      {/* Oyun Masası */}
-      <GameBoard
-        rootTile={rootTile}
-        leftArm={leftArm}
-        rightArm={rightArm}
-        latestTileId={latestTileId}
-        tileTheme={tileTheme}
-        tableBorderClass={tableBorder}
-        validDropSides={validDropSides}
-        onSelectDropSide={(side) => executeMove('player', selectedTile!, side)}
-        statusBanner={statusBanner}
-        isPlayerTurn={turn === 'player' && !roundSummary}
-      />
+      {/* Oyun Masası + Qarışma və Paylanma Animasiyası */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <GameBoard
+          rootTile={rootTile}
+          leftArm={leftArm}
+          rightArm={rightArm}
+          latestTileId={latestTileId}
+          tileTheme={tileTheme}
+          tableBorderClass={tableBorder}
+          validDropSides={validDropSides}
+          onSelectDropSide={(side) => executeMove('player', selectedTile!, side)}
+          statusBanner={statusBanner}
+          isPlayerTurn={dealPhase === 'ready' && turn === 'player' && !roundSummary}
+        />
+
+        {/* Masada Daşların Qarışması və Növbə ilə Paylanması */}
+        <AnimatePresence>
+          {dealPhase !== 'ready' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center"
+            >
+              <div className="relative w-64 h-48 flex items-center justify-center">
+                {dealPhase === 'shuffling' &&
+                  SHUFFLE_OFFSETS.map((cfg, idx) => (
+                    <motion.div
+                      key={idx}
+                      initial={{ x: 0, y: 0, rotate: 0, scale: 0.9 }}
+                      animate={{
+                        x: cfg.x,
+                        y: cfg.y,
+                        rotate: cfg.r,
+                        scale: [0.95, 1.03, 0.98, 1],
+                      }}
+                      transition={{
+                        duration: 1.15,
+                        ease: 'easeInOut',
+                        times: [0, 0.35, 0.72, 1],
+                      }}
+                      className="absolute"
+                    >
+                      <DominoTile
+                        top={0}
+                        bottom={0}
+                        theme={tileTheme}
+                        size="sm"
+                        faceDown
+                      />
+                    </motion.div>
+                  ))}
+
+                {dealPhase === 'dealing' && (
+                  <>
+                    {/* Mərkəzdə qalan paylanmamış daş yığını */}
+                    {Array.from({ length: Math.min(6, undealtCount) }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          transform: `translate(${(idx - 2.5) * 3}px, ${(idx - 2.5) * -2}px) rotate(${(idx - 2.5) * 4}deg)`,
+                        }}
+                        className="absolute"
+                      >
+                        <DominoTile
+                          top={0}
+                          bottom={0}
+                          theme={tileTheme}
+                          size="sm"
+                          faceDown
+                        />
+                      </div>
+                    ))}
+
+                    {/* Bir oyunçuya, bir rəqibə uçan daş animasiyası */}
+                    {flyingTarget && (
+                      <motion.div
+                        key={flyingTarget.id}
+                        initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                        animate={{
+                          x: flyingTarget.to === 'player' ? -14 : 14,
+                          y: flyingTarget.to === 'player' ? 165 : -165,
+                          scale: 0.78,
+                          opacity: 0.15,
+                          rotate: flyingTarget.to === 'player' ? -12 : 12,
+                        }}
+                        transition={{ duration: 0.14, ease: 'easeOut' }}
+                        className="absolute z-20"
+                      >
+                        <DominoTile
+                          top={0}
+                          bottom={0}
+                          theme={tileTheme}
+                          size="sm"
+                          faceDown
+                        />
+                      </motion.div>
+                    )}
+                  </>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Oyunçunun Əli */}
       <div className="max-w-4xl w-full mx-auto">
@@ -613,7 +798,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            {turn === 'player' &&
+            {dealPhase === 'ready' &&
+              turn === 'player' &&
               !roundSummary &&
               !playerCanMove &&
               bazaar.length > 0 && (
@@ -627,7 +813,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 </button>
               )}
 
-            {turn === 'player' &&
+            {dealPhase === 'ready' &&
+              turn === 'player' &&
               !roundSummary &&
               !playerCanMove &&
               bazaar.length === 0 && (
@@ -657,20 +844,27 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         <div className="flex items-end justify-center gap-1.5 sm:gap-2 pb-1 pt-3 overflow-x-auto min-h-[104px]">
           {playerHand.map((tile) => {
             const playable =
+              dealPhase === 'ready' &&
               turn === 'player' &&
               !roundSummary &&
               canPlayTile(tile, leftEnd, rightEnd)
             return (
-              <DominoTile
+              <motion.div
                 key={tile.id}
-                top={tile.a}
-                bottom={tile.b}
-                theme={tileTheme}
-                size="md"
-                playable={playable}
-                selected={selectedTileId === tile.id}
-                onClick={() => handleSelectPlayerTile(tile)}
-              />
+                initial={{ opacity: 0, y: -32, scale: 0.78 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              >
+                <DominoTile
+                  top={tile.a}
+                  bottom={tile.b}
+                  theme={tileTheme}
+                  size="md"
+                  playable={playable}
+                  selected={selectedTileId === tile.id}
+                  onClick={() => handleSelectPlayerTile(tile)}
+                />
+              </motion.div>
             )
           })}
         </div>
