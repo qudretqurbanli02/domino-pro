@@ -1160,6 +1160,29 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     <div
       className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
+      {lastWinningTileAnim && (
+        <motion.div
+          key={lastWinningTileAnim.id}
+          initial={{
+            x: 0,
+            y: lastWinningTileAnim.from === 'player' ? 170 : -170,
+            scale: 0.8,
+            opacity: 1,
+          }}
+          animate={{
+            x: [0, 0, lastWinningTileAnim.side === 'left' ? -100 : lastWinningTileAnim.side === 'right' ? 100 : 0],
+            y: [lastWinningTileAnim.from === 'player' ? 170 : -170, 0, 0],
+            scale: [0.8, 1.9, 1.05],
+            opacity: [1, 1, 0],
+          }}
+          transition={{ duration: 1.25, times: [0, 0.52, 1], ease: [0.22, 1, 0.36, 1] }}
+          className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center"
+        >
+          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.75)]">
+            <DominoTile top={lastWinningTileAnim.a} bottom={lastWinningTileAnim.b} theme={tileTheme} size="md" />
+          </div>
+        </motion.div>
+      )}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
         <button
           type="button"
