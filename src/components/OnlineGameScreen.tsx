@@ -307,28 +307,49 @@ export function OnlineGameScreen({
       }
     }
 
-    try {
-      window.localStorage.setItem('domino_active_room_id', roomId)
-    } catch {
-      // ignore storage errors
-    }
-
     const initLoad = async () => {
       const initial = await fetchRoomById(roomId)
       if (!active) return
+      const updatedMs = initial?.updated_at
+        ? new Date(initial.updated_at).getTime()
+        : 0
+      const isStale = updatedMs > 0 && Date.now() - updatedMs > 5 * 60 * 1000
+
       if (
         !initial ||
         initial.status === 'finished' ||
-        initial.game_state?.closedByOpponent
+        initial.game_state?.closedByOpponent ||
+        initial.game_state?.matchOver ||
+        isStale
       ) {
         try {
-          window.localStorage.removeItem('domino_active_room_id')
+          window.localStorage.removeItem('domino_live_match_v2')
+          window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
         } catch {
           // ignore storage errors
+        }
+        if (initial && initial.status !== 'finished') {
+          void closeRoom(initial.id)
         }
         setActiveRoomId(null)
         setScreen('home')
         return
+      }
+
+      const currentUid = useAppStore.getState().user?.id
+      if (currentUid) {
+        try {
+          window.localStorage.setItem(
+            'domino_live_match_v2',
+            JSON.stringify({
+              roomId,
+              userId: currentUid,
+              timestamp: Date.now(),
+            }),
+          )
+        } catch {
+          // ignore storage errors
+        }
       }
       setRoom(initial)
     }
@@ -602,7 +623,7 @@ export function OnlineGameScreen({
     if (!roomId || typeof window === 'undefined') return
     try {
       if (room?.status === 'finished' || gs?.matchOver || gs?.closedByOpponent) {
-        window.localStorage.removeItem('domino_active_room_id')
+        window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
       } else {
         window.localStorage.setItem('domino_active_room_id', roomId)
       }
@@ -612,6 +633,12 @@ export function OnlineGameScreen({
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
 
   const handleLeaveRoom = async () => {
+    try {
+      window.localStorage.removeItem('domino_live_match_v2')
+      window.localStorage.removeItem('domino_active_room_id')
+    } catch {
+      // ignore storage errors
+    }
     if (room && gs) {
       const nextState: OnlineGameState = {
         ...gs,
@@ -623,7 +650,7 @@ export function OnlineGameScreen({
       await closeRoom(room.id)
     }
     try {
-      window.localStorage.removeItem('domino_active_room_id')
+      window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
     } catch {
       // ignore storage errors
     }

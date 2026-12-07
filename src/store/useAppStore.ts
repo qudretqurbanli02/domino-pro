@@ -122,27 +122,55 @@ async function loadOrCreateProfile(
   return created
 }
 
-const ACTIVE_ROOM_STORAGE_KEY = 'domino_active_room_id'
+const LIVE_MATCH_STORAGE_KEY = 'domino_live_match_v2'
 const GUEST_USER_STORAGE_KEY = 'domino_guest_user'
+const MAX_ROOM_IDLE_MS = 5 * 60 * 1000
 
-function saveActiveRoomStorage(roomId: string | null) {
+interface StoredMatchSession {
+  roomId: string
+  userId: string
+  timestamp: number
+}
+
+function saveActiveRoomStorage(roomId: string | null, userId?: string) {
   if (typeof window === 'undefined') return
   try {
-    if (roomId) {
-      window.localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, roomId)
+    window.localStorage.removeItem('domino_active_room_id')
+    if (roomId && userId) {
+      const payload: StoredMatchSession = {
+        roomId,
+        userId,
+        timestamp: Date.now(),
+      }
+      window.localStorage.setItem(LIVE_MATCH_STORAGE_KEY, JSON.stringify(payload))
     } else {
-      window.localStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY)
+      window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
     }
   } catch {
     // ignore storage errors
   }
 }
 
-function readActiveRoomStorage(): string | null {
+function readActiveRoomStorage(expectedUserId?: string): string | null {
   if (typeof window === 'undefined') return null
   try {
-    return window.localStorage.getItem(ACTIVE_ROOM_STORAGE_KEY)
+    window.localStorage.removeItem('domino_active_room_id')
+    const raw = window.localStorage.getItem(LIVE_MATCH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredMatchSession
+    if (
+      !parsed ||
+      !parsed.roomId ||
+      !parsed.userId ||
+      (expectedUserId && parsed.userId !== expectedUserId) ||
+      Date.now() - Number(parsed.timestamp || 0) > MAX_ROOM_IDLE_MS
+    ) {
+      window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
+      return null
+    }
+    return parsed.roomId
   } catch {
+    window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
     return null
   }
 }
@@ -181,54 +209,39 @@ function readGuestUserStorage(): UserProfile | null {
 async function checkRestorableRoomId(userId?: string): Promise<string | null> {
   if (!userId) return null
 
-  const savedRoomId = readActiveRoomStorage()
-  if (savedRoomId) {
-    if (!supabase) return savedRoomId
-    const { data: roomRow } = await supabase
-      .from('game_rooms')
-      .select('*')
-      .eq('id', savedRoomId)
-      .maybeSingle()
+  const savedRoomId = readActiveRoomStorage(userId)
+  if (!savedRoomId) return null
+  if (!supabase) return savedRoomId
 
-    const closed = Boolean(
-      (roomRow?.game_state as { closedByOpponent?: boolean } | null)
-        ?.closedByOpponent,
-    )
-
-    if (
-      roomRow &&
-      roomRow.status !== 'finished' &&
-      !closed &&
-      (roomRow.host_id === userId || roomRow.guest_id === userId)
-    ) {
-      return roomRow.id as string
-    }
-    saveActiveRoomStorage(null)
-  }
-
-  if (!supabase) return null
-
-  const { data: recentRooms } = await supabase
+  const { data: roomRow } = await supabase
     .from('game_rooms')
     .select('*')
-    .or(`host_id.eq.${userId},guest_id.eq.${userId}`)
-    .in('status', ['waiting', 'playing'])
-    .limit(5)
+    .eq('id', savedRoomId)
+    .maybeSingle()
 
-  if (recentRooms && recentRooms.length > 0) {
-    const activeRoom = recentRooms.find((r) => {
-      const closed = Boolean(
-        (r.game_state as { closedByOpponent?: boolean } | null)
-          ?.closedByOpponent,
-      )
-      return !closed
-    })
-    if (activeRoom) {
-      saveActiveRoomStorage(activeRoom.id as string)
-      return activeRoom.id as string
-    }
+  const gs = roomRow?.game_state as {
+    closedByOpponent?: boolean
+    matchOver?: boolean
+  } | null
+
+  const updatedMs = roomRow?.updated_at
+    ? new Date(roomRow.updated_at as string).getTime()
+    : 0
+  const isFresh = updatedMs > 0 && Date.now() - updatedMs < MAX_ROOM_IDLE_MS
+
+  if (
+    roomRow &&
+    roomRow.status !== 'finished' &&
+    !gs?.closedByOpponent &&
+    !gs?.matchOver &&
+    isFresh &&
+    (roomRow.host_id === userId || roomRow.guest_id === userId)
+  ) {
+    saveActiveRoomStorage(roomRow.id as string, userId)
+    return roomRow.id as string
   }
 
+  saveActiveRoomStorage(null)
   return null
 }
 
@@ -311,10 +324,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setScreen: (screen) => set({ screen }),
 
-  setActiveRoomId: (activeRoomId) => {
-    saveActiveRoomStorage(activeRoomId)
-    set({ activeRoomId })
-  },
+  setActiveRoomId: (activeRoomId) => { saveActiveRoomStorage(activeRoomId, get().user?.id); set({ activeRoomId }) },
 
   setLanguage: (language) => {
     void i18n.changeLanguage(language)
