@@ -142,9 +142,9 @@ function saveActiveRoomStorage(roomId: string | null, userId?: string) {
         userId,
         timestamp: Date.now(),
       }
-      window.localStorage.setItem(LIVE_MATCH_STORAGE_KEY, JSON.stringify(payload))
+      window.sessionStorage.setItem(LIVE_MATCH_STORAGE_KEY, JSON.stringify(payload))
     } else {
-      window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
+      window.sessionStorage.removeItem(LIVE_MATCH_STORAGE_KEY); window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
     }
   } catch {
     // ignore storage errors
@@ -155,7 +155,7 @@ function readActiveRoomStorage(expectedUserId?: string): string | null {
   if (typeof window === 'undefined') return null
   try {
     window.localStorage.removeItem('domino_active_room_id')
-    const raw = window.localStorage.getItem(LIVE_MATCH_STORAGE_KEY)
+    const raw = window.sessionStorage.getItem(LIVE_MATCH_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredMatchSession
     if (
@@ -165,12 +165,12 @@ function readActiveRoomStorage(expectedUserId?: string): string | null {
       (expectedUserId && parsed.userId !== expectedUserId) ||
       Date.now() - Number(parsed.timestamp || 0) > MAX_ROOM_IDLE_MS
     ) {
-      window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
+      window.sessionStorage.removeItem(LIVE_MATCH_STORAGE_KEY); window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
       return null
     }
     return parsed.roomId
   } catch {
-    window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(LIVE_MATCH_STORAGE_KEY); window.localStorage.removeItem(LIVE_MATCH_STORAGE_KEY)
     return null
   }
 }
@@ -258,7 +258,7 @@ interface StoredBotMeta {
 function readRestorableBotMatch(): StoredBotMeta | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.localStorage.getItem(BOT_MATCH_STORAGE_KEY)
+    const raw = window.sessionStorage.getItem(BOT_MATCH_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredBotMeta
     if (
@@ -266,12 +266,12 @@ function readRestorableBotMatch(): StoredBotMeta | null {
       parsed.matchOver ||
       Date.now() - Number(parsed.savedAt || 0) > MAX_BOT_IDLE_MS
     ) {
-      window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
       return null
     }
     return parsed
   } catch {
-    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
     return null
   }
 }
@@ -279,7 +279,7 @@ function readRestorableBotMatch(): StoredBotMeta | null {
 function clearBotMatchStorage() {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
   } catch {
     // ignore storage errors
   }

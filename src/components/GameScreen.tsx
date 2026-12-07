@@ -139,7 +139,7 @@ interface StoredBotGameState {
 function saveBotMatch(state: StoredBotGameState) {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(BOT_MATCH_STORAGE_KEY, JSON.stringify(state))
+    window.sessionStorage.setItem(BOT_MATCH_STORAGE_KEY, JSON.stringify(state))
   } catch {
     // ignore storage errors
   }
@@ -148,7 +148,7 @@ function saveBotMatch(state: StoredBotGameState) {
 function readSavedBotMatch(): StoredBotGameState | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.localStorage.getItem(BOT_MATCH_STORAGE_KEY)
+    const raw = window.sessionStorage.getItem(BOT_MATCH_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredBotGameState
     if (
@@ -158,12 +158,12 @@ function readSavedBotMatch(): StoredBotGameState | null {
       !Array.isArray(parsed.playerHand) ||
       !Array.isArray(parsed.opponentHand)
     ) {
-      window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
       return null
     }
     return parsed
   } catch {
-    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
     return null
   }
 }
@@ -171,7 +171,7 @@ function readSavedBotMatch(): StoredBotGameState | null {
 function clearSavedBotMatch() {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
   } catch {
     // ignore storage errors
   }
@@ -218,6 +218,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
+  const botMatchOverRef = useRef(false)
+  botMatchOverRef.current = matchOver
+  const hasPushedBotHistoryRef = useRef(false)
   const [botTurnSecondsLeft, setBotTurnSecondsLeft] = useState(30)
 
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
@@ -1068,6 +1071,31 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const playerLeftTiles = roundSummary?.playerRemainingTiles ?? playerHand
   const oppLeftTiles = roundSummary?.opponentRemainingTiles ?? opponentHand
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+
+    if (!hasPushedBotHistoryRef.current) {
+      window.history.pushState({ dominoBotGuard: true }, '')
+      hasPushedBotHistoryRef.current = true
+    }
+
+    const handlePopState = () => {
+      if (botMatchOverRef.current) {
+        hasPushedBotHistoryRef.current = false
+        clearSavedBotMatch()
+        setScreen('home')
+        return
+      }
+      window.history.pushState({ dominoBotGuard: true }, '')
+      setShowExitConfirm(true)
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [setScreen])
+
   const requestLeaveBotMatch = () => {
     if (matchOver) {
       clearSavedBotMatch()
@@ -1731,6 +1759,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 type="button"
                 onClick={() => {
                   setShowExitConfirm(false)
+                  if (hasPushedBotHistoryRef.current && typeof window !== 'undefined') {
+                    hasPushedBotHistoryRef.current = false
+                    window.history.replaceState(null, '')
+                  }
                   clearSavedBotMatch()
                   setScreen('home')
                 }}

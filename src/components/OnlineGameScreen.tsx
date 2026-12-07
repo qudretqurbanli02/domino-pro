@@ -139,6 +139,8 @@ export function OnlineGameScreen({
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
+  const onlineMatchEndedRef = useRef(false)
+  const hasPushedHistoryGuardRef = useRef(false)
 
   const [onlineUndoFlight, setOnlineUndoFlight] =
     useState<OnlineUndoFlight | null>(null)
@@ -330,8 +332,8 @@ export function OnlineGameScreen({
         isStale
       ) {
         try {
-          window.localStorage.removeItem('domino_live_match_v2')
-          window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
+          window.sessionStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_live_match_v2')
+          window.sessionStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
         } catch {
           // ignore storage errors
         }
@@ -346,7 +348,7 @@ export function OnlineGameScreen({
       const currentUid = useAppStore.getState().user?.id
       if (currentUid) {
         try {
-          window.localStorage.setItem(
+          window.sessionStorage.setItem(
             'domino_live_match_v2',
             JSON.stringify({
               roomId,
@@ -631,7 +633,7 @@ export function OnlineGameScreen({
     if (!roomId || typeof window === 'undefined') return
     try {
       if (room?.status === 'finished' || gs?.matchOver || gs?.closedByOpponent) {
-        window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
+        window.sessionStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
       } else {
         window.localStorage.setItem('domino_active_room_id', roomId)
       }
@@ -639,6 +641,30 @@ export function OnlineGameScreen({
       // ignore storage errors
     }
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+
+    if (!hasPushedHistoryGuardRef.current) {
+      window.history.pushState({ dominoOnlineGuard: true }, '')
+      hasPushedHistoryGuardRef.current = true
+    }
+
+    const handlePopState = () => {
+      if (onlineMatchEndedRef.current) {
+        hasPushedHistoryGuardRef.current = false
+        void handleLeaveRoom()
+        return
+      }
+      window.history.pushState({ dominoOnlineGuard: true }, '')
+      setShowExitConfirm(true)
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [])
 
   const requestLeaveMatch = () => {
     if (!gs || gs.matchOver || gs.closedByOpponent) {
@@ -650,7 +676,7 @@ export function OnlineGameScreen({
 
   const handleLeaveRoom = async () => {
     try {
-      window.localStorage.removeItem('domino_live_match_v2')
+      window.sessionStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_live_match_v2')
       window.localStorage.removeItem('domino_active_room_id')
     } catch {
       // ignore storage errors
@@ -666,9 +692,13 @@ export function OnlineGameScreen({
       await closeRoom(room.id)
     }
     try {
-      window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
+      window.sessionStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_live_match_v2'); window.localStorage.removeItem('domino_active_room_id')
     } catch {
       // ignore storage errors
+    }
+    if (hasPushedHistoryGuardRef.current && typeof window !== 'undefined') {
+      hasPushedHistoryGuardRef.current = false
+      window.history.replaceState(null, '')
     }
     setActiveRoomId(null)
     setScreen('home')
@@ -1484,6 +1514,8 @@ export function OnlineGameScreen({
       gs.turn === oppRole &&
       gs.undoSnapshot,
   )
+
+  onlineMatchEndedRef.current = Boolean(gs.matchOver || gs.closedByOpponent)
 
   const isLowTime =
     dealPhase === 'ready' && !gs.roundSummary && secondsLeft <= 10
