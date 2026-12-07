@@ -1362,20 +1362,6 @@ export function OnlineGameScreen({
             <div className="text-[10px] font-extrabold text-amber-300">
               {t('round_num')} {gs.roundNumber} • #{room.room_code}
             </div>
-            {dealPhase === 'ready' && !gs.roundSummary && (
-              <div
-                className={`mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black shadow ${
-                  isLowTime
-                    ? 'bg-rose-600 text-white animate-pulse ring-2 ring-rose-300'
-                    : isMyTurn
-                      ? 'bg-emerald-500 text-[#052219]'
-                      : 'bg-amber-400/25 text-amber-200'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                <span>{secondsLeft}s</span>
-              </div>
-            )}
           </div>
 
           <div className="text-center">
@@ -1386,17 +1372,34 @@ export function OnlineGameScreen({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleSound}
-          className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer"
-        >
+        <div className="flex items-center gap-1.5 shrink-0">
+          {dealPhase === 'ready' && !gs.roundSummary && (
+            <div
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap ${
+                isLowTime
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : isMyTurn
+                    ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                    : 'bg-black/45 border border-white/15 text-amber-200'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>{secondsLeft}s</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
+          >
           {soundEnabled ? (
             <Volume2 className="w-4 h-4" />
           ) : (
             <VolumeX className="w-4 h-4" />
           )}
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* Canlı Rəqib Paneli */}
