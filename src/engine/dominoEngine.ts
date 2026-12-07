@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   BoardSide,
   DominoTileData,
   DropTargetSlot,
@@ -144,7 +144,7 @@ export function computeSnakeBoardLayout(
   const SHORT = 36
   const GAP = 3
   const HALF_SPAN = isMobile ? 140 : 265
-  const ROW_STEP_Y = 78
+  const ROW_STEP_Y = LONG + GAP
 
   const rendered: RenderedBoardTile[] = []
 
@@ -163,47 +163,74 @@ export function computeSnakeBoardLayout(
     isLatest: latestTileId === rootTile.id,
   })
 
-  // RIGHT ARM (grows right, bends downward, snakes left, etc.)
-  let rCursorX = rootW / 2
-  let rCursorY = 0
+  // RIGHT ARM (grows right, bends downward via vertical bridge tile, then continues horizontally)
+  let rEdgeX = rootW / 2
+  let rRowY = 0
   let rDir: 1 | -1 = 1
+  let rJustTurned = false
   let rightEndVal = rootTile.b
 
   for (const item of rightArm) {
     const isDouble = item.inward === item.outward
+
+    if (rJustTurned) {
+      const w = LONG
+      const cx = rDir === 1 ? rEdgeX + GAP + w / 2 : rEdgeX - GAP - w / 2
+      rEdgeX = rDir === 1 ? cx + w / 2 : cx - w / 2
+
+      rendered.push({
+        id: item.id,
+        displayTop: rDir === 1 ? item.inward : item.outward,
+        displayBottom: rDir === 1 ? item.outward : item.inward,
+        orientation: 'horizontal',
+        cx,
+        cy: rRowY,
+        isLatest: latestTileId === item.id,
+      })
+
+      rJustTurned = false
+      rightEndVal = item.outward
+      continue
+    }
+
     const w = isDouble ? SHORT : LONG
+    const needsTurn =
+      (rDir === 1 && rEdgeX + GAP + w > HALF_SPAN) ||
+      (rDir === -1 && rEdgeX - GAP - w < -HALF_SPAN)
 
-    if (rDir === 1 && rCursorX + GAP + w > HALF_SPAN) {
-      rCursorY += ROW_STEP_Y
-      rDir = -1
-    } else if (rDir === -1 && rCursorX - GAP - w < -HALF_SPAN) {
-      rCursorY += ROW_STEP_Y
-      rDir = 1
+    if (needsTurn) {
+      const bridgeCx =
+        rDir === 1 ? rEdgeX + GAP + SHORT / 2 : rEdgeX - GAP - SHORT / 2
+      const bridgeCy = rRowY + ROW_STEP_Y / 2
+
+      rendered.push({
+        id: item.id,
+        displayTop: item.inward,
+        displayBottom: item.outward,
+        orientation: 'vertical',
+        cx: bridgeCx,
+        cy: bridgeCy,
+        isLatest: latestTileId === item.id,
+      })
+
+      rEdgeX = rDir === 1 ? bridgeCx - SHORT / 2 : bridgeCx + SHORT / 2
+      rRowY += ROW_STEP_Y
+      rDir = rDir === 1 ? -1 : 1
+      rJustTurned = true
+      rightEndVal = item.outward
+      continue
     }
 
-    let cx: number
-    let displayTop: number
-    let displayBottom: number
-
-    if (rDir === 1) {
-      cx = rCursorX + GAP + w / 2
-      rCursorX = cx + w / 2
-      displayTop = item.inward
-      displayBottom = item.outward
-    } else {
-      cx = rCursorX - GAP - w / 2
-      rCursorX = cx - w / 2
-      displayTop = item.outward
-      displayBottom = item.inward
-    }
+    const cx = rDir === 1 ? rEdgeX + GAP + w / 2 : rEdgeX - GAP - w / 2
+    rEdgeX = rDir === 1 ? cx + w / 2 : cx - w / 2
 
     rendered.push({
       id: item.id,
-      displayTop,
-      displayBottom,
+      displayTop: rDir === 1 ? item.inward : item.outward,
+      displayBottom: rDir === 1 ? item.outward : item.inward,
       orientation: isDouble ? 'vertical' : 'horizontal',
       cx,
-      cy: rCursorY,
+      cy: rRowY,
       isLatest: latestTileId === item.id,
     })
 
@@ -211,64 +238,97 @@ export function computeSnakeBoardLayout(
   }
 
   // Compute Right Drop Target Slot
-  let rDropX = rCursorX
-  let rDropY = rCursorY
-  let rDropDir = rDir
-  if (rDropDir === 1 && rDropX + GAP + LONG > HALF_SPAN) {
-    rDropY += ROW_STEP_Y
-    rDropDir = -1
-  } else if (rDropDir === -1 && rDropX - GAP - LONG < -HALF_SPAN) {
-    rDropY += ROW_STEP_Y
-    rDropDir = 1
+  let rDropCx: number
+  let rDropCy: number
+  if (rJustTurned) {
+    rDropCx = rDir === 1 ? rEdgeX + GAP + 26 : rEdgeX - GAP - 26
+    rDropCy = rRowY
+  } else if (rDir === 1 && rEdgeX + GAP + LONG > HALF_SPAN) {
+    rDropCx = rEdgeX + GAP + SHORT / 2
+    rDropCy = rRowY + ROW_STEP_Y / 2
+  } else if (rDir === -1 && rEdgeX - GAP - LONG < -HALF_SPAN) {
+    rDropCx = rEdgeX - GAP - SHORT / 2
+    rDropCy = rRowY + ROW_STEP_Y / 2
+  } else {
+    rDropCx = rDir === 1 ? rEdgeX + GAP + 26 : rEdgeX - GAP - 26
+    rDropCy = rRowY
   }
+
   const rightDropTarget: DropTargetSlot = {
     side: 'right',
-    cx: rDropDir === 1 ? rDropX + GAP + 26 : rDropX - GAP - 26,
-    cy: rDropY,
+    cx: rDropCx,
+    cy: rDropCy,
     expectedValue: rightEndVal,
   }
 
-  // LEFT ARM (grows left, bends upward, snakes right, etc.)
-  let lCursorX = -rootW / 2
-  let lCursorY = 0
+  // LEFT ARM (grows left, bends upward via vertical bridge tile, then continues horizontally)
+  let lEdgeX = -rootW / 2
+  let lRowY = 0
   let lDir: 1 | -1 = -1
+  let lJustTurned = false
   let leftEndVal = rootTile.a
 
   for (const item of leftArm) {
     const isDouble = item.inward === item.outward
+
+    if (lJustTurned) {
+      const w = LONG
+      const cx = lDir === -1 ? lEdgeX - GAP - w / 2 : lEdgeX + GAP + w / 2
+      lEdgeX = lDir === -1 ? cx - w / 2 : cx + w / 2
+
+      rendered.push({
+        id: item.id,
+        displayTop: lDir === -1 ? item.outward : item.inward,
+        displayBottom: lDir === -1 ? item.inward : item.outward,
+        orientation: 'horizontal',
+        cx,
+        cy: lRowY,
+        isLatest: latestTileId === item.id,
+      })
+
+      lJustTurned = false
+      leftEndVal = item.outward
+      continue
+    }
+
     const w = isDouble ? SHORT : LONG
+    const needsTurn =
+      (lDir === -1 && lEdgeX - GAP - w < -HALF_SPAN) ||
+      (lDir === 1 && lEdgeX + GAP + w > HALF_SPAN)
 
-    if (lDir === -1 && lCursorX - GAP - w < -HALF_SPAN) {
-      lCursorY -= ROW_STEP_Y
-      lDir = 1
-    } else if (lDir === 1 && lCursorX + GAP + w > HALF_SPAN) {
-      lCursorY -= ROW_STEP_Y
-      lDir = -1
+    if (needsTurn) {
+      const bridgeCx =
+        lDir === -1 ? lEdgeX - GAP - SHORT / 2 : lEdgeX + GAP + SHORT / 2
+      const bridgeCy = lRowY - ROW_STEP_Y / 2
+
+      rendered.push({
+        id: item.id,
+        displayTop: item.outward,
+        displayBottom: item.inward,
+        orientation: 'vertical',
+        cx: bridgeCx,
+        cy: bridgeCy,
+        isLatest: latestTileId === item.id,
+      })
+
+      lEdgeX = lDir === -1 ? bridgeCx + SHORT / 2 : bridgeCx - SHORT / 2
+      lRowY -= ROW_STEP_Y
+      lDir = lDir === -1 ? 1 : -1
+      lJustTurned = true
+      leftEndVal = item.outward
+      continue
     }
 
-    let cx: number
-    let displayTop: number
-    let displayBottom: number
-
-    if (lDir === -1) {
-      cx = lCursorX - GAP - w / 2
-      lCursorX = cx - w / 2
-      displayTop = item.outward
-      displayBottom = item.inward
-    } else {
-      cx = lCursorX + GAP + w / 2
-      lCursorX = cx + w / 2
-      displayTop = item.inward
-      displayBottom = item.outward
-    }
+    const cx = lDir === -1 ? lEdgeX - GAP - w / 2 : lEdgeX + GAP + w / 2
+    lEdgeX = lDir === -1 ? cx - w / 2 : cx + w / 2
 
     rendered.push({
       id: item.id,
-      displayTop,
-      displayBottom,
+      displayTop: lDir === -1 ? item.outward : item.inward,
+      displayBottom: lDir === -1 ? item.inward : item.outward,
       orientation: isDouble ? 'vertical' : 'horizontal',
       cx,
-      cy: lCursorY,
+      cy: lRowY,
       isLatest: latestTileId === item.id,
     })
 
@@ -276,20 +336,26 @@ export function computeSnakeBoardLayout(
   }
 
   // Compute Left Drop Target Slot
-  let lDropX = lCursorX
-  let lDropY = lCursorY
-  let lDropDir = lDir
-  if (lDropDir === -1 && lDropX - GAP - LONG < -HALF_SPAN) {
-    lDropY -= ROW_STEP_Y
-    lDropDir = 1
-  } else if (lDropDir === 1 && lDropX + GAP + LONG > HALF_SPAN) {
-    lDropY -= ROW_STEP_Y
-    lDropDir = -1
+  let lDropCx: number
+  let lDropCy: number
+  if (lJustTurned) {
+    lDropCx = lDir === -1 ? lEdgeX - GAP - 26 : lEdgeX + GAP + 26
+    lDropCy = lRowY
+  } else if (lDir === -1 && lEdgeX - GAP - LONG < -HALF_SPAN) {
+    lDropCx = lEdgeX - GAP - SHORT / 2
+    lDropCy = lRowY - ROW_STEP_Y / 2
+  } else if (lDir === 1 && lEdgeX + GAP + LONG > HALF_SPAN) {
+    lDropCx = lEdgeX + GAP + SHORT / 2
+    lDropCy = lRowY - ROW_STEP_Y / 2
+  } else {
+    lDropCx = lDir === -1 ? lEdgeX - GAP - 26 : lEdgeX + GAP + 26
+    lDropCy = lRowY
   }
+
   const leftDropTarget: DropTargetSlot = {
     side: 'left',
-    cx: lDropDir === -1 ? lDropX - GAP - 26 : lDropX + GAP + 26,
-    cy: lDropY,
+    cx: lDropCx,
+    cy: lDropCy,
     expectedValue: leftEndVal,
   }
 
