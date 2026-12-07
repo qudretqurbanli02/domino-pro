@@ -157,7 +157,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.9, opacity: 0 }}
                   animate={{ scale: [1, 1.05, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.6 }}
+                  transition={{ repeat: Infinity, duration: 6.4 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 48,
@@ -213,7 +213,7 @@ export function GameBoard({
                             damping: 30,
                             mass: 0.75,
                           }
-                        : { duration: 0.18 }
+                        : { duration: 0.72 }
                     }
                     style={{
                       position: 'absolute',
@@ -244,7 +244,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 5.2 }}
+                  transition={{ repeat: Infinity, duration: 20.8 }}
                   onClick={() => onSelectDropSide('left')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 24,
@@ -262,7 +262,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 5.2 }}
+                  transition={{ repeat: Infinity, duration: 20.8 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.rightDropTarget.cx - 24,
