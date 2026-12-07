@@ -11,6 +11,24 @@ export interface OnlineReactionPayload {
   sentAt: number
 }
 
+export interface UndoSnapshot {
+  hostHand: DominoTileData[]
+  guestHand: DominoTileData[]
+  bazaar: DominoTileData[]
+  rootTile: DominoTileData | null
+  leftArm: PlacedArmTile[]
+  rightArm: PlacedArmTile[]
+  leftEnd: number | null
+  rightEnd: number | null
+  latestTileId: string | null
+}
+
+export interface OnlineUndoRequest {
+  id: string
+  requester: 'host' | 'guest'
+  status: 'pending'
+}
+
 export interface OnlineRoundSummary {
   winner: 'host' | 'guest' | 'draw'
   reason: 'domino' | 'blocked'
@@ -38,6 +56,8 @@ export interface OnlineGameState {
   roundSummary: OnlineRoundSummary | null
   matchOver: boolean
   reaction?: OnlineReactionPayload | null
+  undoSnapshot?: UndoSnapshot | null
+  undoRequest?: OnlineUndoRequest | null
 }
 
 export interface GameRoomRow {
@@ -85,6 +105,8 @@ export function buildInitialOnlineGameState(
     roundSummary: null,
     matchOver: false,
     reaction: null,
+    undoSnapshot: null,
+    undoRequest: null,
   }
 }
 

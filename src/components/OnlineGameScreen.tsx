@@ -9,6 +9,7 @@ import {
   Loader2,
   SkipForward,
   Trophy,
+  Undo2,
   User,
   Volume2,
   VolumeX,
@@ -23,6 +24,7 @@ import {
   type GameRoomRow,
   type OnlineGameState,
   type ReactionEmojiId,
+  type UndoSnapshot,
 } from '../lib/multiplayerApi'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
@@ -96,13 +98,16 @@ export function OnlineGameScreen({
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const recordedMatchRef = useRef(false)
 
-  // Bazar seçim pəncərəsi
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
 
   const isPushingRef = useRef(false)
   const pendingSyncUntilRef = useRef<number>(0)
   const lastOwnTileIdRef = useRef<string | null>(null)
+  const prevUndoReqRef = useRef<{
+    id: string
+    requester: 'host' | 'guest'
+  } | null>(null)
 
   const [activeOppEmoji, setActiveOppEmoji] = useState<{
     id: ReactionEmojiId
@@ -166,16 +171,22 @@ export function OnlineGameScreen({
         const prevGs = prev.game_state
         const nextGs = incoming.game_state
 
+        const isUndoApprovedTransition =
+          prevGs.undoRequest?.status === 'pending' &&
+          !nextGs.undoRequest &&
+          !nextGs.undoSnapshot
+
         if (nextGs.roundNumber === prevGs.roundNumber) {
           const prevBoardCount = getBoardTileCount(prevGs)
           const nextBoardCount = getBoardTileCount(nextGs)
 
-          if (nextBoardCount < prevBoardCount) {
+          if (nextBoardCount < prevBoardCount && !isUndoApprovedTransition) {
             return prev
           }
 
           if (
             Date.now() < pendingSyncUntilRef.current &&
+            !isUndoApprovedTransition &&
             nextBoardCount === prevBoardCount &&
             (nextGs.turn !== prevGs.turn ||
               nextGs.bazaar.length > prevGs.bazaar.length)
@@ -185,6 +196,7 @@ export function OnlineGameScreen({
         }
 
         if (
+          !isUndoApprovedTransition &&
           nextGs.latestTileId &&
           prevGs.latestTileId !== nextGs.latestTileId &&
           lastOwnTileIdRef.current !== nextGs.latestTileId
@@ -252,6 +264,30 @@ export function OnlineGameScreen({
   const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
+
+  // Özəl otaqda göndərilmiş geri alma sorğusunun cavabını izlə
+  useEffect(() => {
+    const currentReq = gs?.undoRequest ?? null
+    const previousReq = prevUndoReqRef.current
+
+    if (
+      previousReq &&
+      previousReq.requester === myRole &&
+      !currentReq &&
+      gs &&
+      !gs.roundSummary
+    ) {
+      if (gs.turn === myRole && !gs.undoSnapshot) {
+        showToast('Dostunuz gedişi geri almağa icazə verdi!')
+      } else if (gs.turn === oppRole) {
+        showToast('Dostunuz geri alma sorğusunu rədd etdi')
+      }
+    }
+
+    prevUndoReqRef.current = currentReq
+      ? { id: currentReq.id, requester: currentReq.requester }
+      : null
+  }, [gs, myRole, oppRole, showToast])
 
   const hasRoundSummary = Boolean(gs?.roundSummary)
   useEffect(() => {
@@ -445,7 +481,6 @@ export function OnlineGameScreen({
     isMyTurn && !playerCanMove && gs && gs.bazaar.length > 0,
   )
 
-  // Növbə bizdədirsə və uyğun daşımız yoxdursa, bazar seçim pəncərəsini avtomatik aç
   useEffect(() => {
     if (!mustDrawFromBazaar) {
       setIsBazaarOpen(false)
@@ -482,6 +517,8 @@ export function OnlineGameScreen({
       hostScore: nextHostScore,
       guestScore: nextGuestScore,
       matchOver: isMatchDone,
+      undoSnapshot: null,
+      undoRequest: null,
       roundSummary: {
         winner,
         reason,
@@ -496,6 +533,18 @@ export function OnlineGameScreen({
 
   const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
     if (!room || !gs || !isMyTurn) return
+
+    const snapshot: UndoSnapshot = {
+      hostHand: [...gs.hostHand],
+      guestHand: [...gs.guestHand],
+      bazaar: [...gs.bazaar],
+      rootTile: gs.rootTile,
+      leftArm: [...gs.leftArm],
+      rightArm: [...gs.rightArm],
+      leftEnd: gs.leftEnd,
+      rightEnd: gs.rightEnd,
+      latestTileId: gs.latestTileId,
+    }
 
     lastOwnTileIdRef.current = tile.id
     playTilePlaceSound(soundEnabled)
@@ -538,6 +587,8 @@ export function OnlineGameScreen({
       rightEnd: nextRightEnd,
       latestTileId: tile.id,
       turn: oppRole,
+      undoSnapshot: room.is_private ? snapshot : null,
+      undoRequest: null,
     }
 
     if (updatedMyHand.length === 0) {
@@ -610,6 +661,8 @@ export function OnlineGameScreen({
       hostHand: isHost ? nextMyHand : gs.hostHand,
       guestHand: !isHost ? nextMyHand : gs.guestHand,
       bazaar: restBazaar,
+      undoSnapshot: null,
+      undoRequest: null,
     }
 
     setRoom({ ...room, game_state: nextState })
@@ -637,6 +690,8 @@ export function OnlineGameScreen({
     let nextState: OnlineGameState = {
       ...gs,
       turn: oppRole,
+      undoSnapshot: null,
+      undoRequest: null,
     }
 
     if (!hasAnyLegalMove(oppCurrentHand, gs.leftEnd, gs.rightEnd)) {
@@ -657,6 +712,72 @@ export function OnlineGameScreen({
       nextState,
       nextState.matchOver ? 'finished' : 'playing',
     )
+  }
+
+  const handleRequestUndo = async () => {
+    if (
+      !room ||
+      !gs ||
+      !room.is_private ||
+      gs.roundSummary ||
+      gs.turn !== oppRole ||
+      !gs.undoSnapshot ||
+      gs.undoRequest
+    ) {
+      return
+    }
+
+    const nextState: OnlineGameState = {
+      ...gs,
+      undoRequest: {
+        id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        requester: myRole,
+        status: 'pending',
+      },
+    }
+
+    setRoom({ ...room, game_state: nextState })
+    await syncStateToServer(room.id, nextState, 'playing')
+  }
+
+  const handleRespondUndo = async (approve: boolean) => {
+    if (
+      !room ||
+      !gs ||
+      !gs.undoRequest ||
+      gs.undoRequest.requester !== oppRole
+    ) {
+      return
+    }
+
+    if (approve && gs.undoSnapshot) {
+      const snap = gs.undoSnapshot
+      const nextState: OnlineGameState = {
+        ...gs,
+        hostHand: snap.hostHand,
+        guestHand: snap.guestHand,
+        bazaar: snap.bazaar,
+        rootTile: snap.rootTile,
+        leftArm: snap.leftArm,
+        rightArm: snap.rightArm,
+        leftEnd: snap.leftEnd,
+        rightEnd: snap.rightEnd,
+        latestTileId: snap.latestTileId,
+        turn: oppRole,
+        undoSnapshot: null,
+        undoRequest: null,
+      }
+      setRoom({ ...room, game_state: nextState })
+      await syncStateToServer(room.id, nextState, 'playing')
+    } else {
+      const nextState: OnlineGameState = {
+        ...gs,
+        undoSnapshot: null,
+        undoRequest: null,
+      }
+      setRoom({ ...room, game_state: nextState })
+      await syncStateToServer(room.id, nextState, 'playing')
+    }
   }
 
   const handleNextOnlineRound = async () => {
@@ -774,6 +895,14 @@ export function OnlineGameScreen({
     ? (gs.roundSummary?.guestRemainingTiles ?? gs.guestHand)
     : (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
 
+  const canRequestFriendUndo = Boolean(
+    room.is_private &&
+      dealPhase === 'ready' &&
+      !gs.roundSummary &&
+      gs.turn === oppRole &&
+      gs.undoSnapshot,
+  )
+
   return (
     <div
       className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
@@ -879,6 +1008,40 @@ export function OnlineGameScreen({
           ))}
         </div>
       </div>
+
+      {/* Dostun Geri Alma Sorğusu Bildirişi */}
+      <AnimatePresence>
+        {gs.undoRequest?.status === 'pending' &&
+          gs.undoRequest.requester === oppRole && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="max-w-4xl w-full mx-auto mt-1.5 rounded-2xl bg-[#0b3f30]/95 border-2 border-amber-400 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2 z-30"
+            >
+              <div className="flex items-center gap-2 text-xs font-extrabold text-amber-200">
+                <Undo2 className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>{oppName} son gedişi geri almaq istəyir</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleRespondUndo(true)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#052219] text-xs font-black cursor-pointer"
+                >
+                  İcazə ver
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRespondUndo(false)}
+                  className="px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 text-xs font-extrabold cursor-pointer"
+                >
+                  Rədd et
+                </button>
+              </div>
+            </motion.div>
+          )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {toastMsg && (
@@ -996,7 +1159,7 @@ export function OnlineGameScreen({
         </AnimatePresence>
       </div>
 
-      {/* Oyunçunun Əli + Emoji Göndərmə Paneli */}
+      {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
           <div className="flex items-center gap-2">
@@ -1012,6 +1175,23 @@ export function OnlineGameScreen({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+            {canRequestFriendUndo && (
+              <button
+                type="button"
+                disabled={gs.undoRequest?.status === 'pending'}
+                onClick={() => void handleRequestUndo()}
+                className="px-2.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 disabled:opacity-60 cursor-pointer"
+                title="Dostdan gedişi geri almaq üçün icazə istə"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>
+                  {gs.undoRequest?.status === 'pending'
+                    ? 'Gözlənilir...'
+                    : 'Geri al'}
+                </span>
+              </button>
+            )}
+
             <EmojiPickerBar
               onSelectEmoji={(emojiId) => void handleSendEmoji(emojiId)}
             />
@@ -1093,7 +1273,7 @@ export function OnlineGameScreen({
         onClose={() => setIsBazaarOpen(false)}
       />
 
-      {/* Raund Nəticəsi və Uduzanın Əlində Qalan Daşlar Pəncərəsi */}
+      {/* Raund Nəticəsi Pəncərəsi */}
       {gs.roundSummary && showSummaryModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <motion.div
