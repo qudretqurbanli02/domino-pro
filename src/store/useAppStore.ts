@@ -179,13 +179,14 @@ function readGuestUserStorage(): UserProfile | null {
 }
 
 async function checkRestorableRoomId(userId?: string): Promise<string | null> {
-  if (!userId || !supabase) return null
+  if (!userId) return null
 
   const savedRoomId = readActiveRoomStorage()
   if (savedRoomId) {
+    if (!supabase) return savedRoomId
     const { data: roomRow } = await supabase
       .from('game_rooms')
-      .select('id, status, host_id, guest_id, game_state')
+      .select('*')
       .eq('id', savedRoomId)
       .maybeSingle()
 
@@ -205,28 +206,26 @@ async function checkRestorableRoomId(userId?: string): Promise<string | null> {
     saveActiveRoomStorage(null)
   }
 
+  if (!supabase) return null
+
   const { data: recentRooms } = await supabase
     .from('game_rooms')
-    .select('id, status, host_id, guest_id, game_state, updated_at')
+    .select('*')
     .or(`host_id.eq.${userId},guest_id.eq.${userId}`)
     .in('status', ['waiting', 'playing'])
-    .order('updated_at', { ascending: false })
-    .limit(1)
+    .limit(5)
 
   if (recentRooms && recentRooms.length > 0) {
-    const latest = recentRooms[0]
-    const closed = Boolean(
-      (latest.game_state as { closedByOpponent?: boolean } | null)
-        ?.closedByOpponent,
-    )
-    const updatedMs = latest.updated_at
-      ? new Date(latest.updated_at as string).getTime()
-      : Date.now()
-    const isFresh = Date.now() - updatedMs < 30 * 60 * 1000
-
-    if (!closed && isFresh) {
-      saveActiveRoomStorage(latest.id as string)
-      return latest.id as string
+    const activeRoom = recentRooms.find((r) => {
+      const closed = Boolean(
+        (r.game_state as { closedByOpponent?: boolean } | null)
+          ?.closedByOpponent,
+      )
+      return !closed
+    })
+    if (activeRoom) {
+      saveActiveRoomStorage(activeRoom.id as string)
+      return activeRoom.id as string
     }
   }
 

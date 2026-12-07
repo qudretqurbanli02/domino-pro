@@ -295,6 +295,19 @@ export function App() {
     void initAuth()
   }, [initAuth])
 
+  useEffect(() => {
+    if (!user?.id || screen !== 'home' || activeRoomId) return
+    try {
+      const savedRoomId = window.localStorage.getItem('domino_active_room_id')
+      if (savedRoomId) {
+        setActiveRoomId(savedRoomId)
+        setScreen('online-game')
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [user?.id, screen, activeRoomId, setActiveRoomId, setScreen])
+
   const loadLeaderboardData = useCallback(async () => {
     setLeaderboardLoading(true)
     const rows = await fetchLeaderboard()

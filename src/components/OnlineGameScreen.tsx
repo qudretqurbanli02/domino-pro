@@ -307,9 +307,30 @@ export function OnlineGameScreen({
       }
     }
 
+    try {
+      window.localStorage.setItem('domino_active_room_id', roomId)
+    } catch {
+      // ignore storage errors
+    }
+
     const initLoad = async () => {
       const initial = await fetchRoomById(roomId)
-      if (active && initial) setRoom(initial)
+      if (!active) return
+      if (
+        !initial ||
+        initial.status === 'finished' ||
+        initial.game_state?.closedByOpponent
+      ) {
+        try {
+          window.localStorage.removeItem('domino_active_room_id')
+        } catch {
+          // ignore storage errors
+        }
+        setActiveRoomId(null)
+        setScreen('home')
+        return
+      }
+      setRoom(initial)
     }
     void initLoad()
 
@@ -600,6 +621,11 @@ export function OnlineGameScreen({
       await syncStateToServer(room.id, nextState, 'finished')
     } else if (room && room.status !== 'finished') {
       await closeRoom(room.id)
+    }
+    try {
+      window.localStorage.removeItem('domino_active_room_id')
+    } catch {
+      // ignore storage errors
     }
     setActiveRoomId(null)
     setScreen('home')
