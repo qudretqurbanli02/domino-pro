@@ -110,6 +110,72 @@ const SHUFFLE_OFFSETS: Array<{
   return { x1, y1, r1, x2, y2, r2, x3, y3, r3, stopX, stopY, stopRot }
 })
 
+const BOT_MATCH_STORAGE_KEY = 'domino_bot_match_v1'
+const MAX_BOT_IDLE_MS = 30 * 60 * 1000
+
+interface StoredBotGameState {
+  savedAt: number
+  dominoVariant: string
+  botDifficulty: string
+  roundNumber: number
+  playerScore: number
+  opponentScore: number
+  playerHand: DominoTileData[]
+  opponentHand: DominoTileData[]
+  bazaar: DominoTileData[]
+  rootTile: DominoTileData | null
+  leftArm: PlacedArmTile[]
+  rightArm: PlacedArmTile[]
+  leftEnd: number | null
+  rightEnd: number | null
+  latestTileId: string | null
+  turn: 'player' | 'opponent'
+  roundSummary: RoundEndSummary | null
+  matchOver: boolean
+  undoHistory: BotMoveSnapshot[]
+}
+
+function saveBotMatch(state: StoredBotGameState) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(BOT_MATCH_STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSavedBotMatch(): StoredBotGameState | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(BOT_MATCH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredBotGameState
+    if (
+      !parsed ||
+      parsed.matchOver ||
+      Date.now() - Number(parsed.savedAt || 0) > MAX_BOT_IDLE_MS ||
+      !Array.isArray(parsed.playerHand) ||
+      !Array.isArray(parsed.opponentHand)
+    ) {
+      window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    return null
+  }
+}
+
+function clearSavedBotMatch() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const { t } = useTranslation()
   const {
@@ -329,15 +395,93 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     [dominoVariant, clearIntroTimers, clearUndoTimers, soundEnabled],
   )
 
+  const didMountInitRef = useRef(false)
+
   useEffect(() => {
-    startRound(1, true)
+    if (!didMountInitRef.current) {
+      didMountInitRef.current = true
+      const saved = readSavedBotMatch()
+      if (saved) {
+        clearIntroTimers()
+        clearUndoTimers()
+        setRoundNumber(saved.roundNumber)
+        setPlayerScore(saved.playerScore)
+        setOpponentScore(saved.opponentScore)
+        setPlayerHand(saved.playerHand)
+        setOpponentHand(saved.opponentHand)
+        setBazaar(saved.bazaar)
+        setRootTile(saved.rootTile)
+        setLeftArm(saved.leftArm)
+        setRightArm(saved.rightArm)
+        setLeftEnd(saved.leftEnd)
+        setRightEnd(saved.rightEnd)
+        setLatestTileId(saved.latestTileId)
+        setTurn(saved.turn)
+        setRoundSummary(saved.roundSummary)
+        setMatchOver(saved.matchOver)
+        setUndoHistory(saved.undoHistory ?? [])
+        setDealPhase('ready')
+        showToast('Oyun qaldığı yerdən bərpa olundu ✓')
+      } else {
+        startRound(1, true)
+      }
+    }
     return () => {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current)
       clearIntroTimers()
       clearUndoTimers()
     }
-  }, [startRound, clearIntroTimers, clearUndoTimers])
+  }, [startRound, clearIntroTimers, clearUndoTimers, showToast])
+
+  useEffect(() => {
+    if (dealPhase !== 'ready') return
+    if (matchOver) {
+      clearSavedBotMatch()
+      return
+    }
+    saveBotMatch({
+      savedAt: Date.now(),
+      dominoVariant,
+      botDifficulty,
+      roundNumber,
+      playerScore,
+      opponentScore,
+      playerHand,
+      opponentHand,
+      bazaar,
+      rootTile,
+      leftArm,
+      rightArm,
+      leftEnd,
+      rightEnd,
+      latestTileId,
+      turn,
+      roundSummary,
+      matchOver,
+      undoHistory,
+    })
+  }, [
+    dealPhase,
+    matchOver,
+    dominoVariant,
+    botDifficulty,
+    roundNumber,
+    playerScore,
+    opponentScore,
+    playerHand,
+    opponentHand,
+    bazaar,
+    rootTile,
+    leftArm,
+    rightArm,
+    leftEnd,
+    rightEnd,
+    latestTileId,
+    turn,
+    roundSummary,
+    undoHistory,
+  ])
 
   const finishRound = useCallback(
     (

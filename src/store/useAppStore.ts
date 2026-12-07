@@ -245,6 +245,46 @@ async function checkRestorableRoomId(userId?: string): Promise<string | null> {
   return null
 }
 
+const BOT_MATCH_STORAGE_KEY = 'domino_bot_match_v1'
+const MAX_BOT_IDLE_MS = 30 * 60 * 1000
+
+interface StoredBotMeta {
+  savedAt: number
+  dominoVariant: DominoVariantId
+  botDifficulty: BotDifficultyId
+  matchOver?: boolean
+}
+
+function readRestorableBotMatch(): StoredBotMeta | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(BOT_MATCH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredBotMeta
+    if (
+      !parsed ||
+      parsed.matchOver ||
+      Date.now() - Number(parsed.savedAt || 0) > MAX_BOT_IDLE_MS
+    ) {
+      window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    return null
+  }
+}
+
+function clearBotMatchStorage() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   screen: 'splash',
   language: 'az',
@@ -274,10 +314,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (savedGuest) {
         saveGuestUserStorage(savedGuest)
         const restoredRoomId = await checkRestorableRoomId(savedGuest.id)
+        const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
         set({
           user: savedGuest,
           activeRoomId: restoredRoomId,
-          screen: restoredRoomId ? 'online-game' : 'home',
+          dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
+          botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
+          screen: restoredRoomId
+            ? 'online-game'
+            : restoredBot
+              ? 'table-preview'
+              : 'home',
         })
       } else {
         saveActiveRoomStorage(null)
@@ -298,11 +345,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     void i18n.changeLanguage(savedLang)
 
     const restoredRoomId = await checkRestorableRoomId(session.user.id)
+    const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
 
     set({
       language: savedLang,
       tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
       tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
+      dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
+      botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
       user: {
         id: session.user.id,
         username:
@@ -318,11 +368,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         streak: profile?.streak ?? 0,
       },
       activeRoomId: restoredRoomId,
-      screen: restoredRoomId ? 'online-game' : 'home',
+      screen: restoredRoomId
+        ? 'online-game'
+        : restoredBot
+          ? 'table-preview'
+          : 'home',
     })
   },
 
-  setScreen: (screen) => set({ screen }),
+  setScreen: (screen) => { if (screen !== 'table-preview') clearBotMatchStorage(); set({ screen }) },
 
   setActiveRoomId: (activeRoomId) => { saveActiveRoomStorage(activeRoomId, get().user?.id); set({ activeRoomId }) },
 
@@ -477,7 +531,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (supabase) {
       await supabase.auth.signOut()
     }
-    saveActiveRoomStorage(null); saveGuestUserStorage(null); set({ user: null, activeRoomId: null, screen: 'auth' })
+    clearBotMatchStorage(); saveActiveRoomStorage(null); saveGuestUserStorage(null); set({ user: null, activeRoomId: null, screen: 'auth' })
   },
 
   setTileTheme: (tileTheme) => {
