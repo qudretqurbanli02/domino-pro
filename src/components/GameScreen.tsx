@@ -366,7 +366,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       const totalToDeal = dealt.playerHand.length + dealt.opponentHand.length
       const bazaarTotal = dealt.bazaar.length
-      const totalSteps = totalToDeal + bazaarTotal
       setVisibleBazaarCount(0)
       setUndealtCount(28)
       setFlyingTarget(null)
@@ -376,44 +375,55 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       shuffleTimerRef.current = window.setTimeout(() => {
         setDealPhase('dealing')
         let step = 0
-        let curBazaar = 0
 
         dealIntervalRef.current = window.setInterval(() => {
-          if (step >= totalSteps) {
+          if (step >= totalToDeal) {
             if (dealIntervalRef.current) {
               window.clearInterval(dealIntervalRef.current)
               dealIntervalRef.current = null
             }
             setUndealtCount(0)
-            setVisibleBazaarCount(bazaarTotal)
             setFlyingTarget(null)
             setBazaar(dealt.bazaar)
-            setDealPhase('ready')
+
+            // Oyunçulara paylanma bitəndən sonra qalan 14 daş yarım dairə düzülüşündən üstdən aşağı bazara yığılır
+            let bStep = 0
+            setVisibleBazaarCount(0)
+            dealIntervalRef.current = window.setInterval(() => {
+              if (bStep >= bazaarTotal) {
+                if (dealIntervalRef.current) {
+                  window.clearInterval(dealIntervalRef.current)
+                  dealIntervalRef.current = null
+                }
+                setVisibleBazaarCount(bazaarTotal)
+                setFlyingTarget(null)
+                setDealPhase('ready')
+                return
+              }
+              playDrawSound(soundEnabled)
+              bStep += 1
+              setVisibleBazaarCount(bStep)
+              setFlyingTarget({ id: 500 + bStep, to: 'bazaar' })
+            }, 95)
             return
           }
+
+          const isPlayerTurnToReceive = step % 2 === 0
+          const cardIdx = Math.floor(step / 2)
 
           playDrawSound(soundEnabled)
           setUndealtCount(Math.max(0, 28 - step - 1))
 
-          if (step < totalToDeal) {
-            const isPlayerTurnToReceive = step % 2 === 0
-            const cardIdx = Math.floor(step / 2)
-
-            if (isPlayerTurnToReceive && dealt.playerHand[cardIdx]) {
-              setFlyingTarget({ id: step, to: 'player' })
-              setPlayerHand((prev) => [...prev, dealt.playerHand[cardIdx]])
-            } else if (!isPlayerTurnToReceive && dealt.opponentHand[cardIdx]) {
-              setFlyingTarget({ id: step, to: 'opponent' })
-              setOpponentHand((prev) => [...prev, dealt.opponentHand[cardIdx]])
-            }
-          } else {
-            curBazaar += 1
-            setVisibleBazaarCount(curBazaar)
-            setFlyingTarget({ id: step, to: 'bazaar' })
+          if (isPlayerTurnToReceive && dealt.playerHand[cardIdx]) {
+            setFlyingTarget({ id: step, to: 'player' })
+            setPlayerHand((prev) => [...prev, dealt.playerHand[cardIdx]])
+          } else if (!isPlayerTurnToReceive && dealt.opponentHand[cardIdx]) {
+            setFlyingTarget({ id: step, to: 'opponent' })
+            setOpponentHand((prev) => [...prev, dealt.opponentHand[cardIdx]])
           }
 
           step += 1
-        }, 135)
+        }, 160)
       }, 1550)
     },
     [dominoVariant, clearIntroTimers, clearUndoTimers, soundEnabled],
@@ -1348,16 +1358,63 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                     )
                   })}
 
-                {dealPhase === 'dealing' && flyingTarget && (
+                                {dealPhase === 'dealing' && undealtCount === 0 && visibleBazaarCount < 14 && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    {Array.from({ length: 14 }).map((_, i) => {
+                      const progress = i / 13
+                      const angleRad = (-Math.PI * 0.42) + progress * (Math.PI * 0.84)
+                      const arcX = Math.cos(angleRad) * 62 - 22
+                      const arcY = Math.sin(angleRad) * 56
+                      const isCollected = i < visibleBazaarCount
+                      return (
+                        <motion.div
+                          key={`arc-bazaar-${i}`}
+                          initial={{ x: 0, y: 0, scale: 0.7, opacity: 0, rotate: 0 }}
+                          animate={
+                            isCollected
+                              ? {
+                                  x: 118,
+                                  y: 165,
+                                  scale: 0.45,
+                                  opacity: 0,
+                                  rotate: 28,
+                                }
+                              : {
+                                  x: arcX,
+                                  y: arcY,
+                                  scale: 0.88,
+                                  opacity: 0.95,
+                                  rotate: (angleRad * 180) / Math.PI * 0.45,
+                                }
+                          }
+                          transition={{
+                            duration: isCollected ? 0.24 : 0.32,
+                            delay: isCollected ? 0 : i * 0.02,
+                            ease: 'easeOut',
+                          }}
+                          className="absolute"
+                        >
+                          <DominoTile
+                            top={0}
+                            bottom={0}
+                            theme={tileTheme}
+                            size="sm"
+                            faceDown
+                          />
+                        </motion.div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {dealPhase === 'dealing' && flyingTarget && flyingTarget.to !== 'bazaar' && (
                   <motion.div
                     key={flyingTarget.id}
                     initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
                     animate={
                       flyingTarget.to === 'player'
                         ? { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
-                        : flyingTarget.to === 'opponent'
-                          ? { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
-                          : { x: 96, y: 155, scale: 0.72, opacity: 0.2, rotate: 18 }
+                        : { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
                     }
                     transition={{ duration: 0.13, ease: 'easeOut' }}
                     className="absolute z-20"
@@ -1376,19 +1433,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           )}
         </AnimatePresence>
       </div>
-
-      <AnimatePresence>
-        {dealPhase === 'dealing' && flyingTarget?.to === 'bazaar' && (
-          <motion.div
-            key={`bazaar-link-${flyingTarget.id}`}
-            initial={{ opacity: 0, scaleX: 0.4 }}
-            animate={{ opacity: [0, 0.85, 0], scaleX: [0.4, 1, 1.15] }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.24, ease: 'easeOut' }}
-            className="pointer-events-none fixed bottom-20 right-6 sm:right-16 w-28 h-1 rounded-full bg-gradient-to-r from-emerald-300/10 via-amber-300 to-emerald-300 blur-[1px] z-20 origin-left"
-          />
-        )}
-      </AnimatePresence>
 
       {/* Geri Alınan Daşın Masadan Ələ Yavaş Uçuş Animasiyası */}
       {undoFlight && (

@@ -659,7 +659,6 @@ export function OnlineGameScreen({
     const totalToDeal = myTotal + oppTotal
 
     const bazaarTotal = Math.max(0, 28 - totalToDeal)
-    const fullCycleTotal = totalToDeal + bazaarTotal
 
     setVisibleMyCount(0)
     setVisibleOppCount(0)
@@ -676,42 +675,52 @@ export function OnlineGameScreen({
       let step = 0
       let curMy = 0
       let curOpp = 0
-      let curBazaar = 0
 
       dealIntervalRef.current = window.setInterval(() => {
-        if (step >= fullCycleTotal) {
+        if (step >= totalToDeal) {
           if (dealIntervalRef.current) {
             window.clearInterval(dealIntervalRef.current)
             dealIntervalRef.current = null
           }
           setUndealtCount(0)
-          setVisibleBazaarCount(bazaarTotal)
           setFlyingTarget(null)
-          setDealPhase('ready')
+
+          let bStep = 0
+          setVisibleBazaarCount(0)
+          dealIntervalRef.current = window.setInterval(() => {
+            if (bStep >= bazaarTotal) {
+              if (dealIntervalRef.current) {
+                window.clearInterval(dealIntervalRef.current)
+                dealIntervalRef.current = null
+              }
+              setVisibleBazaarCount(bazaarTotal)
+              setFlyingTarget(null)
+              setDealPhase('ready')
+              return
+            }
+            playDrawSound(soundEnabled)
+            bStep += 1
+            setVisibleBazaarCount(bStep)
+            setFlyingTarget({ id: 500 + bStep, to: 'bazaar' })
+          }, 95)
           return
         }
 
         playDrawSound(soundEnabled)
         setUndealtCount(Math.max(0, 28 - step - 1))
 
-        if (step < totalToDeal) {
-          if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
-            curMy += 1
-            setVisibleMyCount(curMy)
-            setFlyingTarget({ id: step, to: 'player' })
-          } else {
-            curOpp += 1
-            setVisibleOppCount(curOpp)
-            setFlyingTarget({ id: step, to: 'opponent' })
-          }
+        if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
+          curMy += 1
+          setVisibleMyCount(curMy)
+          setFlyingTarget({ id: step, to: 'player' })
         } else {
-          curBazaar += 1
-          setVisibleBazaarCount(curBazaar)
-          setFlyingTarget({ id: step, to: 'bazaar' })
+          curOpp += 1
+          setVisibleOppCount(curOpp)
+          setFlyingTarget({ id: step, to: 'opponent' })
         }
 
         step += 1
-      }, 135)
+      }, 160)
     }, 1550)
   }, [room, gs, isHost, soundEnabled, clearIntroTimers])
 
@@ -1904,16 +1913,63 @@ export function OnlineGameScreen({
                     )
                   })}
 
-                {dealPhase === 'dealing' && flyingTarget && (
+                                {dealPhase === 'dealing' && undealtCount === 0 && visibleBazaarCount < 14 && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    {Array.from({ length: 14 }).map((_, i) => {
+                      const progress = i / 13
+                      const angleRad = (-Math.PI * 0.42) + progress * (Math.PI * 0.84)
+                      const arcX = Math.cos(angleRad) * 62 - 22
+                      const arcY = Math.sin(angleRad) * 56
+                      const isCollected = i < visibleBazaarCount
+                      return (
+                        <motion.div
+                          key={`arc-bazaar-${i}`}
+                          initial={{ x: 0, y: 0, scale: 0.7, opacity: 0, rotate: 0 }}
+                          animate={
+                            isCollected
+                              ? {
+                                  x: 118,
+                                  y: 165,
+                                  scale: 0.45,
+                                  opacity: 0,
+                                  rotate: 28,
+                                }
+                              : {
+                                  x: arcX,
+                                  y: arcY,
+                                  scale: 0.88,
+                                  opacity: 0.95,
+                                  rotate: (angleRad * 180) / Math.PI * 0.45,
+                                }
+                          }
+                          transition={{
+                            duration: isCollected ? 0.24 : 0.32,
+                            delay: isCollected ? 0 : i * 0.02,
+                            ease: 'easeOut',
+                          }}
+                          className="absolute"
+                        >
+                          <DominoTile
+                            top={0}
+                            bottom={0}
+                            theme={tileTheme}
+                            size="sm"
+                            faceDown
+                          />
+                        </motion.div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {dealPhase === 'dealing' && flyingTarget && flyingTarget.to !== 'bazaar' && (
                   <motion.div
                     key={flyingTarget.id}
                     initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
                     animate={
                       flyingTarget.to === 'player'
                         ? { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
-                        : flyingTarget.to === 'opponent'
-                          ? { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
-                          : { x: 96, y: 155, scale: 0.72, opacity: 0.2, rotate: 18 }
+                        : { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
                     }
                     transition={{ duration: 0.13, ease: 'easeOut' }}
                     className="absolute z-20"
