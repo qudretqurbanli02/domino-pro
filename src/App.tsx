@@ -1,0 +1,1635 @@
+import './locales/translations'
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Clock,
+  Cpu,
+  Crown,
+  DoorOpen,
+  Globe,
+  Home,
+  LayoutGrid,
+  Loader2,
+  LogOut,
+  Palette,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Trophy,
+  User,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react'
+import { useAppStore } from './store/useAppStore'
+import { DominoTile } from './components/DominoTile'
+import { GameScreen } from './components/GameScreen'
+import { OnlineGameScreen } from './components/OnlineGameScreen'
+import { LegalModal, type LegalTabId } from './components/LegalModal'
+import {
+  acceptFriendRequest,
+  fetchLeaderboard,
+  fetchSocialOverview,
+  removeFriendship,
+  searchPlayersByUsername,
+  sendFriendRequest,
+  type PublicPlayerProfile,
+  type SocialOverview,
+} from './lib/socialApi'
+import {
+  createRoom,
+  findOrCreateQuickMatch,
+  joinRoomByCode,
+} from './lib/multiplayerApi'
+import type {
+  BotDifficultyId,
+  DominoVariantId,
+  LanguageCode,
+  ScreenId,
+  TableThemeId,
+  TileThemeId,
+} from './types/domino'
+
+const LANGUAGES: { code: LanguageCode; label: string }[] = [
+  { code: 'az', label: 'AZ' },
+  { code: 'en', label: 'EN' },
+  { code: 'ru', label: 'RU' },
+  { code: 'tr', label: 'TR' },
+]
+
+const TILE_THEMES: { id: TileThemeId; name: string }[] = [
+  { id: 'ivory', name: 'Fil Sümüyü' },
+  { id: 'classic-white', name: 'Klassik Ağ' },
+  { id: 'black-premium', name: 'Qara Premium' },
+  { id: 'royal-gold', name: 'Qızılı Kral' },
+  { id: 'walnut-wood', name: 'Qoz Ağacı' },
+  { id: 'white-marble', name: 'Ağ Mərmər' },
+  { id: 'cyber-neon', name: 'Neon Kiber' },
+]
+
+const TABLE_THEMES: {
+  id: TableThemeId
+  name: string
+  gradient: string
+  border: string
+}[] = [
+  {
+    id: 'emerald',
+    name: 'Zümrüd Yaşıl',
+    gradient: 'from-[#0c4a38] via-[#08382a] to-[#042118]',
+    border: 'border-amber-400/40',
+  },
+  {
+    id: 'dark-green',
+    name: 'Tünd Kazino',
+    gradient: 'from-[#072e22] via-[#041f17] to-[#02120d]',
+    border: 'border-emerald-500/30',
+  },
+  {
+    id: 'royal-blue',
+    name: 'Kral Mavisi',
+    gradient: 'from-[#0f2e59] via-[#0a2142] to-[#051226]',
+    border: 'border-sky-400/40',
+  },
+  {
+    id: 'crimson',
+    name: 'Tünd Qırmızı',
+    gradient: 'from-[#59131e] via-[#3d0c14] to-[#21060b]',
+    border: 'border-amber-300/40',
+  },
+  {
+    id: 'wood-table',
+    name: 'Klassik Taxta',
+    gradient: 'from-[#5c361a] via-[#422510] to-[#291608]',
+    border: 'border-amber-500/40',
+  },
+  {
+    id: 'obsidian',
+    name: 'Qara Obsidian',
+    gradient: 'from-[#1e2028] via-[#13151a] to-[#090a0d]',
+    border: 'border-amber-400/50',
+  },
+]
+
+const DOMINO_VARIANTS: {
+  id: DominoVariantId
+  title: string
+  set: string
+  players: string
+  tag: string
+}[] = [
+  {
+    id: 'classic-draw',
+    title: 'Classic Draw Dominoes',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Populyar',
+  },
+  {
+    id: 'azerbaijani',
+    title: 'Azərbaycan Domino (101)',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Milli',
+  },
+  {
+    id: 'block',
+    title: 'Block Dominoes (Bağlı)',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Klassik',
+  },
+  {
+    id: 'all-fives',
+    title: 'All Fives (Muggins)',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Xallı',
+  },
+  {
+    id: 'russian',
+    title: 'Russian Dominoes (Kozel)',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Regional',
+  },
+  {
+    id: 'all-threes',
+    title: 'All Threes',
+    set: 'Double-6 (28 daş)',
+    players: '2–4',
+    tag: 'Xallı',
+  },
+  {
+    id: 'mexican-train',
+    title: 'Mexican Train',
+    set: 'Double-12 (91 daş)',
+    players: '2–8',
+    tag: 'Böyük dəst',
+  },
+  {
+    id: 'chicken-foot',
+    title: 'Chicken Foot',
+    set: 'Double-9 (55 daş)',
+    players: '2–6',
+    tag: 'Böyük dəst',
+  },
+  {
+    id: 'double-9',
+    title: 'Double-9 Standard',
+    set: 'Double-9 (55 daş)',
+    players: '2–4',
+    tag: 'Geniş',
+  },
+  {
+    id: 'double-12',
+    title: 'Double-12 Pro',
+    set: 'Double-12 (91 daş)',
+    players: '2–6',
+    tag: 'Pro',
+  },
+]
+
+export function App() {
+  const { t } = useTranslation()
+  const {
+    screen,
+    language,
+    user,
+    tileTheme,
+    tableTheme,
+    botDifficulty,
+    dominoVariant,
+    soundEnabled,
+    activeRoomId,
+    initAuth,
+    setScreen,
+    setActiveRoomId,
+    setLanguage,
+    loginAsGuest,
+    loginWithEmail,
+    registerWithEmail,
+    logout,
+    setTileTheme,
+    setTableTheme,
+    setBotDifficulty,
+    setDominoVariant,
+    toggleSound,
+  } = useAppStore()
+
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login')
+  const [usernameInput, setUsernameInput] = useState('')
+  const [emailInput, setEmailInput] = useState('')
+  const [passwordInput, setPasswordInput] = useState('')
+  const [authLoading, setAuthLoading] = useState(false)
+  const [authError, setAuthError] = useState<string | null>(null)
+
+  const [rankTab, setRankTab] = useState<'weekly' | 'monthly' | 'all_time'>(
+    'all_time',
+  )
+  const [leaderboardList, setLeaderboardList] = useState<PublicPlayerProfile[]>(
+    [],
+  )
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false)
+
+  const [friendSearch, setFriendSearch] = useState('')
+  const [searchResults, setSearchResults] = useState<PublicPlayerProfile[]>([])
+  const [searchingPlayers, setSearchingPlayers] = useState(false)
+  const [socialData, setSocialData] = useState<SocialOverview>({
+    friends: [],
+    incoming: [],
+    outgoing: [],
+  })
+  const [socialLoading, setSocialLoading] = useState(false)
+  const [socialFeedback, setSocialFeedback] = useState<string | null>(null)
+
+  const [joinCodeInput, setJoinCodeInput] = useState('')
+  const [lobbyBusy, setLobbyBusy] = useState(false)
+  const [lobbyError, setLobbyError] = useState<string | null>(null)
+  const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
+
+  useEffect(() => {
+    void initAuth()
+  }, [initAuth])
+
+  const loadLeaderboardData = useCallback(async () => {
+    setLeaderboardLoading(true)
+    const rows = await fetchLeaderboard()
+    setLeaderboardList(rows)
+    setLeaderboardLoading(false)
+  }, [])
+
+  const loadSocialData = useCallback(async () => {
+    if (!user || user.isGuest || !user.id) return
+    setSocialLoading(true)
+    const overview = await fetchSocialOverview(user.id)
+    setSocialData(overview)
+    setSocialLoading(false)
+  }, [user])
+
+  useEffect(() => {
+    if (screen === 'leaderboard') {
+      void loadLeaderboardData()
+    } else if (screen === 'friends') {
+      void loadSocialData()
+    }
+  }, [screen, loadLeaderboardData, loadSocialData])
+
+  useEffect(() => {
+    if (screen !== 'friends' || !user || user.isGuest || !user.id) {
+      setSearchResults([])
+      return
+    }
+    const trimmed = friendSearch.trim()
+    if (trimmed.length < 2) {
+      setSearchResults([])
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      setSearchingPlayers(true)
+      const found = await searchPlayersByUsername(trimmed, user.id)
+      setSearchResults(found)
+      setSearchingPlayers(false)
+    }, 350)
+
+    return () => clearTimeout(timer)
+  }, [friendSearch, screen, user])
+
+  const showSocialNotice = (msg: string) => {
+    setSocialFeedback(msg)
+    setTimeout(() => {
+      setSocialFeedback((prev) => (prev === msg ? null : prev))
+    }, 2500)
+  }
+
+  const handleSendFriendRequest = async (targetUser: PublicPlayerProfile) => {
+    if (!user || user.isGuest || !user.id) return
+    const res = await sendFriendRequest(user.id, targetUser.id)
+    if (res.error) {
+      showSocialNotice(res.error)
+    } else {
+      showSocialNotice(`${targetUser.username} adlı oyunçuya sorğu göndərildi!`)
+      await loadSocialData()
+    }
+  }
+
+  const handleAcceptRequest = async (friendshipId: string) => {
+    await acceptFriendRequest(friendshipId)
+    showSocialNotice('Dostluq sorğusu qəbul edildi!')
+    await loadSocialData()
+  }
+
+  const handleRemoveFriendship = async (friendshipId: string) => {
+    await removeFriendship(friendshipId)
+    await loadSocialData()
+  }
+
+  const handleStartQuickMatch = async () => {
+    if (!user || user.isGuest || !user.id) return
+    setLobbyError(null)
+    setLobbyBusy(true)
+    const res = await findOrCreateQuickMatch(user.id, user.username)
+    setLobbyBusy(false)
+    if (res.error || !res.room) {
+      setLobbyError(res.error ?? 'Otaq tapılmadı.')
+      return
+    }
+    setActiveRoomId(res.room.id)
+    setScreen('online-game')
+  }
+
+  const handleCreatePrivateRoom = async () => {
+    if (!user || user.isGuest || !user.id) return
+    setLobbyError(null)
+    setLobbyBusy(true)
+    const res = await createRoom(user.id, user.username, true)
+    setLobbyBusy(false)
+    if (res.error || !res.room) {
+      setLobbyError(res.error ?? 'Otaq yaradılmadı.')
+      return
+    }
+    setActiveRoomId(res.room.id)
+    setScreen('online-game')
+  }
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user || user.isGuest || !user.id) return
+    setLobbyError(null)
+    setLobbyBusy(true)
+    const res = await joinRoomByCode(joinCodeInput, user.id, user.username)
+    setLobbyBusy(false)
+    if (res.error || !res.room) {
+      setLobbyError(res.error ?? 'Qoşulmaq mümkün olmadı.')
+      return
+    }
+    setActiveRoomId(res.room.id)
+    setScreen('online-game')
+  }
+
+  const activeTable =
+    TABLE_THEMES.find((tbl) => tbl.id === tableTheme) ?? TABLE_THEMES[0]
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAuthError(null)
+    setAuthLoading(true)
+
+    const result =
+      authTab === 'login'
+        ? await loginWithEmail(emailInput, passwordInput)
+        : await registerWithEmail(usernameInput, emailInput, passwordInput)
+
+    setAuthLoading(false)
+    if (result.error) {
+      setAuthError(result.error)
+    }
+  }
+
+  if (screen === 'splash') {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#06281e] via-[#09382a] to-[#031711] flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.12),transparent_65%)]" />
+
+        <motion.div
+          initial={{ scale: 0.8, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.6, type: 'spring' }}
+          className="relative z-10 flex flex-col items-center max-w-sm"
+        >
+          <div className="mb-6 flex items-center gap-3">
+            <DominoTile top={6} bottom={6} theme="ivory" size="md" />
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 shadow-2xl shadow-amber-500/30 border border-amber-200">
+              <Crown className="h-11 w-11 text-[#06281e]" strokeWidth={2.5} />
+            </div>
+            <DominoTile top={5} bottom={5} theme="black-premium" size="md" />
+          </div>
+
+          <h1 className="text-4xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-yellow-500">
+            {t('app_name')}
+          </h1>
+          <p className="mt-2 text-sm text-emerald-100/80">{t('tagline')}</p>
+
+          <div className="mt-6 flex items-center gap-2 bg-[#041c15]/80 p-1.5 rounded-2xl border border-emerald-500/20">
+            {LANGUAGES.map((lng) => (
+              <button
+                key={lng.code}
+                type="button"
+                onClick={() => setLanguage(lng.code)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  language === lng.code
+                    ? 'bg-amber-400 text-[#06281e] shadow'
+                    : 'text-emerald-200/70 hover:text-white'
+                }`}
+              >
+                {lng.label}
+              </button>
+            ))}
+          </div>
+
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+            onClick={() => setScreen('auth')}
+            className="mt-8 w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#052118] font-extrabold text-base shadow-xl shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-5 h-5 fill-current" />
+            {t('enter_arena')}
+          </motion.button>
+        </motion.div>
+      </div>
+    )
+  }
+
+  if (screen === 'auth') {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#06281e] via-[#083326] to-[#041a13] flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <div className="flex justify-between items-center mb-4">
+            <div className="flex items-center gap-2">
+              <Crown className="w-6 h-6 text-amber-400" />
+              <span className="font-extrabold text-amber-300 tracking-wide">
+                {t('app_name')}
+              </span>
+            </div>
+            <div className="flex gap-1 bg-[#041c15] p-1 rounded-xl border border-emerald-500/20">
+              {LANGUAGES.map((lng) => (
+                <button
+                  key={lng.code}
+                  type="button"
+                  onClick={() => setLanguage(lng.code)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    language === lng.code
+                      ? 'bg-amber-400 text-[#06281e]'
+                      : 'text-emerald-200/70'
+                  }`}
+                >
+                  {lng.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-3xl border border-amber-400/25 bg-[#0b3f30]/90 backdrop-blur-md p-6 shadow-2xl"
+          >
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#052219] border border-emerald-500/20 mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('login')
+                  setAuthError(null)
+                }}
+                className={`py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
+                  authTab === 'login'
+                    ? 'bg-amber-400 text-[#052219]'
+                    : 'text-emerald-100/75 hover:text-white'
+                }`}
+              >
+                {t('login')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('register')
+                  setAuthError(null)
+                }}
+                className={`py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
+                  authTab === 'register'
+                    ? 'bg-amber-400 text-[#052219]'
+                    : 'text-emerald-100/75 hover:text-white'
+                }`}
+              >
+                {t('register')}
+              </button>
+            </div>
+
+            {authError && (
+              <div className="mb-4 rounded-xl bg-rose-500/20 border border-rose-400/50 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+              {authTab === 'register' && (
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-200 mb-1">
+                    {t('username')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="məs: BakuDomino99"
+                    className="w-full rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-emerald-200 mb-1">
+                  {t('email')}
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="ad@mail.com"
+                  className="w-full rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-emerald-200 mb-1">
+                  {t('password')}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg hover:brightness-105 transition flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              >
+                {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                {authTab === 'login' ? t('login') : t('register')}
+              </button>
+            </form>
+
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-emerald-400/20" />
+              <span className="text-xs text-emerald-200/50 uppercase">və ya</span>
+              <div className="h-px flex-1 bg-emerald-400/20" />
+            </div>
+
+            <button
+              type="button"
+              onClick={loginAsGuest}
+              className="w-full py-3.5 rounded-xl bg-emerald-700/40 hover:bg-emerald-700/60 border border-emerald-400/40 text-emerald-100 font-bold text-sm transition cursor-pointer"
+            >
+              {t('continue_guest')}
+            </button>
+            <p className="mt-2.5 text-[11px] text-center text-emerald-200/65 leading-relaxed">
+              {t('guest_note')}
+            </p>
+          </motion.div>
+        </div>
+      </div>
+    )
+  }
+
+  if (screen === 'table-preview') {
+    return (
+      <GameScreen
+        tableGradient={activeTable.gradient}
+        tableBorder={activeTable.border}
+      />
+    )
+  }
+
+  if (screen === 'online-game' && activeRoomId) {
+    return (
+      <OnlineGameScreen
+        roomId={activeRoomId}
+        tableGradient={activeTable.gradient}
+        tableBorder={activeTable.border}
+      />
+    )
+  }
+
+  const navItems: { id: ScreenId; label: string; icon: typeof Home }[] = [
+    { id: 'home', label: t('nav_home'), icon: Home },
+    { id: 'customize', label: t('nav_shop'), icon: Palette },
+    { id: 'leaderboard', label: t('nav_rank'), icon: Trophy },
+    { id: 'friends', label: t('nav_friends'), icon: Users },
+    { id: 'profile', label: t('nav_profile'), icon: User },
+  ]
+
+  const connectedIds = new Set<string>([
+    ...socialData.friends.map((f) => f.profile.id),
+    ...socialData.incoming.map((f) => f.profile.id),
+    ...socialData.outgoing.map((f) => f.profile.id),
+  ])
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-[#06281e] via-[#083427] to-[#041913] text-slate-100 flex flex-col pb-20">
+      <header className="sticky top-0 z-20 bg-[#052219]/90 backdrop-blur-md border-b border-emerald-500/20 px-4 py-3">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setScreen('profile')}
+            className="flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] font-black flex items-center justify-center shadow">
+              {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
+            </div>
+            <div>
+              <div className="text-sm font-extrabold text-white flex items-center gap-1.5">
+                {user?.username}
+                {user?.isGuest && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                    Guest
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-amber-300 font-semibold flex items-center gap-1">
+                <Trophy className="w-3 h-3" /> {user?.rating} ELO
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <div className="flex bg-[#031610] p-1 rounded-xl border border-emerald-500/20">
+              {LANGUAGES.map((lng) => (
+                <button
+                  key={lng.code}
+                  type="button"
+                  onClick={() => setLanguage(lng.code)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                    language === lng.code
+                      ? 'bg-amber-400 text-[#052219]'
+                      : 'text-emerald-200/70'
+                  }`}
+                >
+                  {lng.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setScreen('settings')}
+              className="p-2.5 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-emerald-100 hover:text-amber-300 cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-3xl w-full mx-auto p-4 space-y-5">
+        <AnimatePresence mode="wait">
+          {screen === 'home' && (
+            <motion.div
+              key="home"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="space-y-5"
+            >
+              <div
+                className={`rounded-3xl bg-gradient-to-r ${activeTable.gradient} border ${activeTable.border} p-5 sm:p-6 shadow-xl relative overflow-hidden`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-xs font-bold mb-2">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {DOMINO_VARIANTS.find((v) => v.id === dominoVariant)?.title}
+                    </span>
+                    <h2 className="text-2xl font-black text-white">
+                      {t('welcome_back')}, {user?.username}!
+                    </h2>
+                    <p className="text-xs text-emerald-100/80 mt-1">
+                      {t('tagline')}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setScreen('table-preview')}
+                    className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    {t('preview_table')}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-base font-extrabold text-amber-300">
+                    {t('game_modes')}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setScreen('domino-types')}
+                    className="text-xs font-bold text-emerald-300 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    {t('domino_types')}
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="rounded-2xl bg-[#0b3f30]/85 border border-emerald-500/25 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
+                          <Cpu className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-white">{t('mode_bot')}</div>
+                          <div className="text-xs text-emerald-200/75">
+                            {t('mode_bot_desc')}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setScreen('table-preview')}
+                        className="p-2.5 rounded-xl bg-amber-400 text-[#052219] font-bold cursor-pointer"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 pt-1">
+                      {(
+                        ['easy', 'medium', 'hard', 'very-hard'] as BotDifficultyId[]
+                      ).map((diff) => (
+                        <button
+                          key={diff}
+                          type="button"
+                          onClick={() => setBotDifficulty(diff)}
+                          className={`py-2 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                            botDifficulty === diff
+                              ? 'bg-amber-400 text-[#052219] shadow'
+                              : 'bg-[#052219] text-emerald-200/80 border border-emerald-500/20 hover:border-amber-400/40'
+                          }`}
+                        >
+                          {t(`diff_${diff}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyError(null)
+                      setScreen('online-lobby')
+                    }}
+                    className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-emerald-500/25 p-4 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+                        <Globe className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-white">{t('mode_online')}</div>
+                        <div className="text-xs text-emerald-200/75">
+                          {t('mode_online_desc')}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-amber-300" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyError(null)
+                      setScreen('online-lobby')
+                    }}
+                    className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-emerald-500/25 p-4 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
+                        <UserPlus className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-white">{t('mode_friend')}</div>
+                        <div className="text-xs text-emerald-200/75">
+                          {t('mode_friend_desc')}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-amber-300" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {screen === 'online-lobby' && (
+            <motion.div
+              key="online-lobby"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setScreen('home')}
+                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 text-amber-300" />
+                </button>
+                <h2 className="text-lg font-extrabold text-amber-300">
+                  Canlı Onlayn Oyun
+                </h2>
+              </div>
+
+              {user?.isGuest ? (
+                <div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3">
+                  <Globe className="w-10 h-10 text-amber-300 mx-auto" />
+                  <h3 className="text-base font-extrabold text-white">
+                    Onlayn oyun üçün hesab lazımdır
+                  </h3>
+                  <p className="text-xs text-emerald-200/80 leading-relaxed">
+                    Qonaq rejimində yalnız botlara qarşı oynaya bilərsiniz.
+                    Real rəqiblərlə və dostlarla canlı oynamaq üçün pulsuz
+                    hesab yaradın.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                  >
+                    Hesab yarat / Daxil ol
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {lobbyError && (
+                    <div className="rounded-xl bg-rose-500/20 border border-rose-400/50 px-4 py-3 text-xs font-bold text-rose-200">
+                      {lobbyError}
+                    </div>
+                  )}
+
+                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+                        <Globe className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-white">
+                          Sürətli Onlayn Rəqib Tap
+                        </div>
+                        <div className="text-xs text-emerald-200/75">
+                          Hazırda gözləyən oyunçu ilə avtomatik qoşulun
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={lobbyBusy}
+                      onClick={() => void handleStartQuickMatch()}
+                      className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <Play className="w-4 h-4 fill-current" />
+                      Rəqib Axtar və Başla
+                    </button>
+                  </div>
+
+                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
+                        <Plus className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-white">
+                          Dostla Özəl Otaq Yarat
+                        </div>
+                        <div className="text-xs text-emerald-200/75">
+                          6 simvollu otaq kodu yaradın və dostunuza göndərin
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={lobbyBusy}
+                      onClick={() => void handleCreatePrivateRoom()}
+                      className="w-full py-3 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      Yeni Otaq Kodu Yarat
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleJoinByCode}
+                    className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
+                        <DoorOpen className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-white">
+                          Kodla Otağa Qoşul
+                        </div>
+                        <div className="text-xs text-emerald-200/75">
+                          Dostunuzun paylaşdığı 6 simvollu kodu yazın
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={joinCodeInput}
+                        onChange={(e) =>
+                          setJoinCodeInput(e.target.value.toUpperCase())
+                        }
+                        placeholder="Məs: A7K9P2"
+                        className="flex-1 rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm font-black tracking-widest text-amber-300 uppercase placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={lobbyBusy || joinCodeInput.trim().length < 4}
+                        className="px-5 py-3 rounded-xl bg-amber-400 text-[#052219] font-extrabold text-xs disabled:opacity-50 cursor-pointer"
+                      >
+                        Qoşul
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </motion.div>
+          )}
+
+          {screen === 'domino-types' && (
+            <motion.div
+              key="domino-types"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setScreen('home')}
+                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 text-amber-300" />
+                </button>
+                <h2 className="text-lg font-extrabold text-amber-300">
+                  {t('select_variant')}
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {DOMINO_VARIANTS.map((variant) => {
+                  const active = dominoVariant === variant.id
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onClick={() => {
+                        setDominoVariant(variant.id)
+                        setScreen('home')
+                      }}
+                      className={`text-left p-4 rounded-2xl border transition cursor-pointer ${
+                        active
+                          ? 'bg-amber-400/15 border-amber-400 shadow-lg'
+                          : 'bg-[#0b3f30]/80 border-emerald-500/20 hover:border-emerald-400/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200">
+                          {variant.tag}
+                        </span>
+                        {active && <Check className="w-4 h-4 text-amber-400" />}
+                      </div>
+                      <div className="font-bold text-white text-sm mt-1">
+                        {variant.title}
+                      </div>
+                      <div className="text-xs text-emerald-200/70 mt-1">
+                        {variant.set} • {variant.players} oyunçu
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </motion.div>
+          )}
+
+          {screen === 'customize' && (
+            <motion.div
+              key="customize"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-5"
+            >
+              <h2 className="text-lg font-extrabold text-amber-300">
+                {t('customize_shop')}
+              </h2>
+
+              <div
+                className={`rounded-3xl bg-gradient-to-br ${activeTable.gradient} border-2 ${activeTable.border} p-5 flex flex-col items-center justify-center gap-3 shadow-xl`}
+              >
+                <div className="flex items-center gap-3">
+                  <DominoTile top={6} bottom={6} theme={tileTheme} size="lg" />
+                  <DominoTile
+                    top={5}
+                    bottom={3}
+                    theme={tileTheme}
+                    size="lg"
+                    orientation="horizontal"
+                  />
+                  <DominoTile top={4} bottom={1} theme={tileTheme} size="lg" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScreen('table-preview')}
+                  className="mt-1 px-4 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                >
+                  {t('preview_table')}
+                </button>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-bold text-emerald-200 mb-2.5">
+                  {t('tile_designs')}
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {TILE_THEMES.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTileTheme(item.id)}
+                      className={`p-3 rounded-2xl border flex items-center gap-3 transition cursor-pointer ${
+                        tileTheme === item.id
+                          ? 'bg-amber-400/15 border-amber-400'
+                          : 'bg-[#0b3f30]/80 border-emerald-500/20'
+                      }`}
+                    >
+                      <DominoTile top={6} bottom={1} theme={item.id} size="sm" />
+                      <div className="text-left">
+                        <div className="text-xs font-bold text-white">{item.name}</div>
+                        <div className="text-[10px] text-emerald-300">Pulsuz</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-bold text-emerald-200 mb-2.5">
+                  {t('table_designs')}
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {TABLE_THEMES.map((tbl) => (
+                    <button
+                      key={tbl.id}
+                      type="button"
+                      onClick={() => setTableTheme(tbl.id)}
+                      className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                        tableTheme === tbl.id
+                          ? 'border-amber-400 ring-2 ring-amber-400/40'
+                          : 'border-emerald-500/20'
+                      } bg-gradient-to-br ${tbl.gradient}`}
+                    >
+                      <div className="text-xs font-bold text-white">{tbl.name}</div>
+                      <div className="text-[10px] text-amber-300 mt-0.5">Pulsuz</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {screen === 'leaderboard' && (
+            <motion.div
+              key="leaderboard"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold text-amber-300">
+                  {t('leaderboard')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadLeaderboardData()}
+                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-amber-300 hover:brightness-110 cursor-pointer"
+                  title="Yenilə"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${leaderboardLoading ? 'animate-spin' : ''}`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 bg-[#052219] p-1 rounded-2xl border border-emerald-500/20">
+                {(['weekly', 'monthly', 'all_time'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setRankTab(tab)}
+                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                      rankTab === tab
+                        ? 'bg-amber-400 text-[#052219]'
+                        : 'text-emerald-200/75'
+                    }`}
+                  >
+                    {t(tab)}
+                  </button>
+                ))}
+              </div>
+
+              {leaderboardLoading ? (
+                <div className="py-10 flex justify-center">
+                  <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
+                </div>
+              ) : leaderboardList.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-[#0b3f30]/70 border border-emerald-500/20 text-center text-xs text-emerald-200/80">
+                  Hələlik qeydiyyatlı oyunçu tapılmadı.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {leaderboardList.map((row, idx) => {
+                    const isMe = row.id === user?.id
+                    const rank = idx + 1
+                    return (
+                      <div
+                        key={row.id}
+                        className={`flex items-center justify-between p-3.5 rounded-2xl border ${
+                          isMe
+                            ? 'bg-amber-400/15 border-amber-400/60'
+                            : 'bg-[#0b3f30]/85 border-emerald-500/20'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center ${
+                              rank === 1
+                                ? 'bg-amber-400 text-[#052219]'
+                                : rank === 2
+                                  ? 'bg-slate-300 text-[#052219]'
+                                  : rank === 3
+                                    ? 'bg-amber-700 text-amber-100'
+                                    : 'bg-amber-400/15 text-amber-300'
+                            }`}
+                          >
+                            #{rank}
+                          </span>
+                          <div>
+                            <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                              {row.username}
+                              {isMe && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
+                                  Siz
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-emerald-200/70">
+                              {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-sm font-black text-amber-300">
+                          {row.rating} ELO
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </motion.div>
+          )}
+
+          {screen === 'friends' && (
+            <motion.div
+              key="friends"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold text-amber-300">
+                  {t('friends_list')}
+                </h2>
+                {!user?.isGuest && (
+                  <button
+                    type="button"
+                    onClick={() => void loadSocialData()}
+                    className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-amber-300 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${socialLoading ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                )}
+              </div>
+
+              {socialFeedback && (
+                <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/50 px-3.5 py-2.5 text-xs font-bold text-emerald-200">
+                  {socialFeedback}
+                </div>
+              )}
+
+              {user?.isGuest ? (
+                <div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3">
+                  <Users className="w-10 h-10 text-amber-300 mx-auto" />
+                  <h3 className="text-base font-extrabold text-white">
+                    Dostluq sistemi üçün hesab lazımdır
+                  </h3>
+                  <p className="text-xs text-emerald-200/80 leading-relaxed">
+                    Qonaq rejimində dost axtarışı və sorğu göndərmək bağlıdır.
+                    Pulsuz hesab yaradaraq real oyunçularla dost ola bilərsiniz.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                  >
+                    Hesab yarat / Daxil ol
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-emerald-300/60 absolute left-3.5 top-3.5" />
+                    <input
+                      type="text"
+                      value={friendSearch}
+                      onChange={(e) => setFriendSearch(e.target.value)}
+                      placeholder={`${t('search_user')} (ən azı 2 hərf)...`}
+                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#052219] border border-emerald-500/25 text-sm text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+
+                  {friendSearch.trim().length >= 2 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-emerald-200">
+                        Axtarış nəticələri
+                      </div>
+                      {searchingPlayers ? (
+                        <div className="py-4 flex justify-center">
+                          <Loader2 className="w-5 h-5 text-amber-400 animate-spin" />
+                        </div>
+                      ) : searchResults.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-[#052219] text-xs text-emerald-200/70">
+                          Bu adda oyunçu tapılmadı.
+                        </div>
+                      ) : (
+                        searchResults.map((player) => {
+                          const alreadyConnected = connectedIds.has(player.id)
+                          return (
+                            <div
+                              key={player.id}
+                              className="flex items-center justify-between p-3 rounded-2xl bg-[#0b3f30]/90 border border-amber-400/25"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-full bg-amber-400/20 text-amber-300 font-bold text-xs flex items-center justify-center">
+                                  {player.username.slice(0, 2).toUpperCase()}
+                                </div>
+                                <div>
+                                  <div className="text-sm font-bold text-white">
+                                    {player.username}
+                                  </div>
+                                  <div className="text-[11px] text-emerald-200/70">
+                                    {player.rating} ELO • {player.wins} qələbə
+                                  </div>
+                                </div>
+                              </div>
+
+                              {alreadyConnected ? (
+                                <span className="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-[11px] font-bold flex items-center gap-1">
+                                  <UserCheck className="w-3.5 h-3.5" />
+                                  Əlavə edilib
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSendFriendRequest(player)
+                                  }
+                                  className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                  Dost ol
+                                </button>
+                              )}
+                            </div>
+                          )
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {socialData.incoming.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-amber-300">
+                        Gələn dostluq sorğuları ({socialData.incoming.length})
+                      </div>
+                      {socialData.incoming.map((req) => (
+                        <div
+                          key={req.friendshipId}
+                          className="flex items-center justify-between p-3.5 rounded-2xl bg-amber-400/10 border border-amber-400/40"
+                        >
+                          <div>
+                            <div className="text-sm font-bold text-white">
+                              {req.profile.username}
+                            </div>
+                            <div className="text-xs text-emerald-200/75">
+                              {req.profile.rating} ELO
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAcceptRequest(req.friendshipId)
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-[#052219] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Qəbul et
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleRemoveFriendship(req.friendshipId)
+                              }
+                              className="p-1.5 rounded-xl bg-rose-500/20 text-rose-300 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {socialData.outgoing.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-emerald-200/75">
+                        Cavab gözləyən sorğular ({socialData.outgoing.length})
+                      </div>
+                      {socialData.outgoing.map((req) => (
+                        <div
+                          key={req.friendshipId}
+                          className="flex items-center justify-between p-3 rounded-2xl bg-[#052219] border border-emerald-500/20"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <Clock className="w-4 h-4 text-amber-300" />
+                            <span className="text-sm font-semibold text-white">
+                              {req.profile.username}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleRemoveFriendship(req.friendshipId)
+                            }
+                            className="text-xs text-rose-300 hover:underline cursor-pointer"
+                          >
+                            Ləğv et
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-emerald-200">
+                      Dostlarım ({socialData.friends.length})
+                    </div>
+                    {socialData.friends.length === 0 ? (
+                      <div className="p-5 rounded-2xl bg-[#0b3f30]/60 border border-emerald-500/20 text-center text-xs text-emerald-200/75">
+                        Hələlik dost siyahınız boşdur. Yuxarıdakı axtarış
+                        xanasından dostlarınızın istifadəçi adını yazıb sorğu
+                        göndərin.
+                      </div>
+                    ) : (
+                      socialData.friends.map((friend) => (
+                        <div
+                          key={friend.friendshipId}
+                          className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0b3f30]/85 border border-emerald-500/20"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-sm">
+                              {friend.profile.username
+                                .slice(0, 2)
+                                .toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="text-sm font-bold text-white">
+                                {friend.profile.username}
+                              </div>
+                              <div className="text-xs text-emerald-200/70">
+                                {friend.profile.rating} ELO •{' '}
+                                {friend.profile.wins} qələbə
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCreatePrivateRoom()}
+                            className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                          >
+                            {t('invite')}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </motion.div>
+          )}
+
+          {(screen === 'profile' || screen === 'settings') && (
+            <motion.div
+              key="profile"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="rounded-3xl bg-[#0b3f30]/90 border border-amber-400/30 p-5 text-center">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] font-black text-xl flex items-center justify-center shadow-lg">
+                  {user?.username.slice(0, 2).toUpperCase()}
+                </div>
+                <h2 className="mt-3 text-xl font-black text-white">
+                  {user?.username}
+                </h2>
+                <p className="text-xs text-amber-300 mt-0.5">
+                  {user?.isGuest ? t('guest_player') : user?.email}
+                </p>
+
+                <div className="grid grid-cols-4 gap-2 mt-5">
+                  <div className="p-2.5 rounded-2xl bg-[#052219]">
+                    <div className="text-base font-black text-white">
+                      {(user?.wins ?? 0) + (user?.losses ?? 0)}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      {t('stats_games')}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-[#052219]">
+                    <div className="text-base font-black text-emerald-400">
+                      {user?.wins}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      {t('stats_wins')}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-[#052219]">
+                    <div className="text-base font-black text-amber-300">
+                      {user && user.wins + user.losses > 0
+                        ? Math.round(
+                            (user.wins / (user.wins + user.losses)) * 100,
+                          )
+                        : 0}
+                      %
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      {t('stats_winrate')}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-[#052219]">
+                    <div className="text-base font-black text-sky-300">
+                      {user?.streak}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      {t('stats_streak')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#0b3f30]/80 border border-emerald-500/20 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold">{t('sound_fx')}</span>
+                  <button
+                    type="button"
+                    onClick={toggleSound}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      soundEnabled
+                        ? 'bg-emerald-500 text-[#052219]'
+                        : 'bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {soundEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold">{t('language')}</span>
+                  <div className="flex gap-1">
+                    {LANGUAGES.map((lng) => (
+                      <button
+                        key={lng.code}
+                        type="button"
+                        onClick={() => setLanguage(lng.code)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                          language === lng.code
+                            ? 'bg-amber-400 text-[#052219]'
+                            : 'bg-[#052219] text-emerald-200'
+                        }`}
+                      >
+                        {lng.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#0b3f30]/80 border border-emerald-500/20 p-4 space-y-2">
+                <div className="text-xs font-extrabold text-amber-300 mb-1">
+                  Qaydalar və Hüquqi Məlumatlar
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('rules')}
+                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
+                  >
+                    Oyun Qaydaları
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('privacy')}
+                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
+                  >
+                    Məxfilik
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('terms')}
+                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
+                  >
+                    Şərtlər
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="w-full py-3.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                {t('logout')}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {legalModalTab && (
+        <LegalModal
+          initialTab={legalModalTab}
+          onClose={() => setLegalModalTab(null)}
+        />
+      )}
+
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#041a13]/95 backdrop-blur-md border-t border-emerald-500/20 px-2 py-2">
+        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            const active = screen === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setScreen(item.id)}
+                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition cursor-pointer ${
+                  active
+                    ? 'text-amber-300 bg-amber-400/10'
+                    : 'text-emerald-200/60 hover:text-emerald-100'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-bold mt-1">{item.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </nav>
+    </div>
+  )
+}
+
+export default App

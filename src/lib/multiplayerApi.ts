@@ -1,0 +1,247 @@
+import { supabase } from './supabase'
+import { dealRound } from '../engine/dominoEngine'
+import type { DominoTileData, PlacedArmTile } from '../types/domino'
+
+export interface OnlineRoundSummary {
+  winner: 'host' | 'guest' | 'draw'
+  reason: 'domino' | 'blocked'
+  pointsAwarded: number
+  hostRemainingPips: number
+  guestRemainingPips: number
+}
+
+export interface OnlineGameState {
+  roundNumber: number
+  hostScore: number
+  guestScore: number
+  hostHand: DominoTileData[]
+  guestHand: DominoTileData[]
+  bazaar: DominoTileData[]
+  rootTile: DominoTileData | null
+  leftArm: PlacedArmTile[]
+  rightArm: PlacedArmTile[]
+  leftEnd: number | null
+  rightEnd: number | null
+  latestTileId: string | null
+  turn: 'host' | 'guest'
+  roundSummary: OnlineRoundSummary | null
+  matchOver: boolean
+}
+
+export interface GameRoomRow {
+  id: string
+  room_code: string
+  is_private: boolean
+  status: 'waiting' | 'playing' | 'finished'
+  host_id: string
+  host_username: string
+  guest_id: string | null
+  guest_username: string | null
+  game_state: OnlineGameState | null
+  updated_at: string
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let code = ''
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)]
+  }
+  return code
+}
+
+export function buildInitialOnlineGameState(
+  roundNumber = 1,
+  hostScore = 0,
+  guestScore = 0,
+): OnlineGameState {
+  const dealt = dealRound()
+  return {
+    roundNumber,
+    hostScore,
+    guestScore,
+    hostHand: dealt.playerHand,
+    guestHand: dealt.opponentHand,
+    bazaar: dealt.bazaar,
+    rootTile: null,
+    leftArm: [],
+    rightArm: [],
+    leftEnd: null,
+    rightEnd: null,
+    latestTileId: null,
+    turn: dealt.starter === 'player' ? 'host' : 'guest',
+    roundSummary: null,
+    matchOver: false,
+  }
+}
+
+export async function createRoom(
+  hostId: string,
+  hostUsername: string,
+  isPrivate: boolean,
+): Promise<{ room: GameRoomRow | null; error: string | null }> {
+  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+
+  // Köhnə gözləyən otaqları təmizlə
+  await supabase
+    .from('game_rooms')
+    .delete()
+    .eq('host_id', hostId)
+    .eq('status', 'waiting')
+
+  const roomCode = generateRoomCode()
+  const { data, error } = await supabase
+    .from('game_rooms')
+    .insert({
+      room_code: roomCode,
+      is_private: isPrivate,
+      status: 'waiting',
+      host_id: hostId,
+      host_username: hostUsername,
+      game_state: null,
+    })
+    .select('*')
+    .single()
+
+  if (error || !data) {
+    return { room: null, error: 'Otaq yaradıla bilmədi.' }
+  }
+  return { room: data as GameRoomRow, error: null }
+}
+
+export async function findOrCreateQuickMatch(
+  userId: string,
+  username: string,
+): Promise<{ room: GameRoomRow | null; error: string | null }> {
+  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+
+  // Son 15 dəqiqədə açılmış boş açıq otaq axtar
+  const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+
+  const { data: openRooms } = await supabase
+    .from('game_rooms')
+    .select('*')
+    .eq('status', 'waiting')
+    .eq('is_private', false)
+    .is('guest_id', null)
+    .neq('host_id', userId)
+    .gte('created_at', fifteenMinAgo)
+    .order('created_at', { ascending: true })
+    .limit(1)
+
+  if (openRooms && openRooms.length > 0) {
+    const target = openRooms[0] as GameRoomRow
+    const initialState = buildInitialOnlineGameState(1, 0, 0)
+
+    const { data: joined, error } = await supabase
+      .from('game_rooms')
+      .update({
+        guest_id: userId,
+        guest_username: username,
+        status: 'playing',
+        game_state: initialState,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', target.id)
+      .eq('status', 'waiting')
+      .select('*')
+      .maybeSingle()
+
+    if (!error && joined) {
+      return { room: joined as GameRoomRow, error: null }
+    }
+  }
+
+  return createRoom(userId, username, false)
+}
+
+export async function joinRoomByCode(
+  codeInput: string,
+  userId: string,
+  username: string,
+): Promise<{ room: GameRoomRow | null; error: string | null }> {
+  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+
+  const cleanCode = codeInput.trim().toUpperCase()
+  if (cleanCode.length < 4) {
+    return { room: null, error: 'Otaq kodunu düzgün daxil edin.' }
+  }
+
+  const { data: found } = await supabase
+    .from('game_rooms')
+    .select('*')
+    .eq('room_code', cleanCode)
+    .maybeSingle()
+
+  if (!found) {
+    return { room: null, error: 'Bu kodla aktiv otaq tapılmadı.' }
+  }
+
+  const room = found as GameRoomRow
+  if (room.host_id === userId) {
+    return { room, error: null }
+  }
+
+  if (room.status !== 'waiting' || room.guest_id) {
+    return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
+  }
+
+  const initialState = buildInitialOnlineGameState(1, 0, 0)
+  const { data: updated, error } = await supabase
+    .from('game_rooms')
+    .update({
+      guest_id: userId,
+      guest_username: username,
+      status: 'playing',
+      game_state: initialState,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', room.id)
+    .select('*')
+    .single()
+
+  if (error || !updated) {
+    return { room: null, error: 'Otağa qoşulmaq mümkün olmadı.' }
+  }
+
+  return { room: updated as GameRoomRow, error: null }
+}
+
+export async function fetchRoomById(
+  roomId: string,
+): Promise<GameRoomRow | null> {
+  if (!supabase) return null
+  const { data } = await supabase
+    .from('game_rooms')
+    .select('*')
+    .eq('id', roomId)
+    .maybeSingle()
+  return (data as GameRoomRow) ?? null
+}
+
+export async function pushGameState(
+  roomId: string,
+  nextState: OnlineGameState,
+  status: 'playing' | 'finished' = 'playing',
+): Promise<void> {
+  if (!supabase) return
+  await supabase
+    .from('game_rooms')
+    .update({
+      game_state: nextState,
+      status,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', roomId)
+}
+
+export async function closeRoom(roomId: string): Promise<void> {
+  if (!supabase) return
+  await supabase
+    .from('game_rooms')
+    .update({
+      status: 'finished',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', roomId)
+}

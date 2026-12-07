@@ -1,0 +1,224 @@
+import { motion } from 'framer-motion'
+import type { TileThemeId } from '../types/domino'
+
+interface DominoTileProps {
+  top: number
+  bottom: number
+  theme?: TileThemeId
+  orientation?: 'vertical' | 'horizontal'
+  size?: 'sm' | 'md' | 'lg'
+  selected?: boolean
+  playable?: boolean
+  faceDown?: boolean
+  onClick?: () => void
+}
+
+const THEME_STYLES: Record<
+  TileThemeId,
+  {
+    face: string
+    border: string
+    divider: string
+    pin: string
+    pip: string
+    sixPip: string
+    back: string
+  }
+> = {
+  'classic-white': {
+    face: 'bg-gradient-to-br from-white via-slate-50 to-slate-200',
+    border: 'border-slate-300',
+    divider: 'bg-slate-400',
+    pin: 'bg-amber-400 border-amber-600',
+    pip: 'bg-slate-900',
+    sixPip: 'bg-red-600',
+    back: 'bg-gradient-to-br from-emerald-800 to-emerald-950 border-amber-400/50',
+  },
+  ivory: {
+    face: 'bg-gradient-to-br from-[#fffdf5] via-[#f7f0d8] to-[#e6d8b5]',
+    border: 'border-[#cbb88c]',
+    divider: 'bg-[#9e895e]',
+    pin: 'bg-amber-400 border-amber-700',
+    pip: 'bg-[#1f1a12]',
+    sixPip: 'bg-[#b91c1c]',
+    back: 'bg-gradient-to-br from-[#0d4a38] to-[#05241b] border-amber-300/60',
+  },
+  'black-premium': {
+    face: 'bg-gradient-to-br from-zinc-800 via-zinc-900 to-black',
+    border: 'border-amber-500/60',
+    divider: 'bg-amber-500/50',
+    pin: 'bg-amber-300 border-amber-600',
+    pip: 'bg-amber-300 shadow-[0_0_4px_rgba(252,211,77,0.7)]',
+    sixPip: 'bg-rose-400',
+    back: 'bg-gradient-to-br from-zinc-950 to-zinc-800 border-amber-400',
+  },
+  'royal-gold': {
+    face: 'bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600',
+    border: 'border-amber-100',
+    divider: 'bg-amber-950/60',
+    pin: 'bg-white border-amber-900',
+    pip: 'bg-amber-950',
+    sixPip: 'bg-red-800',
+    back: 'bg-gradient-to-br from-amber-600 to-yellow-800 border-amber-200',
+  },
+  'walnut-wood': {
+    face: 'bg-gradient-to-br from-[#8c5832] via-[#6e4020] to-[#4d2b12]',
+    border: 'border-[#b37b4d]',
+    divider: 'bg-[#d4a373]/60',
+    pin: 'bg-amber-300 border-amber-800',
+    pip: 'bg-[#fff8eb]',
+    sixPip: 'bg-amber-300',
+    back: 'bg-gradient-to-br from-[#4d2b12] to-[#2e1809] border-[#d4a373]',
+  },
+  'white-marble': {
+    face: 'bg-gradient-to-tr from-slate-200 via-white to-sky-100',
+    border: 'border-sky-300/80',
+    divider: 'bg-slate-400',
+    pin: 'bg-sky-400 border-sky-700',
+    pip: 'bg-slate-800',
+    sixPip: 'bg-indigo-600',
+    back: 'bg-gradient-to-br from-slate-700 to-slate-900 border-sky-300',
+  },
+  'cyber-neon': {
+    face: 'bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950',
+    border: 'border-cyan-400',
+    divider: 'bg-cyan-400/70',
+    pin: 'bg-fuchsia-400 border-fuchsia-700',
+    pip: 'bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.9)]',
+    sixPip: 'bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,0.9)]',
+    back: 'bg-gradient-to-br from-indigo-950 to-fuchsia-950 border-cyan-400',
+  },
+}
+
+// 3x3 grid coordinates (0 to 8) for pips 0 through 9
+const PIP_PATTERNS: Record<number, number[]> = {
+  0: [],
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
+  7: [0, 2, 3, 4, 5, 6, 8],
+  8: [0, 1, 2, 3, 5, 6, 7, 8],
+  9: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+}
+
+function PipHalf({
+  value,
+  pipClass,
+  sixPipClass,
+  pipSize,
+}: {
+  value: number
+  pipClass: string
+  sixPipClass: string
+  pipSize: string
+}) {
+  const activeIndices = PIP_PATTERNS[value] ?? []
+  const color = value === 6 ? sixPipClass : pipClass
+
+  return (
+    <div className="grid grid-cols-3 grid-rows-3 place-items-center w-full h-full p-1">
+      {Array.from({ length: 9 }).map((_, idx) => (
+        <span
+          key={idx}
+          className={`rounded-full transition-transform ${pipSize} ${
+            activeIndices.includes(idx) ? `${color} scale-100` : 'opacity-0 scale-0'
+          }`}
+        />
+      ))}
+    </div>
+  )
+}
+
+export function DominoTile({
+  top,
+  bottom,
+  theme = 'ivory',
+  orientation = 'vertical',
+  size = 'md',
+  selected = false,
+  playable = false,
+  faceDown = false,
+  onClick,
+}: DominoTileProps) {
+  const style = THEME_STYLES[theme]
+  const isVertical = orientation === 'vertical'
+
+  const dimensions =
+    size === 'sm'
+      ? isVertical
+        ? 'w-9 h-18'
+        : 'w-18 h-9'
+      : size === 'lg'
+        ? isVertical
+          ? 'w-14 h-28'
+          : 'w-28 h-14'
+        : isVertical
+          ? 'w-11 h-22'
+          : 'w-22 h-11'
+
+  const pipSize =
+    size === 'sm' ? 'w-1.5 h-1.5' : size === 'lg' ? 'w-2.5 h-2.5' : 'w-2 h-2'
+
+  if (faceDown) {
+    return (
+      <div
+        className={`${dimensions} rounded-lg border-2 ${style.back} shadow-md flex items-center justify-center select-none`}
+      >
+        <div className="w-3/5 h-3/5 rounded border border-amber-300/30 opacity-60" />
+      </div>
+    )
+  }
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      whileHover={onClick ? { y: -6, scale: 1.04 } : undefined}
+      whileTap={onClick ? { scale: 0.96 } : undefined}
+      animate={{
+        y: selected ? -14 : 0,
+        scale: selected ? 1.07 : 1,
+      }}
+      transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+      className={`relative ${dimensions} rounded-xl border-2 ${style.face} ${style.border} ${
+        selected
+          ? 'ring-2 ring-amber-400 shadow-[0_12px_24px_rgba(251,191,36,0.45)]'
+          : playable
+            ? 'ring-2 ring-emerald-400/80 shadow-lg'
+            : 'shadow-[0_4px_10px_rgba(0,0,0,0.45)]'
+      } flex ${isVertical ? 'flex-col' : 'flex-row'} items-center justify-between overflow-hidden select-none cursor-pointer`}
+    >
+      <div className="flex-1 w-full h-full flex items-center justify-center">
+        <PipHalf
+          value={top}
+          pipClass={style.pip}
+          sixPipClass={style.sixPip}
+          pipSize={pipSize}
+        />
+      </div>
+
+      {/* Center Divider Line + Metallic Pin */}
+      <div
+        className={`relative flex items-center justify-center ${
+          isVertical ? 'w-4/5 h-[2px]' : 'h-4/5 w-[2px]'
+        } ${style.divider}`}
+      >
+        <span
+          className={`absolute w-1.5 h-1.5 rounded-full border ${style.pin}`}
+        />
+      </div>
+
+      <div className="flex-1 w-full h-full flex items-center justify-center">
+        <PipHalf
+          value={bottom}
+          pipClass={style.pip}
+          sixPipClass={style.sixPip}
+          pipSize={pipSize}
+        />
+      </div>
+    </motion.button>
+  )
+}

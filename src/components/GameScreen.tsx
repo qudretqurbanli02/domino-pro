@@ -1,0 +1,770 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowLeft,
+  Bot,
+  Layers,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { useAppStore } from '../store/useAppStore'
+import { DominoTile } from './DominoTile'
+import { GameBoard } from './GameBoard'
+import {
+  calculateHandPips,
+  canPlayTile,
+  getPlayableSides,
+  hasAnyLegalMove,
+} from '../engine/dominoEngine'
+import {
+  calculateOpenEndsBonus,
+  dealVariantRound,
+  getVariantConfig,
+} from '../engine/variantRules'
+import { chooseBotAction } from '../engine/botAI'
+import {
+  playDrawSound,
+  playInvalidSound,
+  playTilePlaceSound,
+  playWinSound,
+} from '../utils/sound'
+import type {
+  BoardSide,
+  DominoTileData,
+  PlacedArmTile,
+  RoundEndSummary,
+} from '../types/domino'
+
+interface GameScreenProps {
+  tableGradient: string
+  tableBorder: string
+}
+
+export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
+  const { t } = useTranslation()
+  const {
+    user,
+    tileTheme,
+    botDifficulty,
+    dominoVariant,
+    soundEnabled,
+    setScreen,
+    toggleSound,
+    recordMatchResult,
+  } = useAppStore()
+
+  const variantCfg = useMemo(
+    () => getVariantConfig(dominoVariant),
+    [dominoVariant],
+  )
+
+  const [roundNumber, setRoundNumber] = useState(1)
+  const [playerScore, setPlayerScore] = useState(0)
+  const [opponentScore, setOpponentScore] = useState(0)
+
+  const [playerHand, setPlayerHand] = useState<DominoTileData[]>([])
+  const [opponentHand, setOpponentHand] = useState<DominoTileData[]>([])
+  const [bazaar, setBazaar] = useState<DominoTileData[]>([])
+
+  const [rootTile, setRootTile] = useState<DominoTileData | null>(null)
+  const [leftArm, setLeftArm] = useState<PlacedArmTile[]>([])
+  const [rightArm, setRightArm] = useState<PlacedArmTile[]>([])
+  const [leftEnd, setLeftEnd] = useState<number | null>(null)
+  const [rightEnd, setRightEnd] = useState<number | null>(null)
+  const [latestTileId, setLatestTileId] = useState<string | null>(null)
+
+  const [turn, setTurn] = useState<'player' | 'opponent'>('player')
+  const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
+  const [toastMsg, setToastMsg] = useState<string | null>(null)
+  const [bonusBanner, setBonusBanner] = useState<string | null>(null)
+  const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
+  const [matchOver, setMatchOver] = useState(false)
+
+  const botTimerRef = useRef<number | null>(null)
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg)
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev))
+    }, 2200)
+  }, [])
+
+  const showBonus = useCallback((msg: string) => {
+    setBonusBanner(msg)
+    setTimeout(() => {
+      setBonusBanner((prev) => (prev === msg ? null : prev))
+    }, 2200)
+  }, [])
+
+  const startRound = useCallback(
+    (nextRoundNum: number, resetMatch = false) => {
+      if (botTimerRef.current) {
+        window.clearTimeout(botTimerRef.current)
+      }
+      const dealt = dealVariantRound(dominoVariant)
+      setRoundNumber(nextRoundNum)
+      if (resetMatch) {
+        setPlayerScore(0)
+        setOpponentScore(0)
+        setMatchOver(false)
+      }
+      setPlayerHand(dealt.playerHand)
+      setOpponentHand(dealt.opponentHand)
+      setBazaar(dealt.bazaar)
+      setRootTile(null)
+      setLeftArm([])
+      setRightArm([])
+      setLeftEnd(null)
+      setRightEnd(null)
+      setLatestTileId(null)
+      setSelectedTileId(null)
+      setRoundSummary(null)
+      setTurn(dealt.starter)
+    },
+    [dominoVariant],
+  )
+
+  useEffect(() => {
+    startRound(1, true)
+    return () => {
+      if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+    }
+  }, [startRound])
+
+  const finishRound = useCallback(
+    (
+      winner: 'player' | 'opponent' | 'draw',
+      reason: 'domino' | 'blocked',
+      finalPlayerHand: DominoTileData[],
+      finalOpponentHand: DominoTileData[],
+      currentPlayerScore: number,
+      currentOpponentScore: number,
+    ) => {
+      const pPips = calculateHandPips(finalPlayerHand)
+      const oPips = calculateHandPips(finalOpponentHand)
+      const awarded =
+        winner === 'player' ? oPips : winner === 'opponent' ? pPips : 0
+
+      const updatedPlayerScore =
+        winner === 'player' ? currentPlayerScore + awarded : currentPlayerScore
+      const updatedOpponentScore =
+        winner === 'opponent'
+          ? currentOpponentScore + awarded
+          : currentOpponentScore
+
+      setPlayerScore(updatedPlayerScore)
+      setOpponentScore(updatedOpponentScore)
+
+      const isMatchFinished =
+        updatedPlayerScore >= variantCfg.targetScore ||
+        updatedOpponentScore >= variantCfg.targetScore
+
+      setMatchOver(isMatchFinished)
+      setRoundSummary({
+        winner,
+        reason,
+        pointsAwarded: awarded,
+        playerRemainingPips: pPips,
+        opponentRemainingPips: oPips,
+      })
+
+      if (winner === 'player') {
+        playWinSound(soundEnabled)
+      }
+      if (isMatchFinished) {
+        void recordMatchResult(updatedPlayerScore >= variantCfg.targetScore)
+      }
+    },
+    [soundEnabled, recordMatchResult, variantCfg.targetScore],
+  )
+
+  const executeMove = useCallback(
+    (who: 'player' | 'opponent', tile: DominoTileData, side: BoardSide) => {
+      playTilePlaceSound(soundEnabled)
+      setSelectedTileId(null)
+
+      let nextRoot = rootTile
+      let nextLeftArm = [...leftArm]
+      let nextRightArm = [...rightArm]
+      let nextLeftEnd = leftEnd
+      let nextRightEnd = rightEnd
+
+      if (nextRoot === null) {
+        nextRoot = tile
+        nextLeftEnd = tile.a
+        nextRightEnd = tile.b
+      } else if (side === 'left' && leftEnd !== null) {
+        const inward = tile.a === leftEnd ? tile.a : tile.b
+        const outward = tile.a === leftEnd ? tile.b : tile.a
+        nextLeftArm.push({ id: tile.id, inward, outward })
+        nextLeftEnd = outward
+      } else if (side === 'right' && rightEnd !== null) {
+        const inward = tile.a === rightEnd ? tile.a : tile.b
+        const outward = tile.a === rightEnd ? tile.b : tile.a
+        nextRightArm.push({ id: tile.id, inward, outward })
+        nextRightEnd = outward
+      }
+
+      setRootTile(nextRoot)
+      setLeftArm(nextLeftArm)
+      setRightArm(nextRightArm)
+      setLeftEnd(nextLeftEnd)
+      setRightEnd(nextRightEnd)
+      setLatestTileId(tile.id)
+
+      // All Fives / All Threes ani xal bonusu
+      const bonusPts = calculateOpenEndsBonus(
+        dominoVariant,
+        nextRoot,
+        nextLeftArm,
+        nextRightArm,
+      )
+
+      let nextPlayerScore = playerScore
+      let nextOpponentScore = opponentScore
+
+      if (bonusPts > 0) {
+        if (who === 'player') {
+          nextPlayerScore += bonusPts
+          setPlayerScore(nextPlayerScore)
+          showBonus(`+${bonusPts} xal (${variantCfg.shortLabel})!`)
+        } else {
+          nextOpponentScore += bonusPts
+          setOpponentScore(nextOpponentScore)
+          showBonus(`Rəqib +${bonusPts} xal qazandı!`)
+        }
+      }
+
+      const nextPlayerHand =
+        who === 'player'
+          ? playerHand.filter((t) => t.id !== tile.id)
+          : playerHand
+      const nextOpponentHand =
+        who === 'opponent'
+          ? opponentHand.filter((t) => t.id !== tile.id)
+          : opponentHand
+
+      if (who === 'player') {
+        setPlayerHand(nextPlayerHand)
+      } else {
+        setOpponentHand(nextOpponentHand)
+      }
+
+      // Bonus xal ilə hədəfə çatılıbsa dərhal matçı bitir
+      if (
+        nextPlayerScore >= variantCfg.targetScore ||
+        nextOpponentScore >= variantCfg.targetScore
+      ) {
+        const bonusWinner =
+          nextPlayerScore >= variantCfg.targetScore ? 'player' : 'opponent'
+        finishRound(
+          bonusWinner,
+          'domino',
+          nextPlayerHand,
+          nextOpponentHand,
+          nextPlayerScore,
+          nextOpponentScore,
+        )
+        return
+      }
+
+      // Əl bitdisə (Domino!)
+      if (nextPlayerHand.length === 0) {
+        finishRound(
+          'player',
+          'domino',
+          nextPlayerHand,
+          nextOpponentHand,
+          nextPlayerScore,
+          nextOpponentScore,
+        )
+        return
+      }
+      if (nextOpponentHand.length === 0) {
+        finishRound(
+          'opponent',
+          'domino',
+          nextPlayerHand,
+          nextOpponentHand,
+          nextPlayerScore,
+          nextOpponentScore,
+        )
+        return
+      }
+
+      // Hər iki tərəf bağlı qalıbsa (Balıq)
+      const pCan = hasAnyLegalMove(nextPlayerHand, nextLeftEnd, nextRightEnd)
+      const oCan = hasAnyLegalMove(nextOpponentHand, nextLeftEnd, nextRightEnd)
+
+      if (bazaar.length === 0 && !pCan && !oCan) {
+        const pPips = calculateHandPips(nextPlayerHand)
+        const oPips = calculateHandPips(nextOpponentHand)
+        const blockedWinner =
+          pPips < oPips ? 'player' : oPips < pPips ? 'opponent' : 'draw'
+        finishRound(
+          blockedWinner,
+          'blocked',
+          nextPlayerHand,
+          nextOpponentHand,
+          nextPlayerScore,
+          nextOpponentScore,
+        )
+        return
+      }
+
+      setTurn(who === 'player' ? 'opponent' : 'player')
+    },
+    [
+      soundEnabled,
+      rootTile,
+      leftArm,
+      rightArm,
+      leftEnd,
+      rightEnd,
+      dominoVariant,
+      playerScore,
+      opponentScore,
+      variantCfg.shortLabel,
+      variantCfg.targetScore,
+      playerHand,
+      opponentHand,
+      bazaar.length,
+      finishRound,
+      showBonus,
+    ],
+  )
+
+  useEffect(() => {
+    if (turn !== 'opponent' || roundSummary) return
+
+    botTimerRef.current = window.setTimeout(() => {
+      const action = chooseBotAction(
+        botDifficulty,
+        opponentHand,
+        leftEnd,
+        rightEnd,
+        bazaar.length,
+        playerHand.length,
+      )
+
+      if (action.type === 'play') {
+        executeMove('opponent', action.tile, action.side)
+      } else if (action.type === 'draw' && bazaar.length > 0) {
+        playDrawSound(soundEnabled)
+        const [drawn, ...rest] = bazaar
+        setBazaar(rest)
+        setOpponentHand((prev) => [...prev, drawn])
+      } else {
+        if (!hasAnyLegalMove(playerHand, leftEnd, rightEnd)) {
+          const pPips = calculateHandPips(playerHand)
+          const oPips = calculateHandPips(opponentHand)
+          const blockedWinner =
+            pPips < oPips ? 'player' : oPips < pPips ? 'opponent' : 'draw'
+          finishRound(
+            blockedWinner,
+            'blocked',
+            playerHand,
+            opponentHand,
+            playerScore,
+            opponentScore,
+          )
+        } else {
+          setTurn('player')
+        }
+      }
+    }, 680)
+
+    return () => {
+      if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+    }
+  }, [
+    turn,
+    roundSummary,
+    botDifficulty,
+    opponentHand,
+    leftEnd,
+    rightEnd,
+    bazaar,
+    playerHand,
+    playerScore,
+    opponentScore,
+    soundEnabled,
+    executeMove,
+    finishRound,
+  ])
+
+  const handleSelectPlayerTile = (tile: DominoTileData) => {
+    if (turn !== 'player' || roundSummary) return
+    const sides = getPlayableSides(tile, leftEnd, rightEnd)
+    if (sides.length === 0) {
+      playInvalidSound(soundEnabled)
+      showToast(t('invalid_tile_msg'))
+      return
+    }
+
+    if (rootTile === null) {
+      executeMove('player', tile, 'right')
+      return
+    }
+
+    if (selectedTileId === tile.id && sides.length === 1) {
+      executeMove('player', tile, sides[0])
+      return
+    }
+
+    setSelectedTileId(tile.id)
+  }
+
+  const handlePlayerDraw = () => {
+    if (turn !== 'player' || roundSummary || bazaar.length === 0) return
+    playDrawSound(soundEnabled)
+    const [drawn, ...rest] = bazaar
+    setBazaar(rest)
+    setPlayerHand((prev) => [...prev, drawn])
+    if (canPlayTile(drawn, leftEnd, rightEnd)) {
+      setSelectedTileId(drawn.id)
+    }
+  }
+
+  const handlePlayerPass = () => {
+    if (turn !== 'player' || roundSummary || bazaar.length > 0) return
+    if (!hasAnyLegalMove(opponentHand, leftEnd, rightEnd)) {
+      const pPips = calculateHandPips(playerHand)
+      const oPips = calculateHandPips(opponentHand)
+      const blockedWinner =
+        pPips < oPips ? 'player' : oPips < pPips ? 'opponent' : 'draw'
+      finishRound(
+        blockedWinner,
+        'blocked',
+        playerHand,
+        opponentHand,
+        playerScore,
+        opponentScore,
+      )
+    } else {
+      setTurn('opponent')
+    }
+  }
+
+  const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
+  const validDropSides = useMemo(
+    () =>
+      selectedTile && turn === 'player' && !roundSummary
+        ? getPlayableSides(selectedTile, leftEnd, rightEnd)
+        : [],
+    [selectedTile, turn, roundSummary, leftEnd, rightEnd],
+  )
+
+  const playerCanMove = hasAnyLegalMove(playerHand, leftEnd, rightEnd)
+
+  const statusBanner =
+    turn === 'opponent'
+      ? t('bot_thinking')
+      : validDropSides.length > 0
+        ? t('choose_side_hint')
+        : playerCanMove
+          ? t('tap_playable_hint')
+          : bazaar.length > 0
+            ? t('draw_tile')
+            : t('pass_turn')
+
+  return (
+    <div
+      className={`min-h-screen bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
+    >
+      {/* Üst Panel */}
+      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
+        <button
+          type="button"
+          onClick={() => setScreen('home')}
+          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 text-amber-300" />
+          <span className="hidden sm:inline">{t('back_home')}</span>
+        </button>
+
+        <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-2xl bg-black/45 border border-amber-400/30">
+          <div className="text-center">
+            <div className="text-[10px] text-emerald-300 font-bold">SİZ</div>
+            <div className="text-sm font-black text-white">{playerScore}</div>
+          </div>
+
+          <div className="px-2.5 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-center">
+            <div className="text-[10px] font-extrabold text-amber-300">
+              {t('round_num')} {roundNumber} • {variantCfg.shortLabel}
+            </div>
+            <div className="text-[9px] text-emerald-100/75">
+              Hədəf: {variantCfg.targetScore} • {t(`diff_${botDifficulty}`)}
+            </div>
+          </div>
+
+          <div className="text-center">
+            <div className="text-[10px] text-rose-300 font-bold">BOT</div>
+            <div className="text-sm font-black text-white">{opponentScore}</div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleSound}
+          className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer"
+        >
+          {soundEnabled ? (
+            <Volume2 className="w-4 h-4" />
+          ) : (
+            <VolumeX className="w-4 h-4" />
+          )}
+        </button>
+      </div>
+
+      {/* Rəqib (Bot) Paneli */}
+      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
+        <div
+          className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
+            turn === 'opponent'
+              ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
+              : 'bg-black/35 border-white/10'
+          }`}
+        >
+          <Bot className="w-3.5 h-3.5 text-amber-300" />
+          <span className="text-xs font-bold text-white">
+            Bot ({t(`diff_${botDifficulty}`)})
+          </span>
+          <span className="text-[11px] text-amber-300 font-semibold">
+            • {opponentHand.length} {t('tiles_left')}
+          </span>
+        </div>
+
+        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5">
+          {opponentHand.map((tile) => (
+            <DominoTile
+              key={tile.id}
+              top={tile.a}
+              bottom={tile.b}
+              theme={tileTheme}
+              size="sm"
+              faceDown
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Bildirişlər */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold shadow-xl"
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {bonusBanner && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed top-28 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-xl flex items-center gap-1.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            {bonusBanner}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Oyun Masası */}
+      <GameBoard
+        rootTile={rootTile}
+        leftArm={leftArm}
+        rightArm={rightArm}
+        latestTileId={latestTileId}
+        tileTheme={tileTheme}
+        tableBorderClass={tableBorder}
+        validDropSides={validDropSides}
+        onSelectDropSide={(side) => executeMove('player', selectedTile!, side)}
+        statusBanner={statusBanner}
+        isPlayerTurn={turn === 'player' && !roundSummary}
+      />
+
+      {/* Oyunçunun Əli */}
+      <div className="max-w-4xl w-full mx-auto">
+        <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
+              {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
+            </div>
+            <div>
+              <div className="text-xs font-bold text-white">{user?.username}</div>
+              <div className="text-[10px] text-amber-300">
+                {calculateHandPips(playerHand)} {t('pts')} • Hədəf:{' '}
+                {variantCfg.targetScore}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {turn === 'player' &&
+              !roundSummary &&
+              !playerCanMove &&
+              bazaar.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePlayerDraw}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow-lg animate-bounce cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  {t('draw_tile')} ({bazaar.length})
+                </button>
+              )}
+
+            {turn === 'player' &&
+              !roundSummary &&
+              !playerCanMove &&
+              bazaar.length === 0 && (
+                <button
+                  type="button"
+                  onClick={handlePlayerPass}
+                  className="px-3.5 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                  {t('pass_turn')}
+                </button>
+              )}
+
+            <div className="px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100">
+              {variantCfg.allowBazaarDraw ? (
+                <>
+                  {t('bazaar')}:{' '}
+                  <strong className="text-amber-300">{bazaar.length}</strong>
+                </>
+              ) : (
+                <strong className="text-amber-300">Bağlı Rejim</strong>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-end justify-center gap-1.5 sm:gap-2 pb-1 pt-3 overflow-x-auto min-h-[104px]">
+          {playerHand.map((tile) => {
+            const playable =
+              turn === 'player' &&
+              !roundSummary &&
+              canPlayTile(tile, leftEnd, rightEnd)
+            return (
+              <DominoTile
+                key={tile.id}
+                top={tile.a}
+                bottom={tile.b}
+                theme={tileTheme}
+                size="md"
+                playable={playable}
+                selected={selectedTileId === tile.id}
+                onClick={() => handleSelectPlayerTile(tile)}
+              />
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Raund / Matç Sonu */}
+      {roundSummary && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <motion.div
+            initial={{ scale: 0.85, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-6 text-center shadow-2xl"
+          >
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-3">
+              <Trophy className="w-9 h-9" />
+            </div>
+
+            <h3 className="text-xl font-black text-amber-300">
+              {matchOver ? t('match_over') : t('round_over')}
+            </h3>
+
+            <p className="text-sm font-bold text-white mt-1">
+              {roundSummary.winner === 'player'
+                ? t('you_won_round')
+                : roundSummary.winner === 'opponent'
+                  ? t('opponent_won_round')
+                  : t('draw_round')}
+            </p>
+            <p className="text-xs text-emerald-200/80 mt-0.5">
+              {roundSummary.reason === 'domino'
+                ? t('reason_domino')
+                : t('reason_blocked')}
+            </p>
+
+            <div className="mt-4 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-emerald-200/75">{t('points_earned')}:</span>
+                <strong className="text-amber-300">
+                  +{roundSummary.pointsAwarded} {t('pts')}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-emerald-200/75">
+                  {t('your_remaining')}:
+                </span>
+                <span className="text-white font-bold">
+                  {roundSummary.playerRemainingPips} {t('pts')}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-emerald-200/75">
+                  {t('opp_remaining')}:
+                </span>
+                <span className="text-white font-bold">
+                  {roundSummary.opponentRemainingPips} {t('pts')}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-emerald-500/20 flex justify-between text-sm font-black">
+                <span className="text-emerald-300">SİZ: {playerScore}</span>
+                <span className="text-rose-300">BOT: {opponentScore}</span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setScreen('home')}
+                className="flex-1 py-3 rounded-xl bg-black/40 border border-white/15 text-xs font-bold text-white cursor-pointer"
+              >
+                {t('main_menu')}
+              </button>
+
+              {matchOver ? (
+                <button
+                  type="button"
+                  onClick={() => startRound(1, true)}
+                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {t('play_again')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startRound(roundNumber + 1, false)}
+                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] text-xs font-black cursor-pointer"
+                >
+                  {t('next_round')} →
+                </button>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </div>
+  )
+}

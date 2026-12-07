@@ -1,0 +1,242 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { motion } from 'framer-motion'
+import { Plus, ZoomIn, ZoomOut } from 'lucide-react'
+import { DominoTile } from './DominoTile'
+import { computeSnakeBoardLayout } from '../engine/dominoEngine'
+import type {
+  BoardSide,
+  DominoTileData,
+  PlacedArmTile,
+  TileThemeId,
+} from '../types/domino'
+
+interface GameBoardProps {
+  rootTile: DominoTileData | null
+  leftArm: PlacedArmTile[]
+  rightArm: PlacedArmTile[]
+  latestTileId: string | null
+  tileTheme: TileThemeId
+  tableBorderClass: string
+  validDropSides: BoardSide[]
+  onSelectDropSide: (side: BoardSide) => void
+  statusBanner: string
+  isPlayerTurn: boolean
+}
+
+export function GameBoard({
+  rootTile,
+  leftArm,
+  rightArm,
+  latestTileId,
+  tileTheme,
+  tableBorderClass,
+  validDropSides,
+  onSelectDropSide,
+  statusBanner,
+  isPlayerTurn,
+}: GameBoardProps) {
+  const { t } = useTranslation()
+  const [zoom, setZoom] = useState(1)
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== 'undefined' ? window.innerWidth < 640 : true,
+  )
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 640)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const layout = useMemo(
+    () =>
+      computeSnakeBoardLayout(
+        rootTile,
+        leftArm,
+        rightArm,
+        latestTileId,
+        isMobile,
+      ),
+    [rootTile, leftArm, rightArm, latestTileId, isMobile],
+  )
+
+  const canvasWidth = Math.max(300, layout.bounds.maxX - layout.bounds.minX + 64)
+  const canvasHeight = Math.max(210, layout.bounds.maxY - layout.bounds.minY + 64)
+  const centerX = canvasWidth / 2 - (layout.bounds.minX + layout.bounds.maxX) / 2
+  const centerY = canvasHeight / 2 - (layout.bounds.minY + layout.bounds.maxY) / 2
+
+  const showLeftSlot =
+    rootTile !== null && validDropSides.includes('left') && layout.leftDropTarget
+  const showRightSlot =
+    (rootTile === null && validDropSides.includes('right') && layout.leftDropTarget) ||
+    (rootTile !== null && validDropSides.includes('right') && layout.rightDropTarget)
+
+  return (
+    <div
+      className={`flex-1 max-w-4xl w-full mx-auto my-2 rounded-3xl border-2 ${tableBorderClass} bg-black/25 backdrop-blur-xs relative overflow-hidden flex flex-col`}
+    >
+      {/* Top Status & Zoom Controls */}
+      <div className="flex items-center justify-between px-3 pt-2.5 z-10 gap-2">
+        <div
+          className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${
+            isPlayerTurn
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+              : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+          }`}
+        >
+          {statusBanner}
+        </div>
+
+        <div className="flex items-center gap-1 bg-black/40 border border-white/10 rounded-xl p-1">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.75, +(z - 0.15).toFixed(2)))}
+            className="p-1 text-emerald-100 hover:text-amber-300 cursor-pointer"
+            title="Uzaqlaşdır"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[10px] font-bold text-amber-300 px-1">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(1.3, +(z + 0.15).toFixed(2)))}
+            className="p-1 text-emerald-100 hover:text-amber-300 cursor-pointer"
+            title="Yaxınlaşdır"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Auto-Layout Arena */}
+      <div className="flex-1 overflow-auto flex items-center justify-center p-2">
+        <div
+          style={{
+            width: canvasWidth * zoom,
+            height: canvasHeight * zoom,
+          }}
+          className="relative flex items-center justify-center shrink-0 transition-all duration-200"
+        >
+          <div
+            style={{
+              width: canvasWidth,
+              height: canvasHeight,
+              transform: `scale(${zoom})`,
+              transformOrigin: 'center center',
+            }}
+            className="relative"
+          >
+            {/* Empty Table Initial Drop Target */}
+            {rootTile === null && showRightSlot && layout.leftDropTarget && (
+              <motion.button
+                type="button"
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: [1, 1.05, 1], opacity: 1 }}
+                transition={{ repeat: Infinity, duration: 1.6 }}
+                onClick={() => onSelectDropSide('right')}
+                style={{
+                  left: centerX + layout.leftDropTarget.cx - 48,
+                  top: centerY + layout.leftDropTarget.cy - 24,
+                }}
+                className="absolute w-24 h-12 rounded-xl border-2 border-dashed border-amber-400 bg-amber-400/15 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1 shadow-lg cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {t('your_turn')}
+              </motion.button>
+            )}
+
+            {/* Placed Domino Chain */}
+            {layout.tiles.map((tile) => {
+              const halfW = tile.orientation === 'horizontal' ? 36 : 18
+              const halfH = tile.orientation === 'horizontal' ? 18 : 36
+              return (
+                <motion.div
+                  key={tile.id}
+                  initial={{ scale: 0.4, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 26 }}
+                  style={{
+                    position: 'absolute',
+                    left: centerX + tile.cx - halfW,
+                    top: centerY + tile.cy - halfH,
+                  }}
+                  className={
+                    tile.isLatest
+                      ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                      : ''
+                  }
+                >
+                  <DominoTile
+                    top={tile.displayTop}
+                    bottom={tile.displayBottom}
+                    theme={tileTheme}
+                    orientation={tile.orientation}
+                    size="sm"
+                  />
+                </motion.div>
+              )
+            })}
+
+            {/* Left Open End Drop Slot */}
+            {showLeftSlot && layout.leftDropTarget && (
+              <motion.button
+                type="button"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: [1, 1.08, 1], opacity: 1 }}
+                transition={{ repeat: Infinity, duration: 1.3 }}
+                onClick={() => onSelectDropSide('left')}
+                style={{
+                  left: centerX + layout.leftDropTarget.cx - 24,
+                  top: centerY + layout.leftDropTarget.cy - 18,
+                }}
+                className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20"
+              >
+                +{layout.leftDropTarget.expectedValue}
+              </motion.button>
+            )}
+
+            {/* Right Open End Drop Slot */}
+            {rootTile !== null && showRightSlot && layout.rightDropTarget && (
+              <motion.button
+                type="button"
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: [1, 1.08, 1], opacity: 1 }}
+                transition={{ repeat: Infinity, duration: 1.3 }}
+                onClick={() => onSelectDropSide('right')}
+                style={{
+                  left: centerX + layout.rightDropTarget.cx - 24,
+                  top: centerY + layout.rightDropTarget.cy - 18,
+                }}
+                className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20"
+              >
+                +{layout.rightDropTarget.expectedValue}
+              </motion.button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Explicit Left / Right Quick Action Bar when a tile fits BOTH ends */}
+      {validDropSides.length === 2 && (
+        <div className="pb-2.5 px-3 flex items-center justify-center gap-3 z-20">
+          <button
+            type="button"
+            onClick={() => onSelectDropSide('left')}
+            className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
+          >
+            ← {t('left_end')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectDropSide('right')}
+            className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
+          >
+            {t('right_end')} →
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
