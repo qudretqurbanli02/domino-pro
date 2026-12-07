@@ -47,6 +47,21 @@ interface OnlineGameScreenProps {
 
 const TARGET_MATCH_SCORE = 101
 
+const SHUFFLE_OFFSETS = [
+  { x: [-58, 46, -24, 0], y: [-22, 18, -10, 0], r: [-18, 14, -8, 0] },
+  { x: [54, -42, 20, 0], y: [20, -16, 12, 0], r: [16, -20, 9, 0] },
+  { x: [-36, 62, -18, 0], y: [24, -20, 8, 0], r: [-12, 22, -6, 0] },
+  { x: [42, -56, 26, 0], y: [-26, 14, -12, 0], r: [20, -15, 10, 0] },
+  { x: [-64, 34, -28, 0], y: [12, -24, 14, 0], r: [-24, 12, -10, 0] },
+  { x: [60, -38, 22, 0], y: [-14, 22, -8, 0], r: [14, -22, 7, 0] },
+  { x: [-28, 52, -16, 0], y: [-28, 16, -14, 0], r: [-16, 18, -9, 0] },
+  { x: [32, -48, 18, 0], y: [26, -18, 10, 0], r: [22, -14, 8, 0] },
+  { x: [-48, 40, -20, 0], y: [16, -22, 12, 0], r: [-20, 16, -7, 0] },
+  { x: [46, -44, 16, 0], y: [-18, 20, -10, 0], r: [18, -18, 6, 0] },
+  { x: [-22, 36, -12, 0], y: [22, -12, 6, 0], r: [-10, 14, -5, 0] },
+  { x: [26, -34, 14, 0], y: [-20, 12, -6, 0], r: [12, -16, 5, 0] },
+]
+
 export function OnlineGameScreen({
   roomId,
   tableGradient,
@@ -68,6 +83,31 @@ export function OnlineGameScreen({
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState(false)
   const recordedMatchRef = useRef(false)
+
+  // Intro Shuffle & Alternating Deal Animation State
+  const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
+  const [visibleMyCount, setVisibleMyCount] = useState(7)
+  const [visibleOppCount, setVisibleOppCount] = useState(7)
+  const [flyingTarget, setFlyingTarget] = useState<{
+    id: number
+    to: 'player' | 'opponent'
+  } | null>(null)
+  const [undealtCount, setUndealtCount] = useState(14)
+
+  const animatedRoundRef = useRef<number | null>(null)
+  const shuffleTimerRef = useRef<number | null>(null)
+  const dealIntervalRef = useRef<number | null>(null)
+
+  const clearIntroTimers = useCallback(() => {
+    if (shuffleTimerRef.current) {
+      window.clearTimeout(shuffleTimerRef.current)
+      shuffleTimerRef.current = null
+    }
+    if (dealIntervalRef.current) {
+      window.clearInterval(dealIntervalRef.current)
+      dealIntervalRef.current = null
+    }
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -130,16 +170,84 @@ export function OnlineGameScreen({
     return () => {
       active = false
       clearInterval(poll)
+      clearIntroTimers()
       if (channel && supabase) {
         void supabase.removeChannel(channel)
       }
     }
-  }, [roomId, applyRoomUpdate])
+  }, [roomId, applyRoomUpdate, clearIntroTimers])
 
   const isHost = room?.host_id === user?.id
   const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
+
+  // Yeni raund başlayanda daşların qarışma və növbə ilə paylanma animasiyası
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !gs) return
+    if (animatedRoundRef.current === gs.roundNumber) return
+
+    animatedRoundRef.current = gs.roundNumber
+    clearIntroTimers()
+
+    if (gs.rootTile !== null) {
+      setDealPhase('ready')
+      return
+    }
+
+    const myTotal = isHost ? gs.hostHand.length : gs.guestHand.length
+    const oppTotal = isHost ? gs.guestHand.length : gs.hostHand.length
+    const totalToDeal = myTotal + oppTotal
+
+    setVisibleMyCount(0)
+    setVisibleOppCount(0)
+    setUndealtCount(totalToDeal)
+    setFlyingTarget(null)
+    setDealPhase('shuffling')
+
+    shuffleTimerRef.current = window.setTimeout(() => {
+      setDealPhase('dealing')
+      let step = 0
+      let curMy = 0
+      let curOpp = 0
+
+      dealIntervalRef.current = window.setInterval(() => {
+        if (step >= totalToDeal) {
+          if (dealIntervalRef.current) {
+            window.clearInterval(dealIntervalRef.current)
+            dealIntervalRef.current = null
+          }
+          setFlyingTarget(null)
+          setDealPhase('ready')
+          return
+        }
+
+        playDrawSound(soundEnabled)
+        setUndealtCount(totalToDeal - step - 1)
+
+        if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
+          curMy += 1
+          setVisibleMyCount(curMy)
+          setFlyingTarget({ id: step, to: 'player' })
+        } else {
+          curOpp += 1
+          setVisibleOppCount(curOpp)
+          setFlyingTarget({ id: step, to: 'opponent' })
+        }
+
+        step += 1
+      }, 95)
+    }, 1250)
+  }, [room, gs, isHost, soundEnabled, clearIntroTimers])
+
+  // Rəqib ilk gedişi animasiya bitməzdən əvvəl edərsə dərhal masanı aç
+  useEffect(() => {
+    if (gs && gs.rootTile !== null && dealPhase !== 'ready') {
+      clearIntroTimers()
+      setFlyingTarget(null)
+      setDealPhase('ready')
+    }
+  }, [gs, dealPhase, clearIntroTimers])
 
   // Matç bitdikdə ELO xalını 1 dəfə yenilə
   useEffect(() => {
@@ -177,7 +285,405 @@ export function OnlineGameScreen({
     return isHost ? gs.guestHand.length : gs.hostHand.length
   }, [gs, isHost])
 
-  const isMyTurn = gs?.turn === myRole && !gs?.roundSummary && !gs?.matchOver
+  const displayedMyHand = useMemo(
+    () => (dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)),
+    [dealPhase, myHand, visibleMyCount],
+  )
+  const displayedOppCount =
+    dealPhase === 'ready' ? oppHandCount : visibleOppCount
+  const displayedBazaarCount =
+    dealPhase === 'ready' && gs ? gs.bazaar.length : 0
+
+  const isMyTurn =
+    dealPhase === 'ready' &&
+    gs?.turn === myRole &&
+    !gs?.roundSummary &&
+    !gs?.matchOver
+
+  const finalizeRoundState = (
+    baseState: OnlineGameState,
+    winner: 'host' | 'guest' | 'draw',
+    reason: 'domino' | 'blocked',
+  ): OnlineGameState => {
+    const hPips = calculateHandPips(baseState.hostHand)
+    const gPips = calculateHandPips(baseState.guestHand)
+    const points =
+      winner === 'host' ? gPips : winner === 'guest' ? hPips : 0
+
+    const nextHostScore =
+      winner === 'host' ? baseState.hostScore + points : baseState.hostScore
+    const nextGuestScore =
+      winner === 'guest' ? baseState.guestScore + points : baseState.guestScore
+
+    const isMatchDone =
+      nextHostScore >= TARGET_MATCH_SCORE ||
+      nextGuestScore >= TARGET_MATCH_SCORE
+
+    return {
+      ...baseState,
+      hostScore: nextHostScore,
+      guestScore: nextGuestScore,
+      matchOver: isMatchDone,
+      roundSummary: {
+        winner,
+        reason,
+        pointsAwarded: points,
+        hostRemainingPips: hPips,
+        guestRemainingPips: gPips,
+      },
+    }
+  }
+
+  const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
+    if (!room || !gs || !isMyTurn) return
+
+    playTilePlaceSound(soundEnabled)
+    setSelectedTileId(null)
+
+    let nextRoot = gs.rootTile
+    let nextLeftArm = [...gs.leftArm]
+    let nextRightArm = [...gs.rightArm]
+    let nextLeftEnd = gs.leftEnd
+    let nextRightEnd = gs.rightEnd
+
+    if (nextRoot === null) {
+      nextRoot = tile
+      nextLeftEnd = tile.a
+      nextRightEnd = tile.b
+    } else if (side === 'left' && gs.leftEnd !== null) {
+      const inward = tile.a === gs.leftEnd ? tile.a : tile.b
+      const outward = tile.a === gs.leftEnd ? tile.b : tile.a
+      nextLeftArm.push({ id: tile.id, inward, outward })
+      nextLeftEnd = outward
+    } else if (side === 'right' && gs.rightEnd !== null) {
+      const inward = tile.a === gs.rightEnd ? tile.a : tile.b
+      const outward = tile.a === gs.rightEnd ? tile.b : tile.a
+      nextRightArm.push({ id: tile.id, inward, outward })
+      nextRightEnd = outward
+    }
+
+    const updatedMyHand = myHand.filter((t) => t.id !== tile.id)
+    const nextHostHand = isHost ? updatedMyHand : gs.hostHand
+    const nextGuestHand = !isHost ? updatedMyHand : gs.guestHand
+
+    let nextState: OnlineGameState = {
+      ...gs,
+      hostHand: nextHostHand,
+      guestHand: nextGuestHand,
+      rootTile: nextRoot,
+      leftArm: nextLeftArm,
+      rightArm: nextRightArm,
+      leftEnd: nextLeftEnd,
+      rightEnd: nextRightEnd,
+      latestTileId: tile.id,
+      turn: oppRole,
+    }
+
+    // Domino qələbəsi
+    if (updatedMyHand.length === 0) {
+      nextState = finalizeRoundState(
+@'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Layers,
+  Loader2,
+  SkipForward,
+  Trophy,
+  User,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { useAppStore } from '../store/useAppStore'
+import { supabase } from '../lib/supabase'
+import {
+  buildInitialOnlineGameState,
+  closeRoom,
+  fetchRoomById,
+  pushGameState,
+  type GameRoomRow,
+  type OnlineGameState,
+} from '../lib/multiplayerApi'
+import { DominoTile } from './DominoTile'
+import { GameBoard } from './GameBoard'
+import {
+  calculateHandPips,
+  canPlayTile,
+  getPlayableSides,
+  hasAnyLegalMove,
+} from '../engine/dominoEngine'
+import {
+  playDrawSound,
+  playInvalidSound,
+  playTilePlaceSound,
+  playWinSound,
+} from '../utils/sound'
+import type { BoardSide, DominoTileData } from '../types/domino'
+
+interface OnlineGameScreenProps {
+  roomId: string
+  tableGradient: string
+  tableBorder: string
+}
+
+const TARGET_MATCH_SCORE = 101
+
+const SHUFFLE_OFFSETS = [
+  { x: [-58, 46, -24, 0], y: [-22, 18, -10, 0], r: [-18, 14, -8, 0] },
+  { x: [54, -42, 20, 0], y: [20, -16, 12, 0], r: [16, -20, 9, 0] },
+  { x: [-36, 62, -18, 0], y: [24, -20, 8, 0], r: [-12, 22, -6, 0] },
+  { x: [42, -56, 26, 0], y: [-26, 14, -12, 0], r: [20, -15, 10, 0] },
+  { x: [-64, 34, -28, 0], y: [12, -24, 14, 0], r: [-24, 12, -10, 0] },
+  { x: [60, -38, 22, 0], y: [-14, 22, -8, 0], r: [14, -22, 7, 0] },
+  { x: [-28, 52, -16, 0], y: [-28, 16, -14, 0], r: [-16, 18, -9, 0] },
+  { x: [32, -48, 18, 0], y: [26, -18, 10, 0], r: [22, -14, 8, 0] },
+  { x: [-48, 40, -20, 0], y: [16, -22, 12, 0], r: [-20, 16, -7, 0] },
+  { x: [46, -44, 16, 0], y: [-18, 20, -10, 0], r: [18, -18, 6, 0] },
+  { x: [-22, 36, -12, 0], y: [22, -12, 6, 0], r: [-10, 14, -5, 0] },
+  { x: [26, -34, 14, 0], y: [-20, 12, -6, 0], r: [12, -16, 5, 0] },
+]
+
+export function OnlineGameScreen({
+  roomId,
+  tableGradient,
+  tableBorder,
+}: OnlineGameScreenProps) {
+  const { t } = useTranslation()
+  const {
+    user,
+    tileTheme,
+    soundEnabled,
+    setScreen,
+    setActiveRoomId,
+    toggleSound,
+    recordMatchResult,
+  } = useAppStore()
+
+  const [room, setRoom] = useState<GameRoomRow | null>(null)
+  const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
+  const [toastMsg, setToastMsg] = useState<string | null>(null)
+  const [copiedCode, setCopiedCode] = useState(false)
+  const recordedMatchRef = useRef(false)
+
+  // Intro Shuffle & Alternating Deal Animation State
+  const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
+  const [visibleMyCount, setVisibleMyCount] = useState(7)
+  const [visibleOppCount, setVisibleOppCount] = useState(7)
+  const [flyingTarget, setFlyingTarget] = useState<{
+    id: number
+    to: 'player' | 'opponent'
+  } | null>(null)
+  const [undealtCount, setUndealtCount] = useState(14)
+
+  const animatedRoundRef = useRef<number | null>(null)
+  const shuffleTimerRef = useRef<number | null>(null)
+  const dealIntervalRef = useRef<number | null>(null)
+
+  const clearIntroTimers = useCallback(() => {
+    if (shuffleTimerRef.current) {
+      window.clearTimeout(shuffleTimerRef.current)
+      shuffleTimerRef.current = null
+    }
+    if (dealIntervalRef.current) {
+      window.clearInterval(dealIntervalRef.current)
+      dealIntervalRef.current = null
+    }
+  }, [])
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg)
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev))
+    }, 2200)
+  }, [])
+
+  const applyRoomUpdate = useCallback(
+    (incoming: GameRoomRow) => {
+      setRoom((prev) => {
+        if (
+          prev?.game_state?.latestTileId !==
+            incoming.game_state?.latestTileId &&
+          incoming.game_state?.latestTileId
+        ) {
+          playTilePlaceSound(soundEnabled)
+        }
+        return incoming
+      })
+    },
+    [soundEnabled],
+  )
+
+  useEffect(() => {
+    let active = true
+
+    const initLoad = async () => {
+      const initial = await fetchRoomById(roomId)
+      if (active && initial) setRoom(initial)
+    }
+    void initLoad()
+
+    const channel = supabase
+      ? supabase
+          .channel(`room-${roomId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'game_rooms',
+              filter: `id=eq.${roomId}`,
+            },
+            (payload) => {
+              if (active && payload.new) {
+                applyRoomUpdate(payload.new as GameRoomRow)
+              }
+            },
+          )
+          .subscribe()
+      : null
+
+    // Mobil şəbəkə kəsintilərinə qarşı 2.5 saniyəlik ehtiyat sinxronizasiya
+    const poll = setInterval(async () => {
+      const latest = await fetchRoomById(roomId)
+      if (active && latest) applyRoomUpdate(latest)
+    }, 2500)
+
+    return () => {
+      active = false
+      clearInterval(poll)
+      clearIntroTimers()
+      if (channel && supabase) {
+        void supabase.removeChannel(channel)
+      }
+    }
+  }, [roomId, applyRoomUpdate, clearIntroTimers])
+
+  const isHost = room?.host_id === user?.id
+  const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
+  const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
+  const gs = room?.game_state ?? null
+
+  // Yeni raund başlayanda daşların qarışma və növbə ilə paylanma animasiyası
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !gs) return
+    if (animatedRoundRef.current === gs.roundNumber) return
+
+    animatedRoundRef.current = gs.roundNumber
+    clearIntroTimers()
+
+    if (gs.rootTile !== null) {
+      setDealPhase('ready')
+      return
+    }
+
+    const myTotal = isHost ? gs.hostHand.length : gs.guestHand.length
+    const oppTotal = isHost ? gs.guestHand.length : gs.hostHand.length
+    const totalToDeal = myTotal + oppTotal
+
+    setVisibleMyCount(0)
+    setVisibleOppCount(0)
+    setUndealtCount(totalToDeal)
+    setFlyingTarget(null)
+    setDealPhase('shuffling')
+
+    shuffleTimerRef.current = window.setTimeout(() => {
+      setDealPhase('dealing')
+      let step = 0
+      let curMy = 0
+      let curOpp = 0
+
+      dealIntervalRef.current = window.setInterval(() => {
+        if (step >= totalToDeal) {
+          if (dealIntervalRef.current) {
+            window.clearInterval(dealIntervalRef.current)
+            dealIntervalRef.current = null
+          }
+          setFlyingTarget(null)
+          setDealPhase('ready')
+          return
+        }
+
+        playDrawSound(soundEnabled)
+        setUndealtCount(totalToDeal - step - 1)
+
+        if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
+          curMy += 1
+          setVisibleMyCount(curMy)
+          setFlyingTarget({ id: step, to: 'player' })
+        } else {
+          curOpp += 1
+          setVisibleOppCount(curOpp)
+          setFlyingTarget({ id: step, to: 'opponent' })
+        }
+
+        step += 1
+      }, 95)
+    }, 1250)
+  }, [room, gs, isHost, soundEnabled, clearIntroTimers])
+
+  // Rəqib ilk gedişi animasiya bitməzdən əvvəl edərsə dərhal masanı aç
+  useEffect(() => {
+    if (gs && gs.rootTile !== null && dealPhase !== 'ready') {
+      clearIntroTimers()
+      setFlyingTarget(null)
+      setDealPhase('ready')
+    }
+  }, [gs, dealPhase, clearIntroTimers])
+
+  // Matç bitdikdə ELO xalını 1 dəfə yenilə
+  useEffect(() => {
+    if (!gs?.matchOver || recordedMatchRef.current) return
+    recordedMatchRef.current = true
+
+    const myFinalScore = isHost ? gs.hostScore : gs.guestScore
+    const didIWin = myFinalScore >= TARGET_MATCH_SCORE
+    if (didIWin) playWinSound(soundEnabled)
+    void recordMatchResult(didIWin)
+  }, [gs, isHost, soundEnabled, recordMatchResult])
+
+  const handleLeaveRoom = async () => {
+    if (room && room.status !== 'finished') {
+      await closeRoom(room.id)
+    }
+    setActiveRoomId(null)
+    setScreen('home')
+  }
+
+  const handleCopyCode = async () => {
+    if (!room?.room_code) return
+    await navigator.clipboard.writeText(room.room_code)
+    setCopiedCode(true)
+    setTimeout(() => setCopiedCode(false), 2000)
+  }
+
+  const myHand: DominoTileData[] = useMemo(() => {
+    if (!gs) return []
+    return isHost ? gs.hostHand : gs.guestHand
+  }, [gs, isHost])
+
+  const oppHandCount = useMemo(() => {
+    if (!gs) return 0
+    return isHost ? gs.guestHand.length : gs.hostHand.length
+  }, [gs, isHost])
+
+  const displayedMyHand = useMemo(
+    () => (dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)),
+    [dealPhase, myHand, visibleMyCount],
+  )
+  const displayedOppCount =
+    dealPhase === 'ready' ? oppHandCount : visibleOppCount
+  const displayedBazaarCount =
+    dealPhase === 'ready' && gs ? gs.bazaar.length : 0
+
+  const isMyTurn =
+    dealPhase === 'ready' &&
+    gs?.turn === myRole &&
+    !gs?.roundSummary &&
+    !gs?.matchOver
 
   const finalizeRoundState = (
     baseState: OnlineGameState,
@@ -446,15 +952,20 @@ export function OnlineGameScreen({
     ? room.guest_username ?? 'Rəqib'
     : room.host_username
 
-  const statusBanner = !isMyTurn
-    ? `${oppName} gediş edir...`
-    : validDropSides.length > 0
-      ? t('choose_side_hint')
-      : playerCanMove
-        ? t('tap_playable_hint')
-        : gs.bazaar.length > 0
-          ? t('draw_tile')
-          : t('pass_turn')
+  const statusBanner =
+    dealPhase === 'shuffling'
+      ? 'Daşlar qarışdırılır...'
+      : dealPhase === 'dealing'
+        ? 'Daşlar paylanır...'
+        : !isMyTurn
+          ? `${oppName} gediş edir...`
+          : validDropSides.length > 0
+            ? t('choose_side_hint')
+            : playerCanMove
+              ? t('tap_playable_hint')
+              : gs.bazaar.length > 0
+                ? t('draw_tile')
+                : t('pass_turn')
 
   return (
     <div
@@ -511,7 +1022,7 @@ export function OnlineGameScreen({
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
-            !isMyTurn
+            dealPhase === 'ready' && !isMyTurn
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
           }`}
@@ -519,20 +1030,26 @@ export function OnlineGameScreen({
           <User className="w-3.5 h-3.5 text-amber-300" />
           <span className="text-xs font-bold text-white">{oppName}</span>
           <span className="text-[11px] text-amber-300 font-semibold">
-            • {oppHandCount} {t('tiles_left')}
+            • {displayedOppCount} {t('tiles_left')}
           </span>
         </div>
 
-        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5">
-          {Array.from({ length: oppHandCount }).map((_, idx) => (
-            <DominoTile
+        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5 min-h-[76px] items-center">
+          {Array.from({ length: displayedOppCount }).map((_, idx) => (
+            <motion.div
               key={idx}
-              top={0}
-              bottom={0}
-              theme={tileTheme}
-              size="sm"
-              faceDown
-            />
+              initial={{ opacity: 0, y: 28, scale: 0.75 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+            >
+              <DominoTile
+                top={0}
+                bottom={0}
+                theme={tileTheme}
+                size="sm"
+                faceDown
+              />
+            </motion.div>
           ))}
         </div>
       </div>
@@ -550,19 +1067,109 @@ export function OnlineGameScreen({
         )}
       </AnimatePresence>
 
-      {/* Oyun Masası */}
-      <GameBoard
-        rootTile={gs.rootTile}
-        leftArm={gs.leftArm}
-        rightArm={gs.rightArm}
-        latestTileId={gs.latestTileId}
-        tileTheme={tileTheme}
-        tableBorderClass={tableBorder}
-        validDropSides={validDropSides}
-        onSelectDropSide={(side) => void executeOnlineMove(selectedTile!, side)}
-        statusBanner={statusBanner}
-        isPlayerTurn={isMyTurn}
-      />
+      {/* Oyun Masası + Qarışma və Paylanma Animasiyası */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <GameBoard
+          rootTile={gs.rootTile}
+          leftArm={gs.leftArm}
+          rightArm={gs.rightArm}
+          latestTileId={gs.latestTileId}
+          tileTheme={tileTheme}
+          tableBorderClass={tableBorder}
+          validDropSides={validDropSides}
+          onSelectDropSide={(side) => void executeOnlineMove(selectedTile!, side)}
+          statusBanner={statusBanner}
+          isPlayerTurn={isMyTurn}
+        />
+
+        <AnimatePresence>
+          {dealPhase !== 'ready' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center"
+            >
+              <div className="relative w-64 h-48 flex items-center justify-center">
+                {dealPhase === 'shuffling' &&
+                  SHUFFLE_OFFSETS.map((cfg, idx) => (
+                    <motion.div
+                      key={idx}
+                      initial={{ x: 0, y: 0, rotate: 0, scale: 0.9 }}
+                      animate={{
+                        x: cfg.x,
+                        y: cfg.y,
+                        rotate: cfg.r,
+                        scale: [0.95, 1.03, 0.98, 1],
+                      }}
+                      transition={{
+                        duration: 1.15,
+                        ease: 'easeInOut',
+                        times: [0, 0.35, 0.72, 1],
+                      }}
+                      className="absolute"
+                    >
+                      <DominoTile
+                        top={0}
+                        bottom={0}
+                        theme={tileTheme}
+                        size="sm"
+                        faceDown
+                      />
+                    </motion.div>
+                  ))}
+
+                {dealPhase === 'dealing' && (
+                  <>
+                    {Array.from({ length: Math.min(6, undealtCount) }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          transform: `translate(${(idx - 2.5) * 3}px, ${(idx - 2.5) * -2}px) rotate(${(idx - 2.5) * 4}deg)`,
+                        }}
+                        className="absolute"
+                      >
+                        <DominoTile
+                          top={0}
+                          bottom={0}
+                          theme={tileTheme}
+                          size="sm"
+                          faceDown
+                        />
+                      </div>
+                    ))}
+
+                    {flyingTarget && (
+                      <motion.div
+                        key={flyingTarget.id}
+                        initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                        animate={{
+                          x: flyingTarget.to === 'player' ? -14 : 14,
+                          y: flyingTarget.to === 'player' ? 165 : -165,
+                          scale: 0.78,
+                          opacity: 0.15,
+                          rotate: flyingTarget.to === 'player' ? -12 : 12,
+                        }}
+                        transition={{ duration: 0.14, ease: 'easeOut' }}
+                        className="absolute z-20"
+                      >
+                        <DominoTile
+                          top={0}
+                          bottom={0}
+                          theme={tileTheme}
+                          size="sm"
+                          faceDown
+                        />
+                      </motion.div>
+                    )}
+                  </>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Oyunçunun Əli */}
       <div className="max-w-4xl w-full mx-auto">
@@ -574,7 +1181,7 @@ export function OnlineGameScreen({
             <div>
               <div className="text-xs font-bold text-white">{user?.username}</div>
               <div className="text-[10px] text-amber-300">
-                {calculateHandPips(myHand)} {t('pts')} • {t('target_score')}
+                {calculateHandPips(displayedMyHand)} {t('pts')} • {t('target_score')}
               </div>
             </div>
           </div>
@@ -604,26 +1211,32 @@ export function OnlineGameScreen({
 
             <div className="px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100">
               {t('bazaar')}:{' '}
-              <strong className="text-amber-300">{gs.bazaar.length}</strong>
+              <strong className="text-amber-300">{displayedBazaarCount}</strong>
             </div>
           </div>
         </div>
 
         <div className="flex items-end justify-center gap-1.5 sm:gap-2 pb-1 pt-3 overflow-x-auto min-h-[104px]">
-          {myHand.map((tile) => {
+          {displayedMyHand.map((tile) => {
             const playable =
               isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)
             return (
-              <DominoTile
+              <motion.div
                 key={tile.id}
-                top={tile.a}
-                bottom={tile.b}
-                theme={tileTheme}
-                size="md"
-                playable={playable}
-                selected={selectedTileId === tile.id}
-                onClick={() => handleSelectTile(tile)}
-              />
+                initial={{ opacity: 0, y: -32, scale: 0.78 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              >
+                <DominoTile
+                  top={tile.a}
+                  bottom={tile.b}
+                  theme={tileTheme}
+                  size="md"
+                  playable={playable}
+                  selected={selectedTileId === tile.id}
+                  onClick={() => handleSelectTile(tile)}
+                />
+              </motion.div>
             )
           })}
         </div>
