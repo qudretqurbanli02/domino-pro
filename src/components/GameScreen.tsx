@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -66,6 +66,11 @@ interface BotMoveSnapshot {
   opponentScore: number
 }
 
+interface BotUndoFlight {
+  playerTile: DominoTileData
+  botTile: DominoTileData | null
+}
+
 const SHUFFLE_OFFSETS = [
   { x: [-58, 46, -24, 0], y: [-22, 18, -10, 0], r: [-18, 14, -8, 0] },
   { x: [54, -42, 20, 0], y: [20, -16, 12, 0], r: [16, -20, 9, 0] },
@@ -121,7 +126,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
+
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
+  const [undoFlight, setUndoFlight] = useState<BotUndoFlight | null>(null)
+  const [returningTileId, setReturningTileId] = useState<string | null>(null)
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
@@ -142,6 +150,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const botTimerRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
   const dealIntervalRef = useRef<number | null>(null)
+  const undoAnimTimerRef = useRef<number | null>(null)
+  const returnHighlightTimerRef = useRef<number | null>(null)
 
   const clearIntroTimers = useCallback(() => {
     if (shuffleTimerRef.current) {
@@ -151,6 +161,17 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     if (dealIntervalRef.current) {
       window.clearInterval(dealIntervalRef.current)
       dealIntervalRef.current = null
+    }
+  }, [])
+
+  const clearUndoTimers = useCallback(() => {
+    if (undoAnimTimerRef.current) {
+      window.clearTimeout(undoAnimTimerRef.current)
+      undoAnimTimerRef.current = null
+    }
+    if (returnHighlightTimerRef.current) {
+      window.clearTimeout(returnHighlightTimerRef.current)
+      returnHighlightTimerRef.current = null
     }
   }, [])
 
@@ -212,6 +233,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         window.clearTimeout(botTimerRef.current)
       }
       clearIntroTimers()
+      clearUndoTimers()
 
       const dealt = dealVariantRound(dominoVariant)
       setRoundNumber(nextRoundNum)
@@ -234,6 +256,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setRoundSummary(null)
       setShowSummaryModal(false)
       setUndoHistory([])
+      setUndoFlight(null)
+      setReturningTileId(null)
       setIsBazaarOpen(false)
       setLastDrawnHint(null)
       setTurn(dealt.starter)
@@ -277,7 +301,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         }, 95)
       }, 1250)
     },
-    [dominoVariant, clearIntroTimers, soundEnabled],
+    [dominoVariant, clearIntroTimers, clearUndoTimers, soundEnabled],
   )
 
   useEffect(() => {
@@ -286,8 +310,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current)
       clearIntroTimers()
+      clearUndoTimers()
     }
-  }, [startRound, clearIntroTimers])
+  }, [startRound, clearIntroTimers, clearUndoTimers])
 
   const finishRound = useCallback(
     (
@@ -360,6 +385,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       playTilePlaceSound(soundEnabled)
       setSelectedTileId(null)
+      setReturningTileId(null)
 
       let nextRoot = rootTile
       let nextLeftArm = [...leftArm]
@@ -510,7 +536,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   )
 
   useEffect(() => {
-    if (dealPhase !== 'ready' || turn !== 'opponent' || roundSummary) return
+    if (
+      dealPhase !== 'ready' ||
+      turn !== 'opponent' ||
+      roundSummary ||
+      undoFlight !== null
+    ) {
+      return
+    }
 
     botTimerRef.current = window.setTimeout(() => {
       const action = chooseBotAction(
@@ -560,6 +593,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     dealPhase,
     turn,
     roundSummary,
+    undoFlight,
     botDifficulty,
     opponentHand,
     leftEnd,
@@ -579,6 +613,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     dealPhase === 'ready' &&
     turn === 'player' &&
     !roundSummary &&
+    undoFlight === null &&
     !playerCanMove &&
     bazaar.length > 0
 
@@ -595,7 +630,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   }, [mustDrawFromBazaar])
 
   const handleSelectPlayerTile = (tile: DominoTileData) => {
-    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary) return
+    if (
+      dealPhase !== 'ready' ||
+      turn !== 'player' ||
+      roundSummary ||
+      undoFlight !== null
+    ) {
+      return
+    }
     const sides = getPlayableSides(tile, leftEnd, rightEnd)
     if (sides.length === 0) {
       playInvalidSound(soundEnabled)
@@ -621,6 +663,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealPhase !== 'ready' ||
       turn !== 'player' ||
       roundSummary ||
+      undoFlight !== null ||
       index < 0 ||
       index >= bazaar.length
     ) {
@@ -648,7 +691,15 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   }
 
   const handlePlayerPass = () => {
-    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary || bazaar.length > 0) return
+    if (
+      dealPhase !== 'ready' ||
+      turn !== 'player' ||
+      roundSummary ||
+      undoFlight !== null ||
+      bazaar.length > 0
+    ) {
+      return
+    }
     if (!hasAnyLegalMove(opponentHand, leftEnd, rightEnd)) {
       const pPips = calculateHandPips(playerHand)
       const oPips = calculateHandPips(opponentHand)
@@ -668,16 +719,36 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   }
 
   const handleUndoBotMove = () => {
-    if (dealPhase !== 'ready' || roundSummary || undoHistory.length === 0) return
+    if (
+      dealPhase !== 'ready' ||
+      roundSummary ||
+      undoHistory.length === 0 ||
+      undoFlight !== null
+    ) {
+      return
+    }
     if (botTimerRef.current) {
       window.clearTimeout(botTimerRef.current)
       botTimerRef.current = null
     }
+    clearUndoTimers()
 
     const last = undoHistory[undoHistory.length - 1]
     setUndoHistory((prev) => prev.slice(0, -1))
-    setPlayerHand(last.playerHand)
-    setOpponentHand(last.opponentHand)
+
+    const currentPlayerIds = new Set(playerHand.map((t) => t.id))
+    const playerTile =
+      last.playerHand.find((t) => !currentPlayerIds.has(t.id)) ?? null
+
+    const currentOppIds = new Set(opponentHand.map((t) => t.id))
+    const botTile =
+      last.opponentHand.find((t) => !currentOppIds.has(t.id)) ?? null
+
+    playDrawSound(soundEnabled)
+    setSelectedTileId(null)
+    setIsBazaarOpen(false)
+    setLastDrawnHint(null)
+
     setBazaar(last.bazaar)
     setRootTile(last.rootTile)
     setLeftArm(last.leftArm)
@@ -687,20 +758,49 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     setLatestTileId(last.latestTileId)
     setPlayerScore(last.playerScore)
     setOpponentScore(last.opponentScore)
-    setSelectedTileId(null)
-    setIsBazaarOpen(false)
-    setLastDrawnHint(null)
     setTurn('player')
-    showToast('Son gediş geri qaytarıldı')
+
+    if (!playerTile) {
+      setPlayerHand(last.playerHand)
+      setOpponentHand(last.opponentHand)
+      showToast('Son gediş geri qaytarıldı')
+      return
+    }
+
+    setPlayerHand(last.playerHand.filter((t) => t.id !== playerTile.id))
+    setOpponentHand(
+      botTile
+        ? last.opponentHand.filter((t) => t.id !== botTile.id)
+        : last.opponentHand,
+    )
+    setUndoFlight({ playerTile, botTile })
+
+    undoAnimTimerRef.current = window.setTimeout(() => {
+      undoAnimTimerRef.current = null
+      setUndoFlight(null)
+      setPlayerHand(last.playerHand)
+      setOpponentHand(last.opponentHand)
+      setReturningTileId(playerTile.id)
+      showToast('Son gediş geri qaytarıldı')
+
+      returnHighlightTimerRef.current = window.setTimeout(() => {
+        returnHighlightTimerRef.current = null
+        setReturningTileId(null)
+      }, 950)
+    }, 480)
   }
 
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
   const validDropSides = useMemo(
     () =>
-      dealPhase === 'ready' && selectedTile && turn === 'player' && !roundSummary
+      dealPhase === 'ready' &&
+      selectedTile &&
+      turn === 'player' &&
+      !roundSummary &&
+      undoFlight === null
         ? getPlayableSides(selectedTile, leftEnd, rightEnd)
         : [],
-    [dealPhase, selectedTile, turn, roundSummary, leftEnd, rightEnd],
+    [dealPhase, selectedTile, turn, roundSummary, undoFlight, leftEnd, rightEnd],
   )
 
   const statusBanner =
@@ -708,17 +808,19 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       ? 'Daşlar qarışdırılır...'
       : dealPhase === 'dealing'
         ? 'Daşlar paylanır...'
-        : roundSummary
-          ? t('round_over')
-          : turn === 'opponent'
-            ? t('bot_thinking')
-            : validDropSides.length > 0
-              ? t('choose_side_hint')
-              : playerCanMove
-                ? t('tap_playable_hint')
-                : bazaar.length > 0
-                  ? t('draw_tile')
-                  : t('pass_turn')
+        : undoFlight
+          ? 'Daş geri qaytarılır...'
+          : roundSummary
+            ? t('round_over')
+            : turn === 'opponent'
+              ? t('bot_thinking')
+              : validDropSides.length > 0
+                ? t('choose_side_hint')
+                : playerCanMove
+                  ? t('tap_playable_hint')
+                  : bazaar.length > 0
+                    ? t('draw_tile')
+                    : t('pass_turn')
 
   const loserRemainingTiles: DominoTileData[] = useMemo(() => {
     if (!roundSummary) return []
@@ -815,6 +917,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           {opponentHand.map((tile) => (
             <motion.div
               key={tile.id}
+              layout
               initial={{ opacity: 0, y: 28, scale: 0.75 }}
               animate={{
                 opacity: 1,
@@ -878,7 +981,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           validDropSides={validDropSides}
           onSelectDropSide={(side) => executeMove('player', selectedTile!, side)}
           statusBanner={statusBanner}
-          isPlayerTurn={dealPhase === 'ready' && turn === 'player' && !roundSummary}
+          isPlayerTurn={
+            dealPhase === 'ready' &&
+            turn === 'player' &&
+            !roundSummary &&
+            undoFlight === null
+          }
         />
 
         <AnimatePresence>
@@ -970,6 +1078,64 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </AnimatePresence>
       </div>
 
+      {/* Geri Alınan Daşın Masadan Ələ Uçuş Animasiyası */}
+      {undoFlight && (
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
+          {undoFlight.botTile && (
+            <motion.div
+              key={`undo-bot-${undoFlight.botTile.id}`}
+              initial={{ x: 0, y: -24, scale: 1, rotate: 0, opacity: 1 }}
+              animate={{
+                x: [0, 12, 0],
+                y: [-24, -48, -185],
+                scale: [1, 1.08, 0.78],
+                rotate: [0, 6, 0],
+                opacity: [1, 1, 0.25],
+              }}
+              transition={{
+                duration: 0.44,
+                times: [0, 0.25, 1],
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="absolute rounded-lg shadow-xl"
+            >
+              <DominoTile
+                top={undoFlight.botTile.a}
+                bottom={undoFlight.botTile.b}
+                theme={tileTheme}
+                size="sm"
+                faceDown
+              />
+            </motion.div>
+          )}
+
+          <motion.div
+            key={`undo-plr-${undoFlight.playerTile.id}`}
+            initial={{ x: 0, y: -12, scale: 1.05, rotate: 0, opacity: 1 }}
+            animate={{
+              x: [0, -10, 0],
+              y: [-12, -44, 195],
+              scale: [1.05, 1.2, 1],
+              rotate: [0, -6, 0],
+              opacity: [1, 1, 0.96],
+            }}
+            transition={{
+              duration: 0.48,
+              times: [0, 0.28, 1],
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="absolute rounded-xl ring-2 ring-amber-400 shadow-[0_14px_30px_rgba(251,191,36,0.55)]"
+          >
+            <DominoTile
+              top={undoFlight.playerTile.a}
+              bottom={undoFlight.playerTile.b}
+              theme={tileTheme}
+              size="md"
+            />
+          </motion.div>
+        </div>
+      )}
+
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
@@ -990,8 +1156,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             {dealPhase === 'ready' && !roundSummary && undoHistory.length > 0 && (
               <button
                 type="button"
+                disabled={undoFlight !== null}
                 onClick={handleUndoBotMove}
-                className="px-2.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 title="Son gedişi geri al"
               >
                 <Undo2 className="w-3.5 h-3.5" />
@@ -1015,6 +1182,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             {dealPhase === 'ready' &&
               turn === 'player' &&
               !roundSummary &&
+              undoFlight === null &&
               !playerCanMove &&
               bazaar.length === 0 && (
                 <button
@@ -1055,14 +1223,28 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               dealPhase === 'ready' &&
               turn === 'player' &&
               !roundSummary &&
+              undoFlight === null &&
               canPlayTile(tile, leftEnd, rightEnd)
+            const isReturning = returningTileId === tile.id
+
             return (
               <motion.div
                 key={tile.id}
                 layout
-                initial={dealPhase === 'ready' ? { opacity: 1, scale: 1.04 } : { opacity: 0, y: -32, scale: 0.78 }}
+                initial={
+                  isReturning
+                    ? { opacity: 1, y: -14, scale: 1.08 }
+                    : dealPhase === 'ready'
+                      ? { opacity: 1, scale: 1.04 }
+                      : { opacity: 0, y: -32, scale: 0.78 }
+                }
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                className={
+                  isReturning
+                    ? 'rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                    : ''
+                }
               >
                 <DominoTile
                   top={tile.a}

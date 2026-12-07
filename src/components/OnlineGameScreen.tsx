@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -53,6 +53,11 @@ interface OnlineGameScreenProps {
   tableBorder: string
 }
 
+interface OnlineUndoFlight {
+  tile: DominoTileData
+  direction: 'to-me' | 'to-opp'
+}
+
 const TARGET_MATCH_SCORE = 101
 
 const SHUFFLE_OFFSETS = [
@@ -101,6 +106,12 @@ export function OnlineGameScreen({
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
 
+  const [onlineUndoFlight, setOnlineUndoFlight] =
+    useState<OnlineUndoFlight | null>(null)
+  const [returningTileId, setReturningTileId] = useState<string | null>(null)
+  const undoFlightTimerRef = useRef<number | null>(null)
+  const returnHighlightTimerRef = useRef<number | null>(null)
+
   const isPushingRef = useRef(false)
   const pendingSyncUntilRef = useRef<number>(0)
   const lastOwnTileIdRef = useRef<string | null>(null)
@@ -141,6 +152,32 @@ export function OnlineGameScreen({
     }
   }, [])
 
+  const triggerOnlineUndoFlight = useCallback(
+    (tile: DominoTileData, direction: 'to-me' | 'to-opp') => {
+      if (undoFlightTimerRef.current) {
+        window.clearTimeout(undoFlightTimerRef.current)
+      }
+      if (returnHighlightTimerRef.current) {
+        window.clearTimeout(returnHighlightTimerRef.current)
+      }
+      playDrawSound(soundEnabled)
+      setOnlineUndoFlight({ tile, direction })
+
+      undoFlightTimerRef.current = window.setTimeout(() => {
+        undoFlightTimerRef.current = null
+        setOnlineUndoFlight(null)
+        if (direction === 'to-me') {
+          setReturningTileId(tile.id)
+          returnHighlightTimerRef.current = window.setTimeout(() => {
+            returnHighlightTimerRef.current = null
+            setReturningTileId(null)
+          }, 950)
+        }
+      }, 480)
+    },
+    [soundEnabled],
+  )
+
   const triggerOpponentEmojiDisplay = useCallback(
     (emojiId: ReactionEmojiId, uniqueKey: string) => {
       if (emojiHideTimerRef.current) {
@@ -170,16 +207,16 @@ export function OnlineGameScreen({
 
         const prevGs = prev.game_state
         const nextGs = incoming.game_state
+        const prevBoardCount = getBoardTileCount(prevGs)
+        const nextBoardCount = getBoardTileCount(nextGs)
 
         const isUndoApprovedTransition =
           prevGs.undoRequest?.status === 'pending' &&
           !nextGs.undoRequest &&
-          !nextGs.undoSnapshot
+          !nextGs.undoSnapshot &&
+          nextBoardCount < prevBoardCount
 
         if (nextGs.roundNumber === prevGs.roundNumber) {
-          const prevBoardCount = getBoardTileCount(prevGs)
-          const nextBoardCount = getBoardTileCount(nextGs)
-
           if (nextBoardCount < prevBoardCount && !isUndoApprovedTransition) {
             return prev
           }
@@ -195,8 +232,19 @@ export function OnlineGameScreen({
           }
         }
 
-        if (
-          !isUndoApprovedTransition &&
+        if (isUndoApprovedTransition) {
+          const currentUserId = useAppStore.getState().user?.id
+          const amIHost = incoming.host_id === currentUserId
+          const prevMyHand = amIHost ? prevGs.hostHand : prevGs.guestHand
+          const nextMyHand = amIHost ? nextGs.hostHand : nextGs.guestHand
+          const returnedTile =
+            nextMyHand.find((t) => !prevMyHand.some((c) => c.id === t.id)) ??
+            null
+
+          if (returnedTile) {
+            triggerOnlineUndoFlight(returnedTile, 'to-me')
+          }
+        } else if (
           nextGs.latestTileId &&
           prevGs.latestTileId !== nextGs.latestTileId &&
           lastOwnTileIdRef.current !== nextGs.latestTileId
@@ -207,7 +255,7 @@ export function OnlineGameScreen({
         return incoming
       })
     },
-    [soundEnabled],
+    [soundEnabled, triggerOnlineUndoFlight],
   )
 
   useEffect(() => {
@@ -254,6 +302,12 @@ export function OnlineGameScreen({
       if (emojiHideTimerRef.current) {
         window.clearTimeout(emojiHideTimerRef.current)
       }
+      if (undoFlightTimerRef.current) {
+        window.clearTimeout(undoFlightTimerRef.current)
+      }
+      if (returnHighlightTimerRef.current) {
+        window.clearTimeout(returnHighlightTimerRef.current)
+      }
       if (channel && supabase) {
         void supabase.removeChannel(channel)
       }
@@ -265,7 +319,6 @@ export function OnlineGameScreen({
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
 
-  // Özəl otaqda göndərilmiş geri alma sorğusunun cavabını izlə
   useEffect(() => {
     const currentReq = gs?.undoRequest ?? null
     const previousReq = prevUndoReqRef.current
@@ -456,10 +509,14 @@ export function OnlineGameScreen({
     return isHost ? gs.guestHand : gs.hostHand
   }, [gs, isHost])
 
-  const displayedMyHand = useMemo(
-    () => (dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)),
-    [dealPhase, myHand, visibleMyCount],
-  )
+  const displayedMyHand = useMemo(() => {
+    const base = dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)
+    if (onlineUndoFlight?.direction === 'to-me') {
+      return base.filter((t) => t.id !== onlineUndoFlight.tile.id)
+    }
+    return base
+  }, [dealPhase, myHand, visibleMyCount, onlineUndoFlight])
+
   const displayedOppTiles = useMemo(
     () => (dealPhase === 'ready' ? oppHand : oppHand.slice(0, visibleOppCount)),
     [dealPhase, oppHand, visibleOppCount],
@@ -471,7 +528,8 @@ export function OnlineGameScreen({
     dealPhase === 'ready' &&
     gs?.turn === myRole &&
     !gs?.roundSummary &&
-    !gs?.matchOver
+    !gs?.matchOver &&
+    onlineUndoFlight === null
 
   const playerCanMove = gs
     ? hasAnyLegalMove(myHand, gs.leftEnd, gs.rightEnd)
@@ -549,6 +607,7 @@ export function OnlineGameScreen({
     lastOwnTileIdRef.current = tile.id
     playTilePlaceSound(soundEnabled)
     setSelectedTileId(null)
+    setReturningTileId(null)
 
     let nextRoot = gs.rootTile
     let nextLeftArm = [...gs.leftArm]
@@ -752,6 +811,15 @@ export function OnlineGameScreen({
 
     if (approve && gs.undoSnapshot) {
       const snap = gs.undoSnapshot
+      const oppSnapHand = oppRole === 'host' ? snap.hostHand : snap.guestHand
+      const oppCurHand = oppRole === 'host' ? gs.hostHand : gs.guestHand
+      const returnedTile =
+        oppSnapHand.find((t) => !oppCurHand.some((c) => c.id === t.id)) ?? null
+
+      if (returnedTile) {
+        triggerOnlineUndoFlight(returnedTile, 'to-opp')
+      }
+
       const nextState: OnlineGameState = {
         ...gs,
         hostHand: snap.hostHand,
@@ -867,17 +935,19 @@ export function OnlineGameScreen({
       ? 'Daşlar qarışdırılır...'
       : dealPhase === 'dealing'
         ? 'Daşlar paylanır...'
-        : gs.roundSummary
-          ? t('round_over')
-          : !isMyTurn
-            ? `${oppName} gediş edir...`
-            : validDropSides.length > 0
-              ? t('choose_side_hint')
-              : playerCanMove
-                ? t('tap_playable_hint')
-                : gs.bazaar.length > 0
-                  ? t('draw_tile')
-                  : t('pass_turn')
+        : onlineUndoFlight
+          ? 'Daş geri qaytarılır...'
+          : gs.roundSummary
+            ? t('round_over')
+            : !isMyTurn
+              ? `${oppName} gediş edir...`
+              : validDropSides.length > 0
+                ? t('choose_side_hint')
+                : playerCanMove
+                  ? t('tap_playable_hint')
+                  : gs.bazaar.length > 0
+                    ? t('draw_tile')
+                    : t('pass_turn')
 
   const loserRemainingTiles: DominoTileData[] = useMemo(() => {
     if (!gs.roundSummary) return []
@@ -984,6 +1054,7 @@ export function OnlineGameScreen({
           {displayedOppTiles.map((tile, idx) => (
             <motion.div
               key={tile.id ?? idx}
+              layout
               initial={{ opacity: 0, y: 28, scale: 0.75 }}
               animate={{
                 opacity: 1,
@@ -1159,6 +1230,47 @@ export function OnlineGameScreen({
         </AnimatePresence>
       </div>
 
+      {/* Dostla Oyunda Geri Alınan Daşın Uçuş Animasiyası */}
+      {onlineUndoFlight && (
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
+          <motion.div
+            key={`online-undo-${onlineUndoFlight.tile.id}-${onlineUndoFlight.direction}`}
+            initial={{ x: 0, y: -14, scale: 1.06, rotate: 0, opacity: 1 }}
+            animate={
+              onlineUndoFlight.direction === 'to-me'
+                ? {
+                    x: [0, -10, 0],
+                    y: [-14, -44, 195],
+                    scale: [1.06, 1.2, 1],
+                    rotate: [0, -6, 0],
+                    opacity: [1, 1, 0.96],
+                  }
+                : {
+                    x: [0, 10, 0],
+                    y: [-14, -44, -185],
+                    scale: [1.06, 1.15, 0.8],
+                    rotate: [0, 6, 0],
+                    opacity: [1, 1, 0.3],
+                  }
+            }
+            transition={{
+              duration: 0.48,
+              times: [0, 0.28, 1],
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="absolute rounded-xl ring-2 ring-amber-400 shadow-[0_14px_30px_rgba(251,191,36,0.55)]"
+          >
+            <DominoTile
+              top={onlineUndoFlight.tile.a}
+              bottom={onlineUndoFlight.tile.b}
+              theme={tileTheme}
+              size="md"
+              faceDown={onlineUndoFlight.direction === 'to-opp'}
+            />
+          </motion.div>
+        </div>
+      )}
+
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
@@ -1238,13 +1350,26 @@ export function OnlineGameScreen({
           {displayedMyHand.map((tile) => {
             const playable =
               isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)
+            const isReturning = returningTileId === tile.id
+
             return (
               <motion.div
                 key={tile.id}
                 layout
-                initial={dealPhase === 'ready' ? { opacity: 1, scale: 1.04 } : { opacity: 0, y: -32, scale: 0.78 }}
+                initial={
+                  isReturning
+                    ? { opacity: 1, y: -14, scale: 1.08 }
+                    : dealPhase === 'ready'
+                      ? { opacity: 1, scale: 1.04 }
+                      : { opacity: 0, y: -32, scale: 0.78 }
+                }
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                className={
+                  isReturning
+                    ? 'rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                    : ''
+                }
               >
                 <DominoTile
                   top={tile.a}
