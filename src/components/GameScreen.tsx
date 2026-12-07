@@ -239,9 +239,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('shuffling')
   const [flyingTarget, setFlyingTarget] = useState<{
     id: number
-    to: 'player' | 'opponent'
+    to: 'player' | 'opponent' | 'bazaar' | 'bazaar'
   } | null>(null)
-  const [undealtCount, setUndealtCount] = useState(14)
+  const [undealtCount, setUndealtCount] = useState(28)
+  const [visibleBazaarCount] = useState(0)
 
   const botTimerRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
@@ -1285,63 +1286,43 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             >
               <div className="relative w-64 h-48 flex items-center justify-center">
                 {(dealPhase === 'shuffling' || dealPhase === 'dealing') &&
-                  SHUFFLE_OFFSETS.slice(
-                    0,
-                    dealPhase === 'shuffling' ? 28 : Math.max(0, undealtCount),
-                  ).map((cfg, idx) => (
-                    <motion.div
-                      key={idx}
-                      initial={{
-                        x: cfg.x1 * 0.65,
-                        y: cfg.y1 * 0.65,
-                        rotate: cfg.r1 * 0.6,
-                        scale: 0.94,
-                      }}
-                      animate={
-                        dealPhase === 'shuffling'
-                          ? {
-                              x: [cfg.x1 * 0.65, cfg.x1, cfg.x2, cfg.x3, cfg.stopX],
-                              y: [cfg.y1 * 0.65, cfg.y1, cfg.y2, cfg.y3, cfg.stopY],
-                              rotate: [cfg.r1 * 0.6, cfg.r1, cfg.r2, cfg.r3, cfg.stopRot],
-                              scale: [0.95, 1.04, 0.97, 1.02, 1],
-                            }
-                          : {
-                              x: cfg.stopX,
-                              y: cfg.stopY,
-                              rotate: cfg.stopRot,
-                              scale: 1,
-                            }
-                      }
-                      transition={
-                        dealPhase === 'shuffling'
-                          ? {
-                              duration: 1.5,
-                              ease: [0.36, 0.08, 0.54, 0.96],
-                              times: [0, 0.24, 0.52, 0.78, 1],
-                            }
-                          : { duration: 0 }
-                      }
-                      className="absolute"
-                    >
-                      <DominoTile
-                        top={0}
-                        bottom={0}
-                        theme={tileTheme}
-                        size="sm"
-                        faceDown
-                      />
-                    </motion.div>
-                  ))}
-
-
-                {dealPhase === 'dealing' && (
-                  <>
-                    {Array.from({ length: Math.min(6, undealtCount) }).map((_, idx) => (
-                      <div
+                  SHUFFLE_OFFSETS.map((cfg, idx) => {
+                    const isRemainingOnTable = idx < undealtCount
+                    return (
+                      <motion.div
                         key={idx}
-                        style={{
-                          transform: `translate(${(idx - 2.5) * 3}px, ${(idx - 2.5) * -2}px) rotate(${(idx - 2.5) * 4}deg)`,
+                        initial={{
+                          x: cfg.x1 * 0.65,
+                          y: cfg.y1 * 0.65,
+                          rotate: cfg.r1 * 0.6,
+                          scale: 0.94,
                         }}
+                        animate={
+                          dealPhase === 'shuffling'
+                            ? {
+                                x: [cfg.x1 * 0.65, cfg.x1, cfg.x2, cfg.x3, cfg.stopX],
+                                y: [cfg.y1 * 0.65, cfg.y1, cfg.y2, cfg.y3, cfg.stopY],
+                                rotate: [cfg.r1 * 0.6, cfg.r1, cfg.r2, cfg.r3, cfg.stopRot],
+                                scale: [0.95, 1.04, 0.97, 1.02, 1],
+                                opacity: 1,
+                              }
+                            : {
+                                x: cfg.stopX,
+                                y: cfg.stopY,
+                                rotate: cfg.stopRot,
+                                scale: isRemainingOnTable ? 1 : 0.85,
+                                opacity: isRemainingOnTable ? 1 : 0,
+                              }
+                        }
+                        transition={
+                          dealPhase === 'shuffling'
+                            ? {
+                                duration: 1.5,
+                                ease: [0.36, 0.08, 0.54, 0.96],
+                                times: [0, 0.24, 0.52, 0.78, 1],
+                              }
+                            : { duration: 0.18 }
+                        }
                         className="absolute"
                       >
                         <DominoTile
@@ -1351,33 +1332,32 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                           size="sm"
                           faceDown
                         />
-                      </div>
-                    ))}
-
-                    {flyingTarget && (
-                      <motion.div
-                        key={flyingTarget.id}
-                        initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
-                        animate={{
-                          x: flyingTarget.to === 'player' ? -14 : 14,
-                          y: flyingTarget.to === 'player' ? 165 : -165,
-                          scale: 0.78,
-                          opacity: 0.15,
-                          rotate: flyingTarget.to === 'player' ? -12 : 12,
-                        }}
-                        transition={{ duration: 0.14, ease: 'easeOut' }}
-                        className="absolute z-20"
-                      >
-                        <DominoTile
-                          top={0}
-                          bottom={0}
-                          theme={tileTheme}
-                          size="sm"
-                          faceDown
-                        />
                       </motion.div>
-                    )}
-                  </>
+                    )
+                  })}
+
+                {dealPhase === 'dealing' && flyingTarget && (
+                  <motion.div
+                    key={flyingTarget.id}
+                    initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                    animate={
+                      flyingTarget.to === 'player'
+                        ? { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
+                        : flyingTarget.to === 'opponent'
+                          ? { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
+                          : { x: 96, y: 155, scale: 0.72, opacity: 0.2, rotate: 18 }
+                    }
+                    transition={{ duration: 0.13, ease: 'easeOut' }}
+                    className="absolute z-20"
+                  >
+                    <DominoTile
+                      top={0}
+                      bottom={0}
+                      theme={tileTheme}
+                      size="sm"
+                      faceDown
+                    />
+                  </motion.div>
                 )}
               </div>
             </motion.div>
@@ -1514,8 +1494,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             >
               {variantCfg.allowBazaarDraw ? (
                 <>
-                  {t('bazaar')}:{' '}
-                  <strong className="text-amber-300">{bazaar.length}</strong>
+                  {t('bazaar')}: <strong className={`text-amber-300 transition-transform duration-150 inline-block ${dealPhase === 'dealing' && flyingTarget?.to === 'bazaar' ? 'scale-125 text-emerald-300' : ''}`}>{dealPhase === 'dealing' ? visibleBazaarCount : bazaar.length}</strong>
                 </>
               ) : (
                 <strong className="text-amber-300">Bağlı Rejim</strong>
