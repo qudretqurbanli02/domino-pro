@@ -114,7 +114,7 @@ export function GameBoard({
             type="button"
             onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))}
             className="p-1 text-emerald-100 hover:text-amber-300 cursor-pointer"
-            title="Uzaqlaşdır"
+            title="Zoom out"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -125,7 +125,7 @@ export function GameBoard({
             type="button"
             onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
             className="p-1 text-emerald-100 hover:text-amber-300 cursor-pointer"
-            title="Yaxınlaşdır"
+            title="Zoom in"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
@@ -170,24 +170,60 @@ export function GameBoard({
                 </motion.button>
               )}
 
-              {/* Placed Domino Chain */}
+              {/* Placed Domino Chain with Realistic Throw-to-Board Animation */}
               {layout.tiles.map((tile) => {
                 const halfW = tile.orientation === 'horizontal' ? 36 : 18
                 const halfH = tile.orientation === 'horizontal' ? 18 : 36
+                const isFromPlayer = !isPlayerTurn
+                const travelDistance = Math.max(
+                  195,
+                  (arenaSize.height * 0.62) / effectiveScale,
+                )
+                const startOffsetX = -tile.cx * 0.55
+                const startOffsetY = isFromPlayer
+                  ? travelDistance - tile.cy
+                  : -travelDistance - tile.cy
+
                 return (
                   <motion.div
                     key={tile.id}
-                    initial={{ scale: 0.4, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: 'spring', stiffness: 380, damping: 26 }}
+                    initial={
+                      tile.isLatest
+                        ? {
+                            x: startOffsetX,
+                            y: startOffsetY,
+                            scale: 1.32,
+                            rotate: isFromPlayer ? -14 : 14,
+                            opacity: 0.85,
+                          }
+                        : { scale: 0.9, opacity: 0 }
+                    }
+                    animate={{
+                      x: 0,
+                      y: 0,
+                      scale: 1,
+                      rotate: 0,
+                      opacity: 1,
+                    }}
+                    transition={
+                      tile.isLatest
+                        ? {
+                            type: 'spring',
+                            stiffness: 430,
+                            damping: 30,
+                            mass: 0.75,
+                          }
+                        : { duration: 0.18 }
+                    }
                     style={{
                       position: 'absolute',
                       left: centerX + tile.cx - halfW,
                       top: centerY + tile.cy - halfH,
+                      zIndex: tile.isLatest ? 15 : 1,
                     }}
                     className={
                       tile.isLatest
-                        ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                        ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
                         : ''
                     }
                   >
@@ -250,14 +286,14 @@ export function GameBoard({
             onClick={() => onSelectDropSide('left')}
             className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
           >
-            ← {t('left_end')}
+            {'\u2190'} {t('left_end')}
           </button>
           <button
             type="button"
             onClick={() => onSelectDropSide('right')}
             className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
           >
-            {t('right_end')} →
+            {t('right_end')} {'\u2192'}
           </button>
         </div>
       )}
