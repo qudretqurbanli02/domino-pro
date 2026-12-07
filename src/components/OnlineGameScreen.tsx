@@ -22,9 +22,14 @@ import {
   pushGameState,
   type GameRoomRow,
   type OnlineGameState,
+  type ReactionEmojiId,
 } from '../lib/multiplayerApi'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
+import {
+  EmojiPickerBar,
+  OpponentReactionBubble,
+} from './EmojiReactionBar'
 import {
   calculateHandPips,
   canPlayTile,
@@ -84,6 +89,15 @@ export function OnlineGameScreen({
   const [copiedCode, setCopiedCode] = useState(false)
   const recordedMatchRef = useRef(false)
 
+  // Rəqibin ekranda 2 saniyə görünən emosiyası
+  const [activeOppEmoji, setActiveOppEmoji] = useState<{
+    id: ReactionEmojiId
+    key: string
+  } | null>(null)
+  const lastSeenReactionIdRef = useRef<string | null>(null)
+  const emojiHideTimerRef = useRef<number | null>(null)
+  const emojiCooldownRef = useRef<number>(0)
+
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
   const [visibleMyCount, setVisibleMyCount] = useState(7)
   const [visibleOppCount, setVisibleOppCount] = useState(7)
@@ -107,6 +121,19 @@ export function OnlineGameScreen({
       dealIntervalRef.current = null
     }
   }, [])
+
+  const triggerOpponentEmojiDisplay = useCallback(
+    (emojiId: ReactionEmojiId, uniqueKey: string) => {
+      if (emojiHideTimerRef.current) {
+        window.clearTimeout(emojiHideTimerRef.current)
+      }
+      setActiveOppEmoji({ id: emojiId, key: uniqueKey })
+      emojiHideTimerRef.current = window.setTimeout(() => {
+        setActiveOppEmoji((prev) => (prev?.key === uniqueKey ? null : prev))
+      }, 2000)
+    },
+    [],
+  )
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -163,12 +190,15 @@ export function OnlineGameScreen({
     const poll = setInterval(async () => {
       const latest = await fetchRoomById(roomId)
       if (active && latest) applyRoomUpdate(latest)
-    }, 2500)
+    }, 1500)
 
     return () => {
       active = false
       clearInterval(poll)
       clearIntroTimers()
+      if (emojiHideTimerRef.current) {
+        window.clearTimeout(emojiHideTimerRef.current)
+      }
       if (channel && supabase) {
         void supabase.removeChannel(channel)
       }
@@ -179,6 +209,39 @@ export function OnlineGameScreen({
   const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
+
+  // Rəqibdən gələn emosiyanı tut və 2 saniyə göstər
+  useEffect(() => {
+    const incomingReaction = gs?.reaction
+    if (!incomingReaction) return
+    if (incomingReaction.sender === myRole) return
+    if (lastSeenReactionIdRef.current === incomingReaction.id) return
+
+    lastSeenReactionIdRef.current = incomingReaction.id
+    triggerOpponentEmojiDisplay(incomingReaction.emojiId, incomingReaction.id)
+  }, [gs?.reaction, myRole, triggerOpponentEmojiDisplay])
+
+  const handleSendEmoji = async (emojiId: ReactionEmojiId) => {
+    if (!room || !gs) return
+    const now = Date.now()
+    if (now - emojiCooldownRef.current < 650) return
+    emojiCooldownRef.current = now
+
+    const payload = {
+      id: `${myRole}-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: myRole,
+      emojiId,
+      sentAt: now,
+    }
+
+    const nextState: OnlineGameState = {
+      ...gs,
+      reaction: payload,
+    }
+
+    setRoom({ ...room, game_state: nextState })
+    await pushGameState(room.id, nextState, room.status === 'finished' ? 'finished' : 'playing')
+  }
 
   useEffect(() => {
     if (!room || room.status !== 'playing' || !gs) return
@@ -624,7 +687,16 @@ export function OnlineGameScreen({
         </button>
       </div>
 
-      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
+      {/* Canlı Rəqib Paneli + 2 Saniyəlik Emoji Baloncugu */}
+      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
+        <div className="absolute -bottom-9 z-40">
+          <OpponentReactionBubble
+            emojiId={activeOppEmoji?.id ?? null}
+            reactionKey={activeOppEmoji?.key ?? null}
+            senderLabel={oppName}
+          />
+        </div>
+
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
             dealPhase === 'ready' && !isMyTurn
@@ -775,6 +847,7 @@ export function OnlineGameScreen({
         </AnimatePresence>
       </div>
 
+      {/* Oyunçunun Əli + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
           <div className="flex items-center gap-2">
@@ -789,12 +862,16 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+            <EmojiPickerBar
+              onSelectEmoji={(emojiId) => void handleSendEmoji(emojiId)}
+            />
+
             {isMyTurn && !playerCanMove && gs.bazaar.length > 0 && (
               <button
                 type="button"
                 onClick={() => void handleDrawBazaar()}
-                className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5" />
                 {t('draw_tile')} ({gs.bazaar.length})
@@ -805,7 +882,7 @@ export function OnlineGameScreen({
               <button
                 type="button"
                 onClick={() => void handlePassTurn()}
-                className="px-3.5 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
               >
                 <SkipForward className="w-3.5 h-3.5" />
                 {t('pass_turn')}

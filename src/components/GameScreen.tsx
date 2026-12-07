@@ -16,6 +16,10 @@ import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
 import {
+  EmojiPickerBar,
+  OpponentReactionBubble,
+} from './EmojiReactionBar'
+import {
   calculateHandPips,
   canPlayTile,
   getPlayableSides,
@@ -33,6 +37,7 @@ import {
   playTilePlaceSound,
   playWinSound,
 } from '../utils/sound'
+import type { ReactionEmojiId } from '../lib/multiplayerApi'
 import type {
   BoardSide,
   DominoTileData,
@@ -100,7 +105,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
   const [matchOver, setMatchOver] = useState(false)
 
-  // Intro Shuffle & Alternating Deal Animation State
+  // Rəqibin 2 saniyə görünən emoji reaksiyası
+  const [botReaction, setBotReaction] = useState<{
+    id: ReactionEmojiId
+    key: string
+  } | null>(null)
+  const reactionTimerRef = useRef<number | null>(null)
+
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('shuffling')
   const [flyingTarget, setFlyingTarget] = useState<{
     id: number
@@ -122,6 +133,33 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealIntervalRef.current = null
     }
   }, [])
+
+  const showOppReaction = useCallback((emojiId: ReactionEmojiId) => {
+    if (reactionTimerRef.current) {
+      window.clearTimeout(reactionTimerRef.current)
+    }
+    const key = `${emojiId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    setBotReaction({ id: emojiId, key })
+    reactionTimerRef.current = window.setTimeout(() => {
+      setBotReaction((prev) => (prev?.key === key ? null : prev))
+    }, 2000)
+  }, [])
+
+  const handlePlayerSendEmoji = useCallback(
+    (emojiId: ReactionEmojiId) => {
+      const replyMap: Record<ReactionEmojiId, ReactionEmojiId> = {
+        laugh: 'laugh',
+        cool: 'clap',
+        think: 'cool',
+        wow: 'wow',
+        clap: 'cool',
+      }
+      window.setTimeout(() => {
+        showOppReaction(replyMap[emojiId])
+      }, 450)
+    },
+    [showOppReaction],
+  )
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -170,12 +208,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setFlyingTarget(null)
       setDealPhase('shuffling')
 
-      // Mərhələ 1: Daşlar masanın üzərində o yan-bu yana qarışır (1.25 san)
       shuffleTimerRef.current = window.setTimeout(() => {
         setDealPhase('dealing')
         let step = 0
 
-        // Mərhələ 2: Bir oyunçuya, bir rəqibə növbə ilə paylanır
         dealIntervalRef.current = window.setInterval(() => {
           if (step >= totalToDeal) {
             if (dealIntervalRef.current) {
@@ -213,6 +249,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     startRound(1, true)
     return () => {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+      if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current)
       clearIntroTimers()
     }
   }, [startRound, clearIntroTimers])
@@ -298,7 +335,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setRightEnd(nextRightEnd)
       setLatestTileId(tile.id)
 
-      // All Fives / All Threes ani xal bonusu
       const bonusPts = calculateOpenEndsBonus(
         dominoVariant,
         nextRoot,
@@ -336,7 +372,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         setOpponentHand(nextOpponentHand)
       }
 
-      // Bonus xal ilə hədəfə çatılıbsa dərhal matçı bitir
       if (
         nextPlayerScore >= variantCfg.targetScore ||
         nextOpponentScore >= variantCfg.targetScore
@@ -354,7 +389,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         return
       }
 
-      // Əl bitdisə (Domino!)
       if (nextPlayerHand.length === 0) {
         finishRound(
           'player',
@@ -378,7 +412,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         return
       }
 
-      // Hər iki tərəf bağlı qalıbsa (Balıq)
       const pCan = hasAnyLegalMove(nextPlayerHand, nextLeftEnd, nextRightEnd)
       const oCan = hasAnyLegalMove(nextOpponentHand, nextLeftEnd, nextRightEnd)
 
@@ -434,6 +467,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       )
 
       if (action.type === 'play') {
+        if (action.tile.a === action.tile.b && action.tile.a >= 5) {
+          showOppReaction('cool')
+        }
         executeMove('opponent', action.tile, action.side)
       } else if (action.type === 'draw' && bazaar.length > 0) {
         playDrawSound(soundEnabled)
@@ -441,6 +477,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         setBazaar(rest)
         setOpponentHand((prev) => [...prev, drawn])
       } else {
+        showOppReaction('think')
         if (!hasAnyLegalMove(playerHand, leftEnd, rightEnd)) {
           const pPips = calculateHandPips(playerHand)
           const oPips = calculateHandPips(opponentHand)
@@ -478,6 +515,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     soundEnabled,
     executeMove,
     finishRound,
+    showOppReaction,
   ])
 
   const handleSelectPlayerTile = (tile: DominoTileData) => {
@@ -563,7 +601,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     <div
       className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
-      {/* Üst Panel */}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
         <button
           type="button"
@@ -608,8 +645,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </button>
       </div>
 
-      {/* Rəqib (Bot) Paneli */}
-      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
+      {/* Rəqib (Bot) Paneli + 2 Saniyəlik Emoji Baloncugu */}
+      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
+        <div className="absolute -bottom-9 z-40">
+          <OpponentReactionBubble
+            emojiId={botReaction?.id ?? null}
+            reactionKey={botReaction?.key ?? null}
+            senderLabel="BOT"
+          />
+        </div>
+
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
             dealPhase === 'ready' && turn === 'opponent'
@@ -646,7 +691,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       </div>
 
-      {/* Bildirişlər */}
       <AnimatePresence>
         {toastMsg && (
           <motion.div
@@ -674,7 +718,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         )}
       </AnimatePresence>
 
-      {/* Oyun Masası + Qarışma və Paylanma Animasiyası */}
       <div className="relative flex-1 min-h-0 flex flex-col">
         <GameBoard
           rootTile={rootTile}
@@ -689,7 +732,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           isPlayerTurn={dealPhase === 'ready' && turn === 'player' && !roundSummary}
         />
 
-        {/* Masada Daşların Qarışması və Növbə ilə Paylanması */}
         <AnimatePresence>
           {dealPhase !== 'ready' && (
             <motion.div
@@ -730,7 +772,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
                 {dealPhase === 'dealing' && (
                   <>
-                    {/* Mərkəzdə qalan paylanmamış daş yığını */}
                     {Array.from({ length: Math.min(6, undealtCount) }).map((_, idx) => (
                       <div
                         key={idx}
@@ -749,7 +790,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                       </div>
                     ))}
 
-                    {/* Bir oyunçuya, bir rəqibə uçan daş animasiyası */}
                     {flyingTarget && (
                       <motion.div
                         key={flyingTarget.id}
@@ -781,7 +821,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </AnimatePresence>
       </div>
 
-      {/* Oyunçunun Əli */}
+      {/* Oyunçunun Əli + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
           <div className="flex items-center gap-2">
@@ -797,7 +837,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+            <EmojiPickerBar onSelectEmoji={handlePlayerSendEmoji} />
+
             {dealPhase === 'ready' &&
               turn === 'player' &&
               !roundSummary &&
@@ -806,7 +848,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 <button
                   type="button"
                   onClick={handlePlayerDraw}
-                  className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow-lg animate-bounce cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg animate-bounce cursor-pointer"
                 >
                   <Layers className="w-3.5 h-3.5" />
                   {t('draw_tile')} ({bazaar.length})
@@ -821,7 +863,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 <button
                   type="button"
                   onClick={handlePlayerPass}
-                  className="px-3.5 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                   {t('pass_turn')}
@@ -870,7 +912,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       </div>
 
-      {/* Raund / Matç Sonu */}
       {roundSummary && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <motion.div
@@ -962,4 +1003,3 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     </div>
   )
 }
-

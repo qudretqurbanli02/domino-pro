@@ -1,6 +1,15 @@
-import { supabase } from './supabase'
+﻿import { supabase } from './supabase'
 import { dealRound } from '../engine/dominoEngine'
 import type { DominoTileData, PlacedArmTile } from '../types/domino'
+
+export type ReactionEmojiId = 'laugh' | 'cool' | 'think' | 'wow' | 'clap'
+
+export interface OnlineReactionPayload {
+  id: string
+  sender: 'host' | 'guest'
+  emojiId: ReactionEmojiId
+  sentAt: number
+}
 
 export interface OnlineRoundSummary {
   winner: 'host' | 'guest' | 'draw'
@@ -26,6 +35,7 @@ export interface OnlineGameState {
   turn: 'host' | 'guest'
   roundSummary: OnlineRoundSummary | null
   matchOver: boolean
+  reaction?: OnlineReactionPayload | null
 }
 
 export interface GameRoomRow {
@@ -72,6 +82,7 @@ export function buildInitialOnlineGameState(
     turn: dealt.starter === 'player' ? 'host' : 'guest',
     roundSummary: null,
     matchOver: false,
+    reaction: null,
   }
 }
 
@@ -82,7 +93,6 @@ export async function createRoom(
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
   if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
 
-  // Köhnə gözləyən otaqları təmizlə
   await supabase
     .from('game_rooms')
     .delete()
@@ -115,7 +125,6 @@ export async function findOrCreateQuickMatch(
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
   if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
 
-  // Son 15 dəqiqədə açılmış boş açıq otaq axtar
   const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
 
   const { data: openRooms } = await supabase
