@@ -786,8 +786,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       returnHighlightTimerRef.current = window.setTimeout(() => {
         returnHighlightTimerRef.current = null
         setReturningTileId(null)
-      }, 950)
-    }, 480)
+      }, 1400)
+    }, 1120)
   }
 
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
@@ -1078,7 +1078,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </AnimatePresence>
       </div>
 
-      {/* Geri Alınan Daşın Masadan Ələ Uçuş Animasiyası */}
+      {/* Geri Alınan Daşın Masadan Ələ Yavaş Uçuş Animasiyası */}
       {undoFlight && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
           {undoFlight.botTile && (
@@ -1086,16 +1086,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               key={`undo-bot-${undoFlight.botTile.id}`}
               initial={{ x: 0, y: -24, scale: 1, rotate: 0, opacity: 1 }}
               animate={{
-                x: [0, 12, 0],
-                y: [-24, -48, -185],
-                scale: [1, 1.08, 0.78],
-                rotate: [0, 6, 0],
-                opacity: [1, 1, 0.25],
+                x: [0, 18, 8, 0],
+                y: [-24, -64, -155, -225],
+                scale: [1, 1.14, 0.95, 0.82],
+                rotate: [0, 8, -4, 0],
+                opacity: [1, 1, 0.9, 0.3],
               }}
               transition={{
-                duration: 0.44,
-                times: [0, 0.25, 1],
-                ease: [0.22, 1, 0.36, 1],
+                duration: 1.05,
+                times: [0, 0.26, 0.75, 1],
+                ease: 'easeInOut',
               }}
               className="absolute rounded-lg shadow-xl"
             >
@@ -1111,20 +1111,20 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
           <motion.div
             key={`undo-plr-${undoFlight.playerTile.id}`}
-            initial={{ x: 0, y: -12, scale: 1.05, rotate: 0, opacity: 1 }}
+            initial={{ x: 0, y: -12, scale: 1.08, rotate: 0, opacity: 1 }}
             animate={{
-              x: [0, -10, 0],
-              y: [-12, -44, 195],
-              scale: [1.05, 1.2, 1],
-              rotate: [0, -6, 0],
-              opacity: [1, 1, 0.96],
+              x: [0, -22, 10, 0],
+              y: [-12, -62, 115, 250],
+              scale: [1.08, 1.32, 1.16, 1],
+              rotate: [0, -8, 4, 0],
+              opacity: [1, 1, 1, 0.98],
             }}
             transition={{
-              duration: 0.48,
-              times: [0, 0.28, 1],
-              ease: [0.22, 1, 0.36, 1],
+              duration: 1.12,
+              times: [0, 0.28, 0.74, 1],
+              ease: 'easeInOut',
             }}
-            className="absolute rounded-xl ring-2 ring-amber-400 shadow-[0_14px_30px_rgba(251,191,36,0.55)]"
+            className="absolute rounded-xl ring-4 ring-amber-400/90 shadow-[0_18px_40px_rgba(251,191,36,0.75)]"
           >
             <DominoTile
               top={undoFlight.playerTile.a}

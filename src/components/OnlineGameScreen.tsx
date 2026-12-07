@@ -171,9 +171,9 @@ export function OnlineGameScreen({
           returnHighlightTimerRef.current = window.setTimeout(() => {
             returnHighlightTimerRef.current = null
             setReturningTileId(null)
-          }, 950)
+          }, 1400)
         }
-      }, 480)
+      }, 1120)
     },
     [soundEnabled],
   )
@@ -1230,35 +1230,35 @@ export function OnlineGameScreen({
         </AnimatePresence>
       </div>
 
-      {/* Dostla Oyunda Geri Alınan Daşın Uçuş Animasiyası */}
+      {/* Dostla Oyunda Geri Alınan Daşın Yavaş Uçuş Animasiyası */}
       {onlineUndoFlight && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
           <motion.div
             key={`online-undo-${onlineUndoFlight.tile.id}-${onlineUndoFlight.direction}`}
-            initial={{ x: 0, y: -14, scale: 1.06, rotate: 0, opacity: 1 }}
+            initial={{ x: 0, y: -14, scale: 1.08, rotate: 0, opacity: 1 }}
             animate={
               onlineUndoFlight.direction === 'to-me'
                 ? {
-                    x: [0, -10, 0],
-                    y: [-14, -44, 195],
-                    scale: [1.06, 1.2, 1],
-                    rotate: [0, -6, 0],
-                    opacity: [1, 1, 0.96],
+                    x: [0, -22, 10, 0],
+                    y: [-14, -62, 115, 250],
+                    scale: [1.08, 1.32, 1.16, 1],
+                    rotate: [0, -8, 4, 0],
+                    opacity: [1, 1, 1, 0.98],
                   }
                 : {
-                    x: [0, 10, 0],
-                    y: [-14, -44, -185],
-                    scale: [1.06, 1.15, 0.8],
-                    rotate: [0, 6, 0],
-                    opacity: [1, 1, 0.3],
+                    x: [0, 18, 8, 0],
+                    y: [-14, -64, -155, -225],
+                    scale: [1.08, 1.22, 0.96, 0.82],
+                    rotate: [0, 8, -4, 0],
+                    opacity: [1, 1, 0.9, 0.3],
                   }
             }
             transition={{
-              duration: 0.48,
-              times: [0, 0.28, 1],
-              ease: [0.22, 1, 0.36, 1],
+              duration: 1.12,
+              times: [0, 0.28, 0.74, 1],
+              ease: 'easeInOut',
             }}
-            className="absolute rounded-xl ring-2 ring-amber-400 shadow-[0_14px_30px_rgba(251,191,36,0.55)]"
+            className="absolute rounded-xl ring-4 ring-amber-400/90 shadow-[0_18px_40px_rgba(251,191,36,0.75)]"
           >
             <DominoTile
               top={onlineUndoFlight.tile.a}
