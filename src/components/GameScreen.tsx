@@ -675,8 +675,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       }
 
       if (nextPlayerHand.length === 0) {
-        setLastWinningTileAnim({ id: ${tile.id}-p-, a: tile.a, b: tile.b, from: 'player', side }); window.setTimeout(() => setLastWinningTileAnim(null), 1250);
-        finishRound(
+        setLastWinningTileAnim({ id: tile.id + '-p-' + Date.now(), a: tile.a, b: tile.b, from: 'player', side }); window.setTimeout(() => setLastWinningTileAnim(null), 1250);
+                finishRound(
           'player',
           'domino',
           nextPlayerHand,
@@ -687,8 +687,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         return
       }
       if (nextOpponentHand.length === 0) {
-        setLastWinningTileAnim({ id: ${tile.id}-o-, a: tile.a, b: tile.b, from: 'opponent', side }); window.setTimeout(() => setLastWinningTileAnim(null), 1250);
-        finishRound(
+        setLastWinningTileAnim({ id: tile.id + '-o-' + Date.now(), a: tile.a, b: tile.b, from: 'opponent', side }); window.setTimeout(() => setLastWinningTileAnim(null), 1250);
+                finishRound(
           'opponent',
           'domino',
           nextPlayerHand,
