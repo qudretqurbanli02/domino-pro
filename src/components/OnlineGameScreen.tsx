@@ -577,6 +577,19 @@ export function OnlineGameScreen({
     void recordMatchResult(didIWin)
   }, [gs, isHost, soundEnabled, recordMatchResult])
 
+  useEffect(() => {
+    if (!roomId || typeof window === 'undefined') return
+    try {
+      if (room?.status === 'finished' || gs?.matchOver || gs?.closedByOpponent) {
+        window.localStorage.removeItem('domino_active_room_id')
+      } else {
+        window.localStorage.setItem('domino_active_room_id', roomId)
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
+
   const handleLeaveRoom = async () => {
     if (room && gs) {
       const nextState: OnlineGameState = {

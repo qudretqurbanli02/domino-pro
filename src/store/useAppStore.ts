@@ -179,24 +179,54 @@ function readGuestUserStorage(): UserProfile | null {
 }
 
 async function checkRestorableRoomId(userId?: string): Promise<string | null> {
+  if (!userId || !supabase) return null
+
   const savedRoomId = readActiveRoomStorage()
-  if (!savedRoomId || !userId || !supabase) return null
+  if (savedRoomId) {
+    const { data: roomRow } = await supabase
+      .from('game_rooms')
+      .select('id, status, host_id, guest_id, game_state')
+      .eq('id', savedRoomId)
+      .maybeSingle()
 
-  const { data: roomRow } = await supabase
-    .from('game_rooms')
-    .select('id, status, host_id, guest_id')
-    .eq('id', savedRoomId)
-    .maybeSingle()
+    const closed = Boolean(
+      (roomRow?.game_state as { closedByOpponent?: boolean } | null)
+        ?.closedByOpponent,
+    )
 
-  if (
-    roomRow &&
-    roomRow.status !== 'finished' &&
-    (roomRow.host_id === userId || roomRow.guest_id === userId)
-  ) {
-    return roomRow.id as string
+    if (
+      roomRow &&
+      roomRow.status !== 'finished' &&
+      !closed &&
+      (roomRow.host_id === userId || roomRow.guest_id === userId)
+    ) {
+      return roomRow.id as string
+    }
+    saveActiveRoomStorage(null)
   }
 
-  saveActiveRoomStorage(null)
+  const twentyFiveMinAgo = new Date(Date.now() - 25 * 60 * 1000).toISOString()
+  const { data: recentRooms } = await supabase
+    .from('game_rooms')
+    .select('id, status, host_id, guest_id, game_state, updated_at')
+    .or(`host_id.eq.${userId},guest_id.eq.${userId}`)
+    .in('status', ['waiting', 'playing'])
+    .gte('updated_at', twentyFiveMinAgo)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+
+  if (recentRooms && recentRooms.length > 0) {
+    const latest = recentRooms[0]
+    const closed = Boolean(
+      (latest.game_state as { closedByOpponent?: boolean } | null)
+        ?.closedByOpponent,
+    )
+    if (!closed) {
+      saveActiveRoomStorage(latest.id as string)
+      return latest.id as string
+    }
+  }
+
   return null
 }
 
