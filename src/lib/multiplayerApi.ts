@@ -49,6 +49,7 @@ export interface OnlineRoundSummary {
 
 export interface OnlineGameState {
   roundNumber: number
+  stateSeq?: number
   hostScore: number
   guestScore: number
   hostHand: DominoTileData[]

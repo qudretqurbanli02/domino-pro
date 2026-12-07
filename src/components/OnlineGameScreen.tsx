@@ -153,6 +153,8 @@ export function OnlineGameScreen({
   const returnHighlightTimerRef = useRef<number | null>(null)
 
   const isPushingRef = useRef(false)
+  const moveLockRef = useRef(false)
+  const lastLocalSeqRef = useRef(0)
   const pendingSyncUntilRef = useRef<number>(0)
   const lastOwnTileIdRef = useRef<string | null>(null)
   const timeoutHandledTurnKeyRef = useRef<string | null>(null)
@@ -280,12 +282,25 @@ export function OnlineGameScreen({
             return prev
           }
 
+          const prevSeq = Math.max(prevGs.stateSeq ?? 0, lastLocalSeqRef.current)
+          const nextSeq = nextGs.stateSeq ?? 0
+          if (
+            nextSeq > 0 &&
+            prevSeq > 0 &&
+            nextSeq < prevSeq &&
+            !isUndoApprovedTransition &&
+            nextBoardCount <= prevBoardCount
+          ) {
+            return prev
+          }
+
           if (
             Date.now() < pendingSyncUntilRef.current &&
             !isUndoApprovedTransition &&
             nextBoardCount === prevBoardCount &&
+            nextGs.latestTileId === prevGs.latestTileId &&
             (nextGs.turn !== prevGs.turn ||
-              nextGs.bazaar.length > prevGs.bazaar.length)
+              nextGs.bazaar.length !== prevGs.bazaar.length)
           ) {
             return prev
           }
@@ -373,7 +388,7 @@ export function OnlineGameScreen({
           // ignore storage errors
         }
       }
-      setRoom(initial)
+      applyRoomUpdate(initial)
     }
     void initLoad()
 
@@ -938,7 +953,11 @@ export function OnlineGameScreen({
   }
 
   const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
-    if (!room || !gs || !isMyTurn) return
+    if (!room || !gs || !isMyTurn || moveLockRef.current) return
+    moveLockRef.current = true
+    window.setTimeout(() => {
+      moveLockRef.current = false
+    }, 650)
 
     const snapshot: UndoSnapshot = {
       hostHand: [...gs.hostHand],
@@ -983,8 +1002,12 @@ export function OnlineGameScreen({
     const nextHostHand = isHost ? updatedMyHand : gs.hostHand
     const nextGuestHand = !isHost ? updatedMyHand : gs.guestHand
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
     let nextState: OnlineGameState = {
       ...gs,
+      stateSeq: nextSeq,
       hostHand: nextHostHand,
       guestHand: nextGuestHand,
       rootTile: nextRoot,
@@ -1015,11 +1038,15 @@ export function OnlineGameScreen({
       nextState = finalizeRoundState(nextState, blockedWinner, 'blocked')
     }
 
-    setRoom({
-      ...room,
-      status: nextState.matchOver ? 'finished' : 'playing',
-      game_state: nextState,
-    })
+    setRoom((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: nextState.matchOver ? 'finished' : 'playing',
+            game_state: nextState,
+          }
+        : prev,
+    )
 
     await syncStateToServer(
       room.id,
@@ -1328,11 +1355,15 @@ export function OnlineGameScreen({
       nextState = finalizeRoundState(nextState, blockedWinner, 'blocked')
     }
 
-    setRoom({
-      ...room,
-      status: nextState.matchOver ? 'finished' : 'playing',
-      game_state: nextState,
-    })
+    setRoom((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: nextState.matchOver ? 'finished' : 'playing',
+            game_state: nextState,
+          }
+        : prev,
+    )
     await syncStateToServer(
       room.id,
       nextState,
