@@ -140,7 +140,7 @@ export function GameBoard({
               width: canvasWidth * effectiveScale,
               height: canvasHeight * effectiveScale,
             }}
-            className="relative flex items-center justify-center shrink-0 transition-all duration-500"
+            className="relative flex items-center justify-center shrink-0 transition-all duration-700"
           >
             <div
               style={{
