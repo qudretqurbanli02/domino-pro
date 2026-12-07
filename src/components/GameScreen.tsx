@@ -242,7 +242,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     to: 'player' | 'opponent' | 'bazaar' | 'bazaar'
   } | null>(null)
   const [undealtCount, setUndealtCount] = useState(28)
-  const [visibleBazaarCount] = useState(0)
+  const [visibleBazaarCount, setVisibleBazaarCount] = useState(0)
 
   const botTimerRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
@@ -365,7 +365,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setTurn(dealt.starter)
 
       const totalToDeal = dealt.playerHand.length + dealt.opponentHand.length
-      setUndealtCount(totalToDeal)
+      const bazaarTotal = dealt.bazaar.length
+      const totalSteps = totalToDeal + bazaarTotal
+      setVisibleBazaarCount(0)
+      setUndealtCount(28)
       setFlyingTarget(null)
       setDealPhase('shuffling')
       shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
@@ -373,35 +376,44 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       shuffleTimerRef.current = window.setTimeout(() => {
         setDealPhase('dealing')
         let step = 0
+        let curBazaar = 0
 
         dealIntervalRef.current = window.setInterval(() => {
-          if (step >= totalToDeal) {
+          if (step >= totalSteps) {
             if (dealIntervalRef.current) {
               window.clearInterval(dealIntervalRef.current)
               dealIntervalRef.current = null
             }
+            setUndealtCount(0)
+            setVisibleBazaarCount(bazaarTotal)
             setFlyingTarget(null)
             setBazaar(dealt.bazaar)
             setDealPhase('ready')
             return
           }
 
-          const isPlayerTurnToReceive = step % 2 === 0
-          const cardIdx = Math.floor(step / 2)
-
           playDrawSound(soundEnabled)
-          setUndealtCount(totalToDeal - step - 1)
+          setUndealtCount(Math.max(0, 28 - step - 1))
 
-          if (isPlayerTurnToReceive && dealt.playerHand[cardIdx]) {
-            setFlyingTarget({ id: step, to: 'player' })
-            setPlayerHand((prev) => [...prev, dealt.playerHand[cardIdx]])
-          } else if (!isPlayerTurnToReceive && dealt.opponentHand[cardIdx]) {
-            setFlyingTarget({ id: step, to: 'opponent' })
-            setOpponentHand((prev) => [...prev, dealt.opponentHand[cardIdx]])
+          if (step < totalToDeal) {
+            const isPlayerTurnToReceive = step % 2 === 0
+            const cardIdx = Math.floor(step / 2)
+
+            if (isPlayerTurnToReceive && dealt.playerHand[cardIdx]) {
+              setFlyingTarget({ id: step, to: 'player' })
+              setPlayerHand((prev) => [...prev, dealt.playerHand[cardIdx]])
+            } else if (!isPlayerTurnToReceive && dealt.opponentHand[cardIdx]) {
+              setFlyingTarget({ id: step, to: 'opponent' })
+              setOpponentHand((prev) => [...prev, dealt.opponentHand[cardIdx]])
+            }
+          } else {
+            curBazaar += 1
+            setVisibleBazaarCount(curBazaar)
+            setFlyingTarget({ id: step, to: 'bazaar' })
           }
 
           step += 1
-        }, 220)
+        }, 135)
       }, 1550)
     },
     [dominoVariant, clearIntroTimers, clearUndoTimers, soundEnabled],
