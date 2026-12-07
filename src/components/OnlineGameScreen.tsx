@@ -67,23 +67,40 @@ const TURN_DURATION_SEC = 30
 
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
 const SHUFFLE_OFFSETS: Array<{
-  x: number
-  y: number
-  rot: number
+  x1: number
+  y1: number
+  r1: number
+  x2: number
+  y2: number
+  r2: number
+  x3: number
+  y3: number
+  r3: number
   stopX: number
   stopY: number
   stopRot: number
 }> = Array.from({ length: 28 }, (_, idx) => {
-  const dir = idx % 2 === 0 ? 1 : -1
-  const row = (idx % 4) - 1.5
-  const col = ((idx * 5) % 7) - 3
-  const x = dir * (48 + (idx % 5) * 12)
-  const y = Math.round(row * 22)
-  const rot = dir * (18 + (idx % 4) * 9)
-  const stopX = Math.round(col * 24 + dir * 8)
-  const stopY = Math.round(row * 24)
-  const stopRot = ((idx * 29) % 76) - 38
-  return { x, y, rot, stopX, stopY, stopRot }
+  const h = (seed: number) => {
+    const v = Math.sin((idx + 1) * seed * 12.9898) * 43758.5453
+    return v - Math.floor(v)
+  }
+  const x1 = Math.round((h(1.13) - 0.5) * 260)
+  const y1 = Math.round((h(2.37) - 0.5) * 165)
+  const r1 = Math.round((h(3.71) - 0.5) * 320)
+
+  const x2 = Math.round((h(4.19) - 0.5) * 270)
+  const y2 = Math.round((h(5.43) - 0.5) * 170)
+  const r2 = Math.round((h(6.83) - 0.5) * 340)
+
+  const x3 = Math.round((h(7.29) - 0.5) * 250)
+  const y3 = Math.round((h(8.61) - 0.5) * 160)
+  const r3 = Math.round((h(9.17) - 0.5) * 310)
+
+  const stopX = Math.round((h(10.51) - 0.5) * 235)
+  const stopY = Math.round((h(11.87) - 0.5) * 150)
+  const stopRot = Math.round((h(13.23) - 0.5) * 300)
+
+  return { x1, y1, r1, x2, y2, r2, x3, y3, r3, stopX, stopY, stopRot }
 })
 
 function getBoardTileCount(state: OnlineGameState | null | undefined): number {
@@ -1543,14 +1560,19 @@ export function OnlineGameScreen({
                   ).map((cfg, idx) => (
                     <motion.div
                       key={idx}
-                      initial={{ x: cfg.stopX * 0.4, y: cfg.stopY * 0.4, rotate: 0, scale: 0.92 }}
+                      initial={{
+                        x: cfg.x1 * 0.65,
+                        y: cfg.y1 * 0.65,
+                        rotate: cfg.r1 * 0.6,
+                        scale: 0.94,
+                      }}
                       animate={
                         dealPhase === 'shuffling'
                           ? {
-                              x: [cfg.stopX * 0.4, cfg.x, -cfg.x * 0.9, cfg.x * 0.75, cfg.stopX],
-                              y: [cfg.stopY * 0.4, cfg.y, -cfg.y * 0.85, cfg.y * 0.7, cfg.stopY],
-                              rotate: [0, cfg.rot, -cfg.rot * 0.85, cfg.rot * 0.7, cfg.stopRot],
-                              scale: [0.95, 1.03, 0.98, 1.01, 1],
+                              x: [cfg.x1 * 0.65, cfg.x1, cfg.x2, cfg.x3, cfg.stopX],
+                              y: [cfg.y1 * 0.65, cfg.y1, cfg.y2, cfg.y3, cfg.stopY],
+                              rotate: [cfg.r1 * 0.6, cfg.r1, cfg.r2, cfg.r3, cfg.stopRot],
+                              scale: [0.95, 1.04, 0.97, 1.02, 1],
                             }
                           : {
                               x: cfg.stopX,
@@ -1563,8 +1585,8 @@ export function OnlineGameScreen({
                         dealPhase === 'shuffling'
                           ? {
                               duration: 1.5,
-                              ease: [0.42, 0, 0.58, 1],
-                              times: [0, 0.25, 0.52, 0.78, 1],
+                              ease: [0.36, 0.08, 0.54, 0.96],
+                              times: [0, 0.24, 0.52, 0.78, 1],
                             }
                           : { duration: 0 }
                       }
