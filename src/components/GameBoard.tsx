@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Plus, ZoomIn, ZoomOut } from 'lucide-react'
@@ -140,7 +140,7 @@ export function GameBoard({
               width: canvasWidth * effectiveScale,
               height: canvasHeight * effectiveScale,
             }}
-            className="relative flex items-center justify-center shrink-0 transition-all duration-200"
+            className="relative flex items-center justify-center shrink-0 transition-all duration-500"
           >
             <div
               style={{
