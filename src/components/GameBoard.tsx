@@ -157,7 +157,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.9, opacity: 0 }}
                   animate={{ scale: [1, 1.05, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 19.2 }}
+                  transition={{ repeat: Infinity, duration: 9.6 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 48,
@@ -209,10 +209,10 @@ export function GameBoard({
                       tile.isLatest
                         ? {
                             type: 'spring',
-                            stiffness: 143, damping: 30,
+                            stiffness: 286, damping: 30,
                             mass: 0.75,
                           }
-                        : { duration: 2.16 }
+                        : { duration: 1.08 }
                     }
                     style={{
                       position: 'absolute',
@@ -243,7 +243,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 62.4 }}
+                  transition={{ repeat: Infinity, duration: 31.2 }}
                   onClick={() => onSelectDropSide('left')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 24,
@@ -261,7 +261,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 62.4 }}
+                  transition={{ repeat: Infinity, duration: 31.2 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.rightDropTarget.cx - 24,
