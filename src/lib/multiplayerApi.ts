@@ -1,4 +1,4 @@
-﻿import { supabase } from './supabase'
+import { supabase } from './supabase'
 import { dealRound } from '../engine/dominoEngine'
 import type { DominoTileData, PlacedArmTile } from '../types/domino'
 
@@ -31,7 +31,7 @@ export interface OnlineUndoRequest {
 
 export interface OnlineRoundSummary {
   winner: 'host' | 'guest' | 'draw'
-  reason: 'domino' | 'blocked'
+  reason: 'domino' | 'blocked' | 'timeout'
   pointsAwarded: number
   hostRemainingPips: number
   guestRemainingPips: number
@@ -53,8 +53,13 @@ export interface OnlineGameState {
   rightEnd: number | null
   latestTileId: string | null
   turn: 'host' | 'guest'
+  turnStartedAt?: number
+  hostConsecutiveTimeouts?: number
+  guestConsecutiveTimeouts?: number
   roundSummary: OnlineRoundSummary | null
   matchOver: boolean
+  rematchRequest?: 'host' | 'guest' | null
+  closedByOpponent?: boolean
   reaction?: OnlineReactionPayload | null
   undoSnapshot?: UndoSnapshot | null
   undoRequest?: OnlineUndoRequest | null
@@ -102,8 +107,13 @@ export function buildInitialOnlineGameState(
     rightEnd: null,
     latestTileId: null,
     turn: dealt.starter === 'player' ? 'host' : 'guest',
+    turnStartedAt: Date.now() + 2600,
+    hostConsecutiveTimeouts: 0,
+    guestConsecutiveTimeouts: 0,
     roundSummary: null,
     matchOver: false,
+    rematchRequest: null,
+    closedByOpponent: false,
     reaction: null,
     undoSnapshot: null,
     undoRequest: null,

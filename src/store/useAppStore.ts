@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import i18n from 'i18next'
 import { supabase } from '../lib/supabase'
+import { joinRoomByCode } from '../lib/multiplayerApi'
 import type {
   BotDifficultyId,
   DominoVariantId,
@@ -35,10 +36,12 @@ interface AppState {
   dominoVariant: DominoVariantId
   soundEnabled: boolean
   activeRoomId: string | null
+  pendingInviteCode: string | null
 
   initAuth: () => Promise<void>
   setScreen: (screen: ScreenId) => void
   setActiveRoomId: (roomId: string | null) => void
+  setPendingInviteCode: (code: string | null) => void
   setLanguage: (lang: LanguageCode) => void
   loginAsGuest: () => void
   loginWithEmail: (email: string, password: string) => Promise<AuthResult>
@@ -122,8 +125,23 @@ async function loadOrCreateProfile(
   return created
 }
 
+function readInitialInviteCode(): string | null {
+  if (typeof window === 'undefined') return null
+  const params = new URLSearchParams(window.location.search)
+  const raw = params.get('room')
+  if (!raw) return null
+  const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (clean.length >= 4 && clean.length <= 8) {
+    window.history.replaceState({}, '', window.location.pathname)
+    return clean
+  }
+  return null
+}
+
+const INITIAL_INVITE_CODE = readInitialInviteCode()
+
 export const useAppStore = create<AppState>((set, get) => ({
-  screen: 'splash',
+  screen: INITIAL_INVITE_CODE ? 'auth' : 'splash',
   language: 'az',
   user: null,
   tileTheme: 'ivory',
@@ -132,6 +150,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dominoVariant: 'classic-draw',
   soundEnabled: true,
   activeRoomId: null,
+  pendingInviteCode: INITIAL_INVITE_CODE,
 
   initAuth: async () => {
     if (!supabase) return
@@ -174,11 +193,33 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       screen: 'home',
     })
+
+    const inviteCode = get().pendingInviteCode
+    if (inviteCode) {
+      set({ pendingInviteCode: null })
+      const resolvedName =
+        profile?.username ??
+        metaUsername ??
+        session.user.email?.split('@')[0] ??
+        'Oyunçu'
+      const joined = await joinRoomByCode(
+        inviteCode,
+        session.user.id,
+        resolvedName,
+      )
+      if (joined.room) {
+        set({ activeRoomId: joined.room.id, screen: 'online-game' })
+      } else {
+        set({ screen: 'online-lobby' })
+      }
+    }
   },
 
   setScreen: (screen) => set({ screen }),
 
   setActiveRoomId: (activeRoomId) => set({ activeRoomId }),
+
+  setPendingInviteCode: (pendingInviteCode) => set({ pendingInviteCode }),
 
   setLanguage: (language) => {
     void i18n.changeLanguage(language)
@@ -202,6 +243,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       screen: 'home',
     })
+
+    const inviteCode = get().pendingInviteCode
+    if (inviteCode) {
+      set({ pendingInviteCode: null })
+      const resolvedName =
+        profile?.username ??
+        metaUsername ??
+        session.user.email?.split('@')[0] ??
+        'Oyunçu'
+      const joined = await joinRoomByCode(
+        inviteCode,
+        session.user.id,
+        resolvedName,
+      )
+      if (joined.room) {
+        set({ activeRoomId: joined.room.id, screen: 'online-game' })
+      } else {
+        set({ screen: 'online-lobby' })
+      }
+    }
   },
 
   loginWithEmail: async (email, password) => {
@@ -248,6 +309,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       screen: 'home',
     })
+
+    const inviteCode = get().pendingInviteCode
+    if (inviteCode) {
+      set({ pendingInviteCode: null })
+      const resolvedName = profile?.username ?? cleanEmail.split('@')[0]
+      const joined = await joinRoomByCode(inviteCode, data.user.id, resolvedName)
+      if (joined.room) {
+        set({ activeRoomId: joined.room.id, screen: 'online-game' })
+      } else {
+        set({ screen: 'online-lobby' })
+      }
+    }
 
     return { error: null }
   },
@@ -319,6 +392,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       screen: 'home',
     })
+
+    const inviteCode = get().pendingInviteCode
+    if (inviteCode) {
+      set({ pendingInviteCode: null })
+      const resolvedName = profile?.username ?? cleanEmail.split('@')[0]
+      const joined = await joinRoomByCode(inviteCode, data.user.id, resolvedName)
+      if (joined.room) {
+        set({ activeRoomId: joined.room.id, screen: 'online-game' })
+      } else {
+        set({ screen: 'online-lobby' })
+      }
+    }
 
     return { error: null }
   },

@@ -518,6 +518,15 @@ export function App() {
               </button>
             </div>
 
+            {pendingInviteCode && (
+              <div className="mb-4 rounded-xl bg-amber-400/15 border border-amber-400/50 px-3.5 py-2.5 text-xs font-bold text-amber-200 flex items-center justify-between">
+                <span>Otaq dəvəti: #{pendingInviteCode}</span>
+                <span className="text-[11px] text-emerald-200">
+                  Daxil olun və qoşulun
+                </span>
+              </div>
+            )}
+
             {authError && (
               <div className="mb-4 rounded-xl bg-rose-500/20 border border-rose-400/50 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
                 {authError}
