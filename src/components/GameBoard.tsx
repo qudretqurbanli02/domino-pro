@@ -140,7 +140,7 @@ export function GameBoard({
               width: canvasWidth * effectiveScale,
               height: canvasHeight * effectiveScale,
             }}
-            className="relative flex items-center justify-center shrink-0 transition-all duration-700"
+            className="relative flex items-center justify-center shrink-0 transition-all duration-1000"
           >
             <div
               style={{
@@ -244,7 +244,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.3 }}
+                  transition={{ repeat: Infinity, duration: 5.2 }}
                   onClick={() => onSelectDropSide('left')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 24,
@@ -262,7 +262,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.3 }}
+                  transition={{ repeat: Infinity, duration: 5.2 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.rightDropTarget.cx - 24,
