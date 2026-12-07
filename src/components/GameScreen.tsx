@@ -15,6 +15,7 @@ import {
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
+import { BazaarModal } from './BazaarModal'
 import {
   EmojiPickerBar,
   OpponentReactionBubble,
@@ -106,6 +107,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
 
+  // Bazar seçim pəncərəsi
+  const [isBazaarOpen, setIsBazaarOpen] = useState(false)
+  const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
+
   const [botReaction, setBotReaction] = useState<{
     id: ReactionEmojiId
     key: string
@@ -134,7 +139,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }
   }, [])
 
-  // Raund bitəndə əvvəlcə masadakı son daşın yerləşməsini və rəqibin qalan daşlarının açılmasını göstər, sonra nəticə pəncərəsini aç
   useEffect(() => {
     if (!roundSummary) {
       setShowSummaryModal(false)
@@ -214,6 +218,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setSelectedTileId(null)
       setRoundSummary(null)
       setShowSummaryModal(false)
+      setIsBazaarOpen(false)
+      setLastDrawnHint(null)
       setTurn(dealt.starter)
 
       const totalToDeal = dealt.playerHand.length + dealt.opponentHand.length
@@ -533,6 +539,27 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     showOppReaction,
   ])
 
+  const playerCanMove = hasAnyLegalMove(playerHand, leftEnd, rightEnd)
+  const mustDrawFromBazaar =
+    dealPhase === 'ready' &&
+    turn === 'player' &&
+    !roundSummary &&
+    !playerCanMove &&
+    bazaar.length > 0
+
+  // Oyunçunun uyğun daşı yoxdursa və bazarda daş varsa, bazar seçim pəncərəsini avtomatik aç
+  useEffect(() => {
+    if (!mustDrawFromBazaar) {
+      setIsBazaarOpen(false)
+      setLastDrawnHint(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setIsBazaarOpen(true)
+    }, 420)
+    return () => window.clearTimeout(timer)
+  }, [mustDrawFromBazaar])
+
   const handleSelectPlayerTile = (tile: DominoTileData) => {
     if (dealPhase !== 'ready' || turn !== 'player' || roundSummary) return
     const sides = getPlayableSides(tile, leftEnd, rightEnd)
@@ -555,14 +582,33 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     setSelectedTileId(tile.id)
   }
 
-  const handlePlayerDraw = () => {
-    if (dealPhase !== 'ready' || turn !== 'player' || roundSummary || bazaar.length === 0) return
+  const handlePickBazaarTile = (index: number) => {
+    if (
+      dealPhase !== 'ready' ||
+      turn !== 'player' ||
+      roundSummary ||
+      index < 0 ||
+      index >= bazaar.length
+    ) {
+      return
+    }
     playDrawSound(soundEnabled)
-    const [drawn, ...rest] = bazaar
+    const drawn = bazaar[index]
+    const rest = bazaar.filter((_, idx) => idx !== index)
     setBazaar(rest)
     setPlayerHand((prev) => [...prev, drawn])
+
     if (canPlayTile(drawn, leftEnd, rightEnd)) {
       setSelectedTileId(drawn.id)
+      setLastDrawnHint(null)
+      setIsBazaarOpen(false)
+    } else if (rest.length > 0) {
+      setLastDrawnHint(
+        `Seçilən daş (${drawn.a}|${drawn.b}) uyğun gəlmədi — başqa daş seçin`,
+      )
+    } else {
+      setLastDrawnHint(null)
+      setIsBazaarOpen(false)
     }
   }
 
@@ -595,8 +641,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     [dealPhase, selectedTile, turn, roundSummary, leftEnd, rightEnd],
   )
 
-  const playerCanMove = hasAnyLegalMove(playerHand, leftEnd, rightEnd)
-
   const statusBanner =
     dealPhase === 'shuffling'
       ? 'Daşlar qarışdırılır...'
@@ -614,7 +658,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   ? t('draw_tile')
                   : t('pass_turn')
 
-  // Nəticə pəncərəsində göstəriləcək qalan daşlar
   const loserRemainingTiles: DominoTileData[] = useMemo(() => {
     if (!roundSummary) return []
     if (roundSummary.winner === 'player') {
@@ -677,7 +720,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </button>
       </div>
 
-      {/* Rəqib (Bot) Paneli — Raund bitəndə əlindəki daşlar üzüaçıq çevrilir */}
+      {/* Rəqib (Bot) Paneli */}
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
         <div className="absolute -bottom-9 z-40">
           <OpponentReactionBubble
@@ -884,20 +927,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
             <EmojiPickerBar onSelectEmoji={handlePlayerSendEmoji} />
 
-            {dealPhase === 'ready' &&
-              turn === 'player' &&
-              !roundSummary &&
-              !playerCanMove &&
-              bazaar.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handlePlayerDraw}
-                  className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg animate-bounce cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  {t('draw_tile')} ({bazaar.length})
-                </button>
-              )}
+            {mustDrawFromBazaar && (
+              <button
+                type="button"
+                onClick={() => setIsBazaarOpen(true)}
+                className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg animate-bounce cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                {t('draw_tile')} ({bazaar.length})
+              </button>
+            )}
 
             {dealPhase === 'ready' &&
               turn === 'player' &&
@@ -914,7 +953,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 </button>
               )}
 
-            <div className="px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100">
+            <button
+              type="button"
+              disabled={!mustDrawFromBazaar}
+              onClick={() => {
+                if (mustDrawFromBazaar) setIsBazaarOpen(true)
+              }}
+              className={`px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100 ${
+                mustDrawFromBazaar ? 'hover:border-amber-400/60 cursor-pointer' : ''
+              }`}
+            >
               {variantCfg.allowBazaarDraw ? (
                 <>
                   {t('bazaar')}:{' '}
@@ -923,7 +971,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               ) : (
                 <strong className="text-amber-300">Bağlı Rejim</strong>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
@@ -956,6 +1004,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       </div>
 
+      {/* Bazardan Daş Seçim Modalı */}
+      <BazaarModal
+        isOpen={isBazaarOpen && mustDrawFromBazaar}
+        tiles={bazaar}
+        tileTheme={tileTheme}
+        leftEnd={leftEnd}
+        rightEnd={rightEnd}
+        hintMessage={lastDrawnHint}
+        onPickTile={handlePickBazaarTile}
+        onClose={() => setIsBazaarOpen(false)}
+      />
+
       {/* Raund Nəticəsi və Uduzanın Əlində Qalan Daşlar Pəncərəsi */}
       {roundSummary && showSummaryModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
@@ -985,7 +1045,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 : t('reason_blocked')}
             </p>
 
-            {/* Uduzanın əlində qalan vizual daşlar */}
             {roundSummary.winner !== 'draw' && loserRemainingTiles.length > 0 && (
               <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3">
                 <div className="text-[11px] font-extrabold text-amber-300 mb-2">
@@ -1024,7 +1083,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               </div>
             )}
 
-            {/* Oyun bağlandıqda hər iki tərəfin qalan daşları */}
             {roundSummary.reason === 'blocked' && roundSummary.winner === 'draw' && (
               <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-2.5">
                 {oppLeftTiles.length > 0 && (
