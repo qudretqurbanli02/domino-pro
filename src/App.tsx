@@ -211,6 +211,7 @@ export function App() {
     dominoVariant,
     soundEnabled,
     activeRoomId,
+    pendingInviteCode,
     initAuth,
     setScreen,
     setActiveRoomId,
