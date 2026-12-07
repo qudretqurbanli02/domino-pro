@@ -70,7 +70,7 @@ const SHUFFLE_OFFSETS = Array.from({ length: 28 }, (_, idx) => {
   const dir = idx % 2 === 0 ? 1 : -1
   const x = dir * (28 + (idx % 6) * 16)
   const y = ((idx % 5) - 2) * 18
-  const rot = dir * (14 + (idx % 5) * 10)
+  const rot = dir * (14 + (idx % 5) * 9)
   return { x, y, rot }
 })
 
