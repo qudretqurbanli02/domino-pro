@@ -67,6 +67,11 @@ const SHUFFLE_OFFSETS = [
   { x: [26, -34, 14, 0], y: [-20, 12, -6, 0], r: [12, -16, 5, 0] },
 ]
 
+function getBoardTileCount(state: OnlineGameState | null | undefined): number {
+  if (!state || !state.rootTile) return 0
+  return 1 + state.leftArm.length + state.rightArm.length
+}
+
 export function OnlineGameScreen({
   roomId,
   tableGradient,
@@ -87,9 +92,13 @@ export function OnlineGameScreen({
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState(false)
+  const [showSummaryModal, setShowSummaryModal] = useState(false)
   const recordedMatchRef = useRef(false)
 
-  // Rəqibin ekranda 2 saniyə görünən emosiyası
+  const isPushingRef = useRef(false)
+  const pendingSyncUntilRef = useRef<number>(0)
+  const lastOwnTileIdRef = useRef<string | null>(null)
+
   const [activeOppEmoji, setActiveOppEmoji] = useState<{
     id: ReactionEmojiId
     key: string
@@ -145,13 +154,39 @@ export function OnlineGameScreen({
   const applyRoomUpdate = useCallback(
     (incoming: GameRoomRow) => {
       setRoom((prev) => {
+        if (!prev || !prev.game_state || !incoming.game_state) {
+          return incoming
+        }
+
+        const prevGs = prev.game_state
+        const nextGs = incoming.game_state
+
+        if (nextGs.roundNumber === prevGs.roundNumber) {
+          const prevBoardCount = getBoardTileCount(prevGs)
+          const nextBoardCount = getBoardTileCount(nextGs)
+
+          if (nextBoardCount < prevBoardCount) {
+            return prev
+          }
+
+          if (
+            Date.now() < pendingSyncUntilRef.current &&
+            nextBoardCount === prevBoardCount &&
+            (nextGs.turn !== prevGs.turn ||
+              nextGs.bazaar.length > prevGs.bazaar.length)
+          ) {
+            return prev
+          }
+        }
+
         if (
-          prev?.game_state?.latestTileId !==
-            incoming.game_state?.latestTileId &&
-          incoming.game_state?.latestTileId
+          nextGs.latestTileId &&
+          prevGs.latestTileId !== nextGs.latestTileId &&
+          lastOwnTileIdRef.current !== nextGs.latestTileId
         ) {
           playTilePlaceSound(soundEnabled)
         }
+
         return incoming
       })
     },
@@ -188,8 +223,11 @@ export function OnlineGameScreen({
       : null
 
     const poll = setInterval(async () => {
+      if (isPushingRef.current) return
       const latest = await fetchRoomById(roomId)
-      if (active && latest) applyRoomUpdate(latest)
+      if (active && latest && !isPushingRef.current) {
+        applyRoomUpdate(latest)
+      }
     }, 1500)
 
     return () => {
@@ -210,7 +248,35 @@ export function OnlineGameScreen({
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
 
-  // Rəqibdən gələn emosiyanı tut və 2 saniyə göstər
+  const hasRoundSummary = Boolean(gs?.roundSummary)
+  useEffect(() => {
+    if (!hasRoundSummary) {
+      setShowSummaryModal(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setShowSummaryModal(true)
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [hasRoundSummary])
+
+  const syncStateToServer = useCallback(
+    async (
+      targetRoomId: string,
+      nextState: OnlineGameState,
+      status: 'playing' | 'finished' = 'playing',
+    ) => {
+      pendingSyncUntilRef.current = Date.now() + 2500
+      isPushingRef.current = true
+      try {
+        await pushGameState(targetRoomId, nextState, status)
+      } finally {
+        isPushingRef.current = false
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
     const incomingReaction = gs?.reaction
     if (!incomingReaction) return
@@ -240,7 +306,11 @@ export function OnlineGameScreen({
     }
 
     setRoom({ ...room, game_state: nextState })
-    await pushGameState(room.id, nextState, room.status === 'finished' ? 'finished' : 'playing')
+    await syncStateToServer(
+      room.id,
+      nextState,
+      room.status === 'finished' ? 'finished' : 'playing',
+    )
   }
 
   useEffect(() => {
@@ -338,17 +408,19 @@ export function OnlineGameScreen({
     return isHost ? gs.hostHand : gs.guestHand
   }, [gs, isHost])
 
-  const oppHandCount = useMemo(() => {
-    if (!gs) return 0
-    return isHost ? gs.guestHand.length : gs.hostHand.length
+  const oppHand: DominoTileData[] = useMemo(() => {
+    if (!gs) return []
+    return isHost ? gs.guestHand : gs.hostHand
   }, [gs, isHost])
 
   const displayedMyHand = useMemo(
     () => (dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)),
     [dealPhase, myHand, visibleMyCount],
   )
-  const displayedOppCount =
-    dealPhase === 'ready' ? oppHandCount : visibleOppCount
+  const displayedOppTiles = useMemo(
+    () => (dealPhase === 'ready' ? oppHand : oppHand.slice(0, visibleOppCount)),
+    [dealPhase, oppHand, visibleOppCount],
+  )
   const displayedBazaarCount =
     dealPhase === 'ready' && gs ? gs.bazaar.length : 0
 
@@ -388,6 +460,8 @@ export function OnlineGameScreen({
         pointsAwarded: points,
         hostRemainingPips: hPips,
         guestRemainingPips: gPips,
+        hostRemainingTiles: [...baseState.hostHand],
+        guestRemainingTiles: [...baseState.guestHand],
       },
     }
   }
@@ -395,6 +469,7 @@ export function OnlineGameScreen({
   const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
     if (!room || !gs || !isMyTurn) return
 
+    lastOwnTileIdRef.current = tile.id
     playTilePlaceSound(soundEnabled)
     setSelectedTileId(null)
 
@@ -457,7 +532,7 @@ export function OnlineGameScreen({
       game_state: nextState,
     })
 
-    await pushGameState(
+    await syncStateToServer(
       room.id,
       nextState,
       nextState.matchOver ? 'finished' : 'playing',
@@ -504,19 +579,19 @@ export function OnlineGameScreen({
     if (canPlayTile(drawn, gs.leftEnd, gs.rightEnd)) {
       setSelectedTileId(drawn.id)
     }
-    await pushGameState(room.id, nextState, 'playing')
+    await syncStateToServer(room.id, nextState, 'playing')
   }
 
   const handlePassTurn = async () => {
     if (!room || !gs || !isMyTurn || gs.bazaar.length > 0) return
 
-    const oppHand = isHost ? gs.guestHand : gs.hostHand
+    const oppCurrentHand = isHost ? gs.guestHand : gs.hostHand
     let nextState: OnlineGameState = {
       ...gs,
       turn: oppRole,
     }
 
-    if (!hasAnyLegalMove(oppHand, gs.leftEnd, gs.rightEnd)) {
+    if (!hasAnyLegalMove(oppCurrentHand, gs.leftEnd, gs.rightEnd)) {
       const hPips = calculateHandPips(gs.hostHand)
       const gPips = calculateHandPips(gs.guestHand)
       const blockedWinner =
@@ -529,7 +604,7 @@ export function OnlineGameScreen({
       status: nextState.matchOver ? 'finished' : 'playing',
       game_state: nextState,
     })
-    await pushGameState(
+    await syncStateToServer(
       room.id,
       nextState,
       nextState.matchOver ? 'finished' : 'playing',
@@ -544,7 +619,7 @@ export function OnlineGameScreen({
       gs.guestScore,
     )
     setRoom({ ...room, game_state: fresh })
-    await pushGameState(room.id, fresh, 'playing')
+    await syncStateToServer(room.id, fresh, 'playing')
   }
 
   const selectedTile = myHand.find((t) => t.id === selectedTileId) ?? null
@@ -627,15 +702,34 @@ export function OnlineGameScreen({
       ? 'Daşlar qarışdırılır...'
       : dealPhase === 'dealing'
         ? 'Daşlar paylanır...'
-        : !isMyTurn
-          ? `${oppName} gediş edir...`
-          : validDropSides.length > 0
-            ? t('choose_side_hint')
-            : playerCanMove
-              ? t('tap_playable_hint')
-              : gs.bazaar.length > 0
-                ? t('draw_tile')
-                : t('pass_turn')
+        : gs.roundSummary
+          ? t('round_over')
+          : !isMyTurn
+            ? `${oppName} gediş edir...`
+            : validDropSides.length > 0
+              ? t('choose_side_hint')
+              : playerCanMove
+                ? t('tap_playable_hint')
+                : gs.bazaar.length > 0
+                  ? t('draw_tile')
+                  : t('pass_turn')
+
+  // Nəticə pəncərəsində göstəriləcək uduzanın qalan daşları
+  const loserRemainingTiles: DominoTileData[] = useMemo(() => {
+    if (!gs.roundSummary) return []
+    const hostTiles = gs.roundSummary.hostRemainingTiles ?? gs.hostHand
+    const guestTiles = gs.roundSummary.guestRemainingTiles ?? gs.guestHand
+    if (gs.roundSummary.winner === 'host') return guestTiles
+    if (gs.roundSummary.winner === 'guest') return hostTiles
+    return []
+  }, [gs.roundSummary, gs.hostHand, gs.guestHand])
+
+  const myLeftTiles = isHost
+    ? (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
+    : (gs.roundSummary?.guestRemainingTiles ?? gs.guestHand)
+  const oppLeftTiles = isHost
+    ? (gs.roundSummary?.guestRemainingTiles ?? gs.guestHand)
+    : (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
 
   return (
     <div
@@ -687,7 +781,7 @@ export function OnlineGameScreen({
         </button>
       </div>
 
-      {/* Canlı Rəqib Paneli + 2 Saniyəlik Emoji Baloncugu */}
+      {/* Canlı Rəqib Paneli — Raund bitəndə əlindəki daşlar üzüaçıq çevrilir */}
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
         <div className="absolute -bottom-9 z-40">
           <OpponentReactionBubble
@@ -699,7 +793,7 @@ export function OnlineGameScreen({
 
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
-            dealPhase === 'ready' && !isMyTurn
+            dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
           }`}
@@ -707,24 +801,36 @@ export function OnlineGameScreen({
           <User className="w-3.5 h-3.5 text-amber-300" />
           <span className="text-xs font-bold text-white">{oppName}</span>
           <span className="text-[11px] text-amber-300 font-semibold">
-            • {displayedOppCount} {t('tiles_left')}
+            • {displayedOppTiles.length} {t('tiles_left')}
+            {gs.roundSummary && displayedOppTiles.length > 0
+              ? ` (${calculateHandPips(displayedOppTiles)} xal)`
+              : ''}
           </span>
         </div>
 
         <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5 min-h-[76px] items-center">
-          {Array.from({ length: displayedOppCount }).map((_, idx) => (
+          {displayedOppTiles.map((tile, idx) => (
             <motion.div
-              key={idx}
+              key={tile.id ?? idx}
               initial={{ opacity: 0, y: 28, scale: 0.75 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: gs.roundSummary ? 1.04 : 1,
+              }}
               transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className={
+                gs.roundSummary
+                  ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
+                  : ''
+              }
             >
               <DominoTile
-                top={0}
-                bottom={0}
+                top={tile.a}
+                bottom={tile.b}
                 theme={tileTheme}
                 size="sm"
-                faceDown
+                faceDown={!gs.roundSummary}
               />
             </motion.div>
           ))}
@@ -922,15 +1028,16 @@ export function OnlineGameScreen({
         </div>
       </div>
 
-      {gs.roundSummary && (
+      {/* Raund Nəticəsi və Uduzanın Əlində Qalan Daşlar Pəncərəsi */}
+      {gs.roundSummary && showSummaryModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <motion.div
             initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-6 text-center shadow-2xl"
+            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-5 text-center shadow-2xl max-h-[90dvh] overflow-y-auto"
           >
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-3">
-              <Trophy className="w-9 h-9" />
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-2.5">
+              <Trophy className="w-8 h-8" />
             </div>
 
             <h3 className="text-xl font-black text-amber-300">
@@ -944,15 +1051,101 @@ export function OnlineGameScreen({
                   ? t('opponent_won_round')
                   : t('draw_round')}
             </p>
+            <p className="text-xs text-emerald-200/80 mt-0.5">
+              {gs.roundSummary.reason === 'domino'
+                ? t('reason_domino')
+                : t('reason_blocked')}
+            </p>
 
-            <div className="mt-4 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3.5 space-y-2 text-xs">
+            {/* Uduzanın əlində qalan vizual daşlar */}
+            {gs.roundSummary.winner !== 'draw' && loserRemainingTiles.length > 0 && (
+              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3">
+                <div className="text-[11px] font-extrabold text-amber-300 mb-2">
+                  {gs.roundSummary.winner === myRole
+                    ? `${oppName} əlində qalan daşlar:`
+                    : 'Sizin əlinizdə qalan daşlar:'}
+                </div>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {loserRemainingTiles.map((tile, idx) => (
+                    <motion.div
+                      key={`${tile.id}-${idx}`}
+                      initial={{ opacity: 0, scale: 0.75, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ delay: idx * 0.06 }}
+                      className="flex flex-col items-center gap-0.5"
+                    >
+                      <DominoTile
+                        top={tile.a}
+                        bottom={tile.b}
+                        theme={tileTheme}
+                        size="sm"
+                      />
+                      <span className="text-[10px] font-bold text-emerald-200/80">
+                        {tile.a + tile.b}
+                      </span>
+                    </motion.div>
+                  ))}
+                </div>
+                <div className="mt-2 pt-2 border-t border-white/10 text-[11px] font-bold text-emerald-100">
+                  Cəmi:{' '}
+                  <span className="text-amber-300 font-black">
+                    {loserRemainingTiles.map((t) => t.a + t.b).join(' + ')} = +
+                    {gs.roundSummary.pointsAwarded} {t('pts')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Oyun bağlandıqda bərabərlik olarsa hər iki tərəfin qalan daşları */}
+            {gs.roundSummary.reason === 'blocked' && gs.roundSummary.winner === 'draw' && (
+              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-2.5">
+                {oppLeftTiles.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold text-rose-300 mb-1">
+                      {oppName} ({calculateHandPips(oppLeftTiles)} xal):
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {oppLeftTiles.map((tile, idx) => (
+                        <DominoTile
+                          key={`opp-${tile.id}-${idx}`}
+                          top={tile.a}
+                          bottom={tile.b}
+                          theme={tileTheme}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {myLeftTiles.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold text-emerald-300 mb-1">
+                      Siz ({calculateHandPips(myLeftTiles)} xal):
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {myLeftTiles.map((tile, idx) => (
+                        <DominoTile
+                          key={`my-${tile.id}-${idx}`}
+                          top={tile.a}
+                          bottom={tile.b}
+                          theme={tileTheme}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-3 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3 space-y-1.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-emerald-200/75">{t('points_earned')}:</span>
                 <strong className="text-amber-300">
                   +{gs.roundSummary.pointsAwarded} {t('pts')}
                 </strong>
               </div>
-              <div className="pt-2 border-t border-emerald-500/20 flex justify-between text-sm font-black">
+              <div className="pt-1.5 border-t border-emerald-500/20 flex justify-between text-sm font-black">
                 <span className="text-emerald-300">SİZ: {myScore}</span>
                 <span className="text-rose-300">
                   {oppName}: {oppScore}
@@ -960,7 +1153,7 @@ export function OnlineGameScreen({
               </div>
             </div>
 
-            <div className="mt-5 flex gap-2.5">
+            <div className="mt-4 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => void handleLeaveRoom()}

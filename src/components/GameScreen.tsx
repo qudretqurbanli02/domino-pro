@@ -103,9 +103,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [bonusBanner, setBonusBanner] = useState<string | null>(null)
   const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
+  const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
 
-  // Rəqibin 2 saniyə görünən emoji reaksiyası
   const [botReaction, setBotReaction] = useState<{
     id: ReactionEmojiId
     key: string
@@ -133,6 +133,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealIntervalRef.current = null
     }
   }, [])
+
+  // Raund bitəndə əvvəlcə masadakı son daşın yerləşməsini və rəqibin qalan daşlarının açılmasını göstər, sonra nəticə pəncərəsini aç
+  useEffect(() => {
+    if (!roundSummary) {
+      setShowSummaryModal(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setShowSummaryModal(true)
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [roundSummary])
 
   const showOppReaction = useCallback((emojiId: ReactionEmojiId) => {
     if (reactionTimerRef.current) {
@@ -201,6 +213,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setLatestTileId(null)
       setSelectedTileId(null)
       setRoundSummary(null)
+      setShowSummaryModal(false)
       setTurn(dealt.starter)
 
       const totalToDeal = dealt.playerHand.length + dealt.opponentHand.length
@@ -289,6 +302,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         pointsAwarded: awarded,
         playerRemainingPips: pPips,
         opponentRemainingPips: oPips,
+        playerRemainingTiles: [...finalPlayerHand],
+        opponentRemainingTiles: [...finalOpponentHand],
       })
 
       if (winner === 'player') {
@@ -587,15 +602,32 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       ? 'Daşlar qarışdırılır...'
       : dealPhase === 'dealing'
         ? 'Daşlar paylanır...'
-        : turn === 'opponent'
-          ? t('bot_thinking')
-          : validDropSides.length > 0
-            ? t('choose_side_hint')
-            : playerCanMove
-              ? t('tap_playable_hint')
-              : bazaar.length > 0
-                ? t('draw_tile')
-                : t('pass_turn')
+        : roundSummary
+          ? t('round_over')
+          : turn === 'opponent'
+            ? t('bot_thinking')
+            : validDropSides.length > 0
+              ? t('choose_side_hint')
+              : playerCanMove
+                ? t('tap_playable_hint')
+                : bazaar.length > 0
+                  ? t('draw_tile')
+                  : t('pass_turn')
+
+  // Nəticə pəncərəsində göstəriləcək qalan daşlar
+  const loserRemainingTiles: DominoTileData[] = useMemo(() => {
+    if (!roundSummary) return []
+    if (roundSummary.winner === 'player') {
+      return roundSummary.opponentRemainingTiles ?? opponentHand
+    }
+    if (roundSummary.winner === 'opponent') {
+      return roundSummary.playerRemainingTiles ?? playerHand
+    }
+    return []
+  }, [roundSummary, opponentHand, playerHand])
+
+  const playerLeftTiles = roundSummary?.playerRemainingTiles ?? playerHand
+  const oppLeftTiles = roundSummary?.opponentRemainingTiles ?? opponentHand
 
   return (
     <div
@@ -645,7 +677,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </button>
       </div>
 
-      {/* Rəqib (Bot) Paneli + 2 Saniyəlik Emoji Baloncugu */}
+      {/* Rəqib (Bot) Paneli — Raund bitəndə əlindəki daşlar üzüaçıq çevrilir */}
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
         <div className="absolute -bottom-9 z-40">
           <OpponentReactionBubble
@@ -657,7 +689,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
-            dealPhase === 'ready' && turn === 'opponent'
+            dealPhase === 'ready' && turn === 'opponent' && !roundSummary
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
           }`}
@@ -668,6 +700,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </span>
           <span className="text-[11px] text-amber-300 font-semibold">
             • {opponentHand.length} {t('tiles_left')}
+            {roundSummary && opponentHand.length > 0
+              ? ` (${calculateHandPips(opponentHand)} xal)`
+              : ''}
           </span>
         </div>
 
@@ -676,15 +711,24 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             <motion.div
               key={tile.id}
               initial={{ opacity: 0, y: 28, scale: 0.75 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: roundSummary ? 1.04 : 1,
+              }}
               transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className={
+                roundSummary
+                  ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
+                  : ''
+              }
             >
               <DominoTile
                 top={tile.a}
                 bottom={tile.b}
                 theme={tileTheme}
                 size="sm"
-                faceDown
+                faceDown={!roundSummary}
               />
             </motion.div>
           ))}
@@ -912,15 +956,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       </div>
 
-      {roundSummary && (
+      {/* Raund Nəticəsi və Uduzanın Əlində Qalan Daşlar Pəncərəsi */}
+      {roundSummary && showSummaryModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <motion.div
             initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-6 text-center shadow-2xl"
+            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-5 text-center shadow-2xl max-h-[90dvh] overflow-y-auto"
           >
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-3">
-              <Trophy className="w-9 h-9" />
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-2.5">
+              <Trophy className="w-8 h-8" />
             </div>
 
             <h3 className="text-xl font-black text-amber-300">
@@ -940,36 +985,101 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 : t('reason_blocked')}
             </p>
 
-            <div className="mt-4 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3.5 space-y-2 text-xs">
+            {/* Uduzanın əlində qalan vizual daşlar */}
+            {roundSummary.winner !== 'draw' && loserRemainingTiles.length > 0 && (
+              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3">
+                <div className="text-[11px] font-extrabold text-amber-300 mb-2">
+                  {roundSummary.winner === 'player'
+                    ? 'Rəqibin əlində qalan daşlar:'
+                    : 'Sizin əlinizdə qalan daşlar:'}
+                </div>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {loserRemainingTiles.map((tile, idx) => (
+                    <motion.div
+                      key={`${tile.id}-${idx}`}
+                      initial={{ opacity: 0, scale: 0.75, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ delay: idx * 0.06 }}
+                      className="flex flex-col items-center gap-0.5"
+                    >
+                      <DominoTile
+                        top={tile.a}
+                        bottom={tile.b}
+                        theme={tileTheme}
+                        size="sm"
+                      />
+                      <span className="text-[10px] font-bold text-emerald-200/80">
+                        {tile.a + tile.b}
+                      </span>
+                    </motion.div>
+                  ))}
+                </div>
+                <div className="mt-2 pt-2 border-t border-white/10 text-[11px] font-bold text-emerald-100">
+                  Cəmi:{' '}
+                  <span className="text-amber-300 font-black">
+                    {loserRemainingTiles.map((t) => t.a + t.b).join(' + ')} = +
+                    {roundSummary.pointsAwarded} {t('pts')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Oyun bağlandıqda hər iki tərəfin qalan daşları */}
+            {roundSummary.reason === 'blocked' && roundSummary.winner === 'draw' && (
+              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-2.5">
+                {oppLeftTiles.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold text-rose-300 mb-1">
+                      Rəqib ({roundSummary.opponentRemainingPips} xal):
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {oppLeftTiles.map((tile, idx) => (
+                        <DominoTile
+                          key={`opp-${tile.id}-${idx}`}
+                          top={tile.a}
+                          bottom={tile.b}
+                          theme={tileTheme}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {playerLeftTiles.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold text-emerald-300 mb-1">
+                      Siz ({roundSummary.playerRemainingPips} xal):
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {playerLeftTiles.map((tile, idx) => (
+                        <DominoTile
+                          key={`plr-${tile.id}-${idx}`}
+                          top={tile.a}
+                          bottom={tile.b}
+                          theme={tileTheme}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-3 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3 space-y-1.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-emerald-200/75">{t('points_earned')}:</span>
                 <strong className="text-amber-300">
                   +{roundSummary.pointsAwarded} {t('pts')}
                 </strong>
               </div>
-              <div className="flex justify-between">
-                <span className="text-emerald-200/75">
-                  {t('your_remaining')}:
-                </span>
-                <span className="text-white font-bold">
-                  {roundSummary.playerRemainingPips} {t('pts')}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-emerald-200/75">
-                  {t('opp_remaining')}:
-                </span>
-                <span className="text-white font-bold">
-                  {roundSummary.opponentRemainingPips} {t('pts')}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-emerald-500/20 flex justify-between text-sm font-black">
+              <div className="pt-1.5 border-t border-emerald-500/20 flex justify-between text-sm font-black">
                 <span className="text-emerald-300">SİZ: {playerScore}</span>
                 <span className="text-rose-300">BOT: {opponentScore}</span>
               </div>
             </div>
 
-            <div className="mt-5 flex gap-2.5">
+            <div className="mt-4 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setScreen('home')}

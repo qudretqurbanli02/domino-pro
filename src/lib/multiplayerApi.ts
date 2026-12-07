@@ -17,6 +17,8 @@ export interface OnlineRoundSummary {
   pointsAwarded: number
   hostRemainingPips: number
   guestRemainingPips: number
+  hostRemainingTiles?: DominoTileData[]
+  guestRemainingTiles?: DominoTileData[]
 }
 
 export interface OnlineGameState {

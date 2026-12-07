@@ -1,4 +1,4 @@
-export type LanguageCode = 'az' | 'en' | 'ru' | 'tr'
+﻿export type LanguageCode = 'az' | 'en' | 'ru' | 'tr'
 
 export type ScreenId =
   | 'splash'
@@ -91,4 +91,6 @@ export interface RoundEndSummary {
   pointsAwarded: number
   playerRemainingPips: number
   opponentRemainingPips: number
+  playerRemainingTiles?: DominoTileData[]
+  opponentRemainingTiles?: DominoTileData[]
 }
