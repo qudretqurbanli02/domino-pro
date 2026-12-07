@@ -72,20 +72,15 @@ interface BotUndoFlight {
   botTile: DominoTileData | null
 }
 
-const SHUFFLE_OFFSETS = [
-  { x: [-92, 58, -28, 0], y: [-38, 24, -12, 0], r: [-32, 22, -10, 0] },
-  { x: [88, -54, 26, 0], y: [34, -22, 14, 0], r: [28, -26, 12, 0] },
-  { x: [-64, 84, -34, 0], y: [42, -28, 10, 0], r: [-22, 34, -9, 0] },
-  { x: [74, -82, 32, 0], y: [-44, 22, -16, 0], r: [34, -24, 14, 0] },
-  { x: [-96, 48, -36, 0], y: [18, -36, 18, 0], r: [-38, 18, -14, 0] },
-  { x: [94, -52, 30, 0], y: [-20, 34, -12, 0], r: [24, -32, 11, 0] },
-  { x: [-48, 76, -22, 0], y: [-46, 24, -18, 0], r: [-26, 28, -12, 0] },
-  { x: [52, -72, 24, 0], y: [44, -26, 14, 0], r: [36, -20, 10, 0] },
-  { x: [-78, 62, -28, 0], y: [26, -34, 16, 0], r: [-30, 24, -11, 0] },
-  { x: [76, -66, 22, 0], y: [-28, 30, -14, 0], r: [28, -26, 9, 0] },
-  { x: [-38, 54, -16, 0], y: [36, -18, 8, 0], r: [-18, 20, -7, 0] },
-  { x: [42, -50, 18, 0], y: [-34, 18, -8, 0], r: [20, -24, 8, 0] },
-]
+// Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
+const SHUFFLE_OFFSETS = Array.from({ length: 28 }, (_, idx) => {
+  const angle = idx * 2.399963229728653
+  const radius = 24 + (idx % 7) * 14
+  const x = Math.round(Math.cos(angle) * radius)
+  const y = Math.round(Math.sin(angle) * (radius * 0.72))
+  const rot = ((idx * 37) % 140) - 70
+  return { x, y, rot }
+})
 
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const { t } = useTranslation()
@@ -300,8 +295,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           }
 
           step += 1
-        }, 65)
-      }, 820)
+        }, 220)
+      }, 1550)
     },
     [dominoVariant, clearIntroTimers, clearUndoTimers, soundEnabled],
   )
@@ -1072,14 +1067,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             >
               <div className="relative w-64 h-48 flex items-center justify-center">
                 {dealPhase === 'shuffling' &&
-                  SHUFFLE_OFFSETS.map((cfg, idx) => (
+                  SHUFFLE_OFFSETS.map((cfg: { x: number; y: number; rot: number }, idx: number) => (
                     <motion.div
                       key={idx}
                       initial={{ x: 0, y: 0, rotate: 0, scale: 0.9 }}
                       animate={{
                         x: cfg.x,
                         y: cfg.y,
-                        rotate: cfg.r,
+                        rotate: cfg.rot,
                         scale: [0.95, 1.03, 0.98, 1],
                       }}
                       transition={{
