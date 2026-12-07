@@ -66,12 +66,24 @@ const TARGET_MATCH_SCORE = 101
 const TURN_DURATION_SEC = 30
 
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
-const SHUFFLE_OFFSETS = Array.from({ length: 28 }, (_, idx) => {
+const SHUFFLE_OFFSETS: Array<{
+  x: number
+  y: number
+  rot: number
+  stopX: number
+  stopY: number
+  stopRot: number
+}> = Array.from({ length: 28 }, (_, idx) => {
   const dir = idx % 2 === 0 ? 1 : -1
-  const x = dir * (28 + (idx % 6) * 16)
-  const y = ((idx % 5) - 2) * 18
-  const rot = dir * (14 + (idx % 5) * 9)
-  return { x, y, rot }
+  const row = (idx % 4) - 1.5
+  const col = ((idx * 5) % 7) - 3
+  const x = dir * (48 + (idx % 5) * 12)
+  const y = Math.round(row * 22)
+  const rot = dir * (18 + (idx % 4) * 9)
+  const stopX = Math.round(col * 24 + dir * 8)
+  const stopY = Math.round(row * 24)
+  const stopRot = ((idx * 29) % 76) - 38
+  return { x, y, rot, stopX, stopY, stopRot }
 })
 
 function getBoardTileCount(state: OnlineGameState | null | undefined): number {
@@ -1524,20 +1536,38 @@ export function OnlineGameScreen({
               className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center"
             >
               <div className="relative w-64 h-48 flex items-center justify-center">
-                {dealPhase === 'shuffling' &&
-                  SHUFFLE_OFFSETS.map((cfg: { x: number; y: number; rot: number }, idx: number) => (
+                {(dealPhase === 'shuffling' || dealPhase === 'dealing') &&
+                  SHUFFLE_OFFSETS.slice(
+                    0,
+                    dealPhase === 'shuffling' ? 28 : Math.max(0, undealtCount),
+                  ).map((cfg, idx) => (
                     <motion.div
                       key={idx}
-                      initial={{ x: 0, y: 0, rotate: 0, scale: 0.9 }}
-                      animate={{
-                        x: cfg.x,
-                        y: cfg.y,
-                        rotate: cfg.rot,
-                        scale: [0.95, 1.03, 0.98, 1],
-                      }}
-                      transition={{
-                        duration: 0.78, ease: [0.22, 1, 0.36, 1], times: [0, 0.36, 0.74, 1],
-                      }}
+                      initial={{ x: cfg.stopX * 0.4, y: cfg.stopY * 0.4, rotate: 0, scale: 0.92 }}
+                      animate={
+                        dealPhase === 'shuffling'
+                          ? {
+                              x: [cfg.stopX * 0.4, cfg.x, -cfg.x * 0.9, cfg.x * 0.75, cfg.stopX],
+                              y: [cfg.stopY * 0.4, cfg.y, -cfg.y * 0.85, cfg.y * 0.7, cfg.stopY],
+                              rotate: [0, cfg.rot, -cfg.rot * 0.85, cfg.rot * 0.7, cfg.stopRot],
+                              scale: [0.95, 1.03, 0.98, 1.01, 1],
+                            }
+                          : {
+                              x: cfg.stopX,
+                              y: cfg.stopY,
+                              rotate: cfg.stopRot,
+                              scale: 1,
+                            }
+                      }
+                      transition={
+                        dealPhase === 'shuffling'
+                          ? {
+                              duration: 1.5,
+                              ease: [0.42, 0, 0.58, 1],
+                              times: [0, 0.25, 0.52, 0.78, 1],
+                            }
+                          : { duration: 0 }
+                      }
                       className="absolute"
                     >
                       <DominoTile
@@ -1549,6 +1579,7 @@ export function OnlineGameScreen({
                       />
                     </motion.div>
                   ))}
+
 
                 {dealPhase === 'dealing' && (
                   <>
