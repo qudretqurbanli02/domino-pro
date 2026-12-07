@@ -68,10 +68,10 @@ const TURN_DURATION_SEC = 30
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
 const SHUFFLE_OFFSETS = Array.from({ length: 28 }, (_, idx) => {
   const angle = idx * 2.399963229728653
-  const radius = 24 + (idx % 7) * 14
-  const x = Math.round(Math.cos(angle) * radius)
-  const y = Math.round(Math.sin(angle) * (radius * 0.72))
-  const rot = ((idx * 37) % 140) - 70
+  const spread = 28 + (idx % 7) * 16
+  const x = Math.round(Math.cos(angle) * spread)
+  const y = Math.round(Math.sin(angle) * (spread * 0.75))
+  const rot = ((idx * 43) % 160) - 80
   return { x, y, rot }
 })
 
