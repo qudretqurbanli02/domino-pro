@@ -74,11 +74,10 @@ interface BotUndoFlight {
 
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
 const SHUFFLE_OFFSETS = Array.from({ length: 28 }, (_, idx) => {
-  const angle = idx * 2.399963229728653
-  const spread = 28 + (idx % 7) * 16
-  const x = Math.round(Math.cos(angle) * spread)
-  const y = Math.round(Math.sin(angle) * (spread * 0.75))
-  const rot = ((idx * 43) % 160) - 80
+  const dir = idx % 2 === 0 ? 1 : -1
+  const x = dir * (24 + (idx % 6) * 14)
+  const y = ((idx % 5) - 2) * 16
+  const rot = dir * (12 + (idx % 5) * 9)
   return { x, y, rot }
 })
 
