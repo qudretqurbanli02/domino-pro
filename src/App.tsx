@@ -34,6 +34,7 @@ import { DominoTile } from './components/DominoTile'
 import { GameScreen } from './components/GameScreen'
 import { OnlineGameScreen } from './components/OnlineGameScreen'
 import { LegalModal, type LegalTabId } from './components/LegalModal'
+import { AdminPanel, isAdminUser } from './components/AdminPanel'
 import {
   acceptFriendRequest,
   fetchLeaderboard,
@@ -255,6 +256,7 @@ export function App() {
   const [lobbyBusy, setLobbyBusy] = useState(false)
   const [lobbyError, setLobbyError] = useState<string | null>(null)
   const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
+  const [adminOpen, setAdminOpen] = useState(false)
 
   useEffect(() => {
     void initAuth()
@@ -677,6 +679,18 @@ export function App() {
                 </button>
               ))}
             </div>
+
+            {isAdminUser(user) && (
+              <button
+                type="button"
+                onClick={() => setAdminOpen(true)}
+                className="px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-black text-xs shadow-md flex items-center gap-1 cursor-pointer"
+                title="Admin Panel"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Admin</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1585,6 +1599,17 @@ export function App() {
                 </div>
               </div>
 
+              {isAdminUser(user) && (
+                <button
+                  type="button"
+                  onClick={() => setAdminOpen(true)}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#052219] font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Crown className="w-4 h-4" />
+                  Şəxsi Admin Paneli Aç
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => void logout()}
@@ -1603,6 +1628,10 @@ export function App() {
           initialTab={legalModalTab}
           onClose={() => setLegalModalTab(null)}
         />
+      )}
+
+      {adminOpen && isAdminUser(user) && (
+        <AdminPanel onClose={() => setAdminOpen(false)} />
       )}
 
       <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#041a13]/95 backdrop-blur-md border-t border-emerald-500/20 px-2 py-2">
