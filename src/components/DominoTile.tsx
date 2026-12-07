@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+﻿import { motion } from 'framer-motion'
 import type { TileThemeId } from '../types/domino'
 
 interface DominoTileProps {
@@ -90,7 +90,7 @@ const THEME_STYLES: Record<
   },
 }
 
-// 3x3 grid coordinates (0 to 8) for pips 0 through 9
+// 3x3 grid coordinates (0 to 8) for vertical tiles
 const PIP_PATTERNS: Record<number, number[]> = {
   0: [],
   1: [4],
@@ -104,18 +104,35 @@ const PIP_PATTERNS: Record<number, number[]> = {
   9: [0, 1, 2, 3, 4, 5, 6, 7, 8],
 }
 
+// 90-degree rotated 3x3 grid coordinates for horizontal tiles
+const HORIZONTAL_PIP_PATTERNS: Record<number, number[]> = {
+  0: [],
+  1: [4],
+  2: [2, 6],
+  3: [2, 4, 6],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 1, 2, 6, 7, 8],
+  7: [0, 1, 2, 4, 6, 7, 8],
+  8: [0, 1, 2, 3, 5, 6, 7, 8],
+  9: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+}
+
 function PipHalf({
   value,
   pipClass,
   sixPipClass,
   pipSize,
+  isHorizontal,
 }: {
   value: number
   pipClass: string
   sixPipClass: string
   pipSize: string
+  isHorizontal: boolean
 }) {
-  const activeIndices = PIP_PATTERNS[value] ?? []
+  const patternMap = isHorizontal ? HORIZONTAL_PIP_PATTERNS : PIP_PATTERNS
+  const activeIndices = patternMap[value] ?? []
   const color = value === 6 ? sixPipClass : pipClass
 
   return (
@@ -197,6 +214,7 @@ export function DominoTile({
           pipClass={style.pip}
           sixPipClass={style.sixPip}
           pipSize={pipSize}
+          isHorizontal={!isVertical}
         />
       </div>
 
@@ -217,6 +235,7 @@ export function DominoTile({
           pipClass={style.pip}
           sixPipClass={style.sixPip}
           pipSize={pipSize}
+          isHorizontal={!isVertical}
         />
       </div>
     </motion.button>
