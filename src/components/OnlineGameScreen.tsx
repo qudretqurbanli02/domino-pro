@@ -1554,29 +1554,6 @@ export function OnlineGameScreen({
   }, [gs])
 
   if (!room || room.status === 'waiting' || !gs) {
-      {lastWinningTileAnim && (
-        <motion.div
-          key={lastWinningTileAnim.id}
-          initial={{
-            x: 0,
-            y: lastWinningTileAnim.from === 'player' ? 160 : -160,
-            scale: 0.85,
-            opacity: 1,
-          }}
-          animate={{
-            x: [0, 0, lastWinningTileAnim.side === 'left' ? -95 : lastWinningTileAnim.side === 'right' ? 95 : 0],
-            y: [lastWinningTileAnim.from === 'player' ? 160 : -160, 0, 0],
-            scale: [0.85, 1.85, 1.05],
-            opacity: [1, 1, 0],
-          }}
-          transition={{ duration: 1.25, times: [0, 0.52, 1], ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center"
-        >
-          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.75)]">
-            <DominoTile top={lastWinningTileAnim.a} bottom={lastWinningTileAnim.b} theme={tileTheme} size="md" />
-          </div>
-        </motion.div>
-      )}
     return (
       <div
         className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
@@ -1708,6 +1685,7 @@ export function OnlineGameScreen({
 
   const isLowTime =
     dealPhase === 'ready' && !gs.roundSummary && secondsLeft <= 10
+
       {lastWinningTileAnim && (
         <motion.div
           key={lastWinningTileAnim.id}
@@ -2549,29 +2527,6 @@ export function OnlineGameScreen({
                     hour: '2-digit',
                     minute: '2-digit',
                   })
-      {lastWinningTileAnim && (
-        <motion.div
-          key={lastWinningTileAnim.id}
-          initial={{
-            x: 0,
-            y: lastWinningTileAnim.from === 'player' ? 160 : -160,
-            scale: 0.85,
-            opacity: 1,
-          }}
-          animate={{
-            x: [0, 0, lastWinningTileAnim.side === 'left' ? -95 : lastWinningTileAnim.side === 'right' ? 95 : 0],
-            y: [lastWinningTileAnim.from === 'player' ? 160 : -160, 0, 0],
-            scale: [0.85, 1.85, 1.05],
-            opacity: [1, 1, 0],
-          }}
-          transition={{ duration: 1.25, times: [0, 0.52, 1], ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center"
-        >
-          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.75)]">
-            <DominoTile top={lastWinningTileAnim.a} bottom={lastWinningTileAnim.b} theme={tileTheme} size="md" />
-          </div>
-        </motion.div>
-      )}
                   return (
                     <div
                       key={msg.id}

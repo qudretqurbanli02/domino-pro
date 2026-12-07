@@ -1131,6 +1131,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }
     setShowExitConfirm(true)
   }
+
       {lastWinningTileAnim && (
         <motion.div
           key={lastWinningTileAnim.id}
