@@ -1364,15 +1364,15 @@ export function OnlineGameScreen({
             </div>
             {dealPhase === 'ready' && !gs.roundSummary && (
               <div
-                className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-black ${
+                className={`mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black shadow ${
                   isLowTime
-                    ? 'bg-rose-500/35 text-rose-200 animate-pulse'
+                    ? 'bg-rose-600 text-white animate-pulse ring-2 ring-rose-300'
                     : isMyTurn
-                      ? 'bg-emerald-500/25 text-emerald-200'
-                      : 'text-amber-200/85'
+                      ? 'bg-emerald-500 text-[#052219]'
+                      : 'bg-amber-400/25 text-amber-200'
                 }`}
               >
-                <Clock className="w-2.5 h-2.5" />
+                <Clock className="w-3.5 h-3.5" />
                 <span>{secondsLeft}s</span>
               </div>
             )}

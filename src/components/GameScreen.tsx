@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   Bot,
+  Clock,
   Layers,
   RotateCcw,
   SkipForward,
@@ -126,6 +127,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [roundSummary, setRoundSummary] = useState<RoundEndSummary | null>(null)
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
+  const [botTurnSecondsLeft, setBotTurnSecondsLeft] = useState(30)
 
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
   const [undoFlight, setUndoFlight] = useState<BotUndoFlight | null>(null)
@@ -790,6 +792,61 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }, 1120)
   }
 
+  // Oyunçu növbəsində 30 saniyəlik geri sayım və avtomatik gediş
+  useEffect(() => {
+    if (
+      dealPhase !== 'ready' ||
+      turn !== 'player' ||
+      roundSummary ||
+      undoFlight !== null
+    ) {
+      setBotTurnSecondsLeft(30)
+      return
+    }
+
+    setBotTurnSecondsLeft(30)
+    const interval = window.setInterval(() => {
+      setBotTurnSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval)
+          const playable = playerHand.find((t) =>
+            canPlayTile(t, leftEnd, rightEnd),
+          )
+          if (playable) {
+            const sides = getPlayableSides(playable, leftEnd, rightEnd)
+            executeMove('player', playable, sides[0] ?? 'right')
+            showToast('Vaxt bitdi — sistem avtomatik gediş etdi')
+          } else if (bazaar.length > 0) {
+            const [drawn, ...rest] = bazaar
+            playDrawSound(soundEnabled)
+            setBazaar(rest)
+            setPlayerHand((h) => [...h, drawn])
+            showToast('Vaxt bitdi — bazardan daş çəkildi')
+          } else {
+            showToast('Vaxt bitdi — növbə bota keçdi')
+            setTurn('opponent')
+          }
+          return 30
+        }
+        return prev - 1
+      })
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [
+    dealPhase,
+    turn,
+    roundSummary,
+    undoFlight,
+    playerHand,
+    leftEnd,
+    rightEnd,
+    bazaar,
+    soundEnabled,
+    executeMove,
+    showToast,
+  ])
+
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
   const validDropSides = useMemo(
     () =>
@@ -863,6 +920,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             <div className="text-[9px] text-emerald-100/75">
               Hədəf: {variantCfg.targetScore} • {t(`diff_${botDifficulty}`)}
             </div>
+            {dealPhase === 'ready' && !roundSummary && turn === 'player' && (
+              <div
+                className={`mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black shadow ${
+                  botTurnSecondsLeft <= 10
+                    ? 'bg-rose-600 text-white animate-pulse ring-2 ring-rose-300'
+                    : 'bg-emerald-500 text-[#052219]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{botTurnSecondsLeft}s</span>
+              </div>
+            )}
           </div>
 
           <div className="text-center">
