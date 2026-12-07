@@ -36,6 +36,7 @@ import {
 import { chooseBotAction } from '../engine/botAI'
 import {
   playDrawSound,
+  playShuffleSound,
   playInvalidSound,
   playTilePlaceSound,
   playWinSound,
@@ -241,11 +242,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   const botTimerRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
+  const shuffleSoundStopRef = useRef<(() => void) | null>(null)
   const dealIntervalRef = useRef<number | null>(null)
   const undoAnimTimerRef = useRef<number | null>(null)
   const returnHighlightTimerRef = useRef<number | null>(null)
 
   const clearIntroTimers = useCallback(() => {
+    if (shuffleSoundStopRef.current) {
+      shuffleSoundStopRef.current()
+      shuffleSoundStopRef.current = null
+    }
     if (shuffleTimerRef.current) {
       window.clearTimeout(shuffleTimerRef.current)
       shuffleTimerRef.current = null
@@ -358,6 +364,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setUndealtCount(totalToDeal)
       setFlyingTarget(null)
       setDealPhase('shuffling')
+      shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
 
       shuffleTimerRef.current = window.setTimeout(() => {
         setDealPhase('dealing')

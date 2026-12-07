@@ -45,6 +45,7 @@ import {
 } from '../engine/dominoEngine'
 import {
   playDrawSound,
+  playShuffleSound,
   playInvalidSound,
   playTilePlaceSound,
   playWinSound,
@@ -174,9 +175,14 @@ export function OnlineGameScreen({
 
   const animatedRoundRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
+  const shuffleSoundStopRef = useRef<(() => void) | null>(null)
   const dealIntervalRef = useRef<number | null>(null)
 
   const clearIntroTimers = useCallback(() => {
+    if (shuffleSoundStopRef.current) {
+      shuffleSoundStopRef.current()
+      shuffleSoundStopRef.current = null
+    }
     if (shuffleTimerRef.current) {
       window.clearTimeout(shuffleTimerRef.current)
       shuffleTimerRef.current = null
@@ -562,6 +568,7 @@ export function OnlineGameScreen({
     setIsBazaarOpen(false)
     setLastDrawnHint(null)
     setDealPhase('shuffling')
+      shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
 
     shuffleTimerRef.current = window.setTimeout(() => {
       setDealPhase('dealing')
