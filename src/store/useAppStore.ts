@@ -205,13 +205,11 @@ async function checkRestorableRoomId(userId?: string): Promise<string | null> {
     saveActiveRoomStorage(null)
   }
 
-  const twentyFiveMinAgo = new Date(Date.now() - 25 * 60 * 1000).toISOString()
   const { data: recentRooms } = await supabase
     .from('game_rooms')
     .select('id, status, host_id, guest_id, game_state, updated_at')
     .or(`host_id.eq.${userId},guest_id.eq.${userId}`)
     .in('status', ['waiting', 'playing'])
-    .gte('updated_at', twentyFiveMinAgo)
     .order('updated_at', { ascending: false })
     .limit(1)
 
@@ -221,7 +219,12 @@ async function checkRestorableRoomId(userId?: string): Promise<string | null> {
       (latest.game_state as { closedByOpponent?: boolean } | null)
         ?.closedByOpponent,
     )
-    if (!closed) {
+    const updatedMs = latest.updated_at
+      ? new Date(latest.updated_at as string).getTime()
+      : Date.now()
+    const isFresh = Date.now() - updatedMs < 30 * 60 * 1000
+
+    if (!closed && isFresh) {
       saveActiveRoomStorage(latest.id as string)
       return latest.id as string
     }
