@@ -226,6 +226,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
   const [undoFlight, setUndoFlight] = useState<BotUndoFlight | null>(null)
   const [returningTileId, setReturningTileId] = useState<string | null>(null)
+  const [lastWinningTileAnim, setLastWinningTileAnim] = useState<{ id: string; a: number; b: number; from: 'player' | 'opponent'; side: BoardSide } | null>(null)
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
@@ -284,7 +285,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }
     const timer = window.setTimeout(() => {
       setShowSummaryModal(true)
-    }, 850)
+    }, 1350)
     return () => window.clearTimeout(timer)
   }, [roundSummary])
 
@@ -1128,6 +1129,29 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }
     setShowExitConfirm(true)
   }
+      {lastWinningTileAnim && (
+        <motion.div
+          key={lastWinningTileAnim.id}
+          initial={{
+            x: 0,
+            y: lastWinningTileAnim.from === 'player' ? 160 : -160,
+            scale: 0.85,
+            opacity: 1,
+          }}
+          animate={{
+            x: [0, 0, lastWinningTileAnim.side === 'left' ? -95 : lastWinningTileAnim.side === 'right' ? 95 : 0],
+            y: [lastWinningTileAnim.from === 'player' ? 160 : -160, 0, 0],
+            scale: [0.85, 1.85, 1.05],
+            opacity: [1, 1, 0],
+          }}
+          transition={{ duration: 1.25, times: [0, 0.52, 1], ease: [0.22, 1, 0.36, 1] }}
+          className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center"
+        >
+          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/80 shadow-[0_0_40px_rgba(251,191,36,0.75)]">
+            <DominoTile top={lastWinningTileAnim.a} bottom={lastWinningTileAnim.b} theme={tileTheme} size="md" />
+          </div>
+        </motion.div>
+      )}
 
   return (
     <div
