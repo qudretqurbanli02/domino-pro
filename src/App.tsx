@@ -200,6 +200,39 @@ const DOMINO_VARIANTS: {
 ]
 
 export function App() {
+  const inviteUser = useAppStore((s) => s.user)
+  const openInviteRoom = useAppStore((s) => s.setActiveRoomId)
+  const navigateInviteScreen = useAppStore((s) => s.setScreen)
+  const [inviteCode, setInviteCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null
+    const params = new URLSearchParams(window.location.search)
+    const raw = params.get('room')
+    if (!raw) return null
+    const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (clean.length >= 4 && clean.length <= 8) {
+      window.history.replaceState({}, '', window.location.pathname)
+      return clean
+    }
+    return null
+  })
+
+  useEffect(() => {
+    if (!inviteUser?.id || !inviteCode) return
+    setInviteCode(null)
+    void (async () => {
+      const joined = await joinRoomByCode(
+        inviteCode,
+        inviteUser.id ?? '',
+        inviteUser.username ?? 'Oyunçu',
+      )
+      if (joined.room) {
+        openInviteRoom(joined.room.id)
+        navigateInviteScreen('online-game')
+      } else {
+        navigateInviteScreen('online-lobby')
+      }
+    })()
+  }, [inviteUser, inviteCode, openInviteRoom, navigateInviteScreen])
   const { t } = useTranslation()
   const {
     screen,
@@ -211,7 +244,6 @@ export function App() {
     dominoVariant,
     soundEnabled,
     activeRoomId,
-    pendingInviteCode,
     initAuth,
     setScreen,
     setActiveRoomId,
@@ -519,9 +551,9 @@ export function App() {
               </button>
             </div>
 
-            {pendingInviteCode && (
+            {inviteCode && (
               <div className="mb-4 rounded-xl bg-amber-400/15 border border-amber-400/50 px-3.5 py-2.5 text-xs font-bold text-amber-200 flex items-center justify-between">
-                <span>Otaq dəvəti: #{pendingInviteCode}</span>
+                <span>Otaq dəvəti: #{inviteCode}</span>
                 <span className="text-[11px] text-emerald-200">
                   Daxil olun və qoşulun
                 </span>

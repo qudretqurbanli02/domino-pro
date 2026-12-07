@@ -538,8 +538,18 @@ export function OnlineGameScreen({
 
   const handleCopyInviteLink = async () => {
     if (!inviteUrl) return
-    await navigator.clipboard.writeText(inviteUrl)
+    try {
+      await navigator.clipboard.writeText(inviteUrl)
+    } catch {
+      const input = document.createElement('input')
+      input.value = inviteUrl
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      document.body.removeChild(input)
+    }
     setCopiedLink(true)
+    showToast('Dəvət linki kopyalandı!')
     setTimeout(() => setCopiedLink(false), 2200)
   }
 
@@ -1188,6 +1198,15 @@ export function OnlineGameScreen({
     [selectedTile, isMyTurn, gs],
   )
 
+  const loserRemainingTiles: DominoTileData[] = useMemo(() => {
+    if (!gs?.roundSummary) return []
+    const hostTiles = gs.roundSummary.hostRemainingTiles ?? gs.hostHand
+    const guestTiles = gs.roundSummary.guestRemainingTiles ?? gs.guestHand
+    if (gs.roundSummary.winner === 'host') return guestTiles
+    if (gs.roundSummary.winner === 'guest') return hostTiles
+    return []
+  }, [gs])
+
   if (!room || room.status === 'waiting' || !gs) {
     return (
       <div
@@ -1299,14 +1318,7 @@ export function OnlineGameScreen({
                     ? t('draw_tile')
                     : t('pass_turn')
 
-  const loserRemainingTiles: DominoTileData[] = useMemo(() => {
-    if (!gs.roundSummary) return []
-    const hostTiles = gs.roundSummary.hostRemainingTiles ?? gs.hostHand
-    const guestTiles = gs.roundSummary.guestRemainingTiles ?? gs.guestHand
-    if (gs.roundSummary.winner === 'host') return guestTiles
-    if (gs.roundSummary.winner === 'guest') return hostTiles
-    return []
-  }, [gs.roundSummary, gs.hostHand, gs.guestHand])
+
 
   const myLeftTiles = isHost
     ? (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
