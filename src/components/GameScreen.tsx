@@ -841,7 +841,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div className="flex items-end justify-center gap-1.5 sm:gap-2 pb-1 pt-3 overflow-x-auto min-h-[104px]">
+        <div className="flex items-end justify-start sm:justify-center gap-1.5 sm:gap-2 px-2 pb-1 pt-3 overflow-x-auto min-h-[104px] w-full">
           {playerHand.map((tile) => {
             const playable =
               dealPhase === 'ready' &&
@@ -962,3 +962,4 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     </div>
   )
 }
+
