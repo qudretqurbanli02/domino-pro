@@ -620,7 +620,7 @@ export function OnlineGameScreen({
     }
     const timer = window.setTimeout(() => {
       setIsBazaarOpen(true)
-    }, 420)
+    }, 210)
     return () => window.clearTimeout(timer)
   }, [mustDrawFromBazaar])
 
