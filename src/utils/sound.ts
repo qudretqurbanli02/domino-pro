@@ -108,112 +108,143 @@ export function playWinSound(enabled: boolean) {
     osc.stop(now + 0.26)
   })
 }
+
 export function playShuffleSound(enabled: boolean): () => void {
   if (!enabled) return () => {}
   const ctx = getContext()
   if (!ctx) return () => {}
 
   const now = ctx.currentTime
+  const sampleRate = ctx.sampleRate
   const masterGain = ctx.createGain()
-  masterGain.gain.setValueAtTime(0.9, now)
+  masterGain.gain.setValueAtTime(0.95, now)
   masterGain.connect(ctx.destination)
 
-  // Qısa səs-küy buferi (daşların toqquşma və sürüşmə teksturası üçün)
-  const sampleRate = ctx.sampleRate
-  const clickBuffer = ctx.createBuffer(1, Math.floor(sampleRate * 0.045), sampleRate)
-  const clickData = clickBuffer.getChannelData(0)
-  for (let i = 0; i < clickData.length; i++) {
-    clickData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleRate * 0.012))
+  // Sərt domino daşı zərbəsi üçün qısa impuls buferi (elektron ton olmadan)
+  const impulseLen = Math.floor(sampleRate * 0.032)
+  const impulseBuffer = ctx.createBuffer(1, impulseLen, sampleRate)
+  const impulseData = impulseBuffer.getChannelData(0)
+  for (let i = 0; i < impulseLen; i++) {
+    const env = Math.exp(-i / (sampleRate * 0.0038))
+    impulseData[i] = (Math.random() * 2 - 1) * env
   }
 
-  // Masa üzərində daşların sürüşmə xışıltısı
-  const slideDuration = 1.32
-  const slideBuffer = ctx.createBuffer(1, Math.floor(sampleRate * slideDuration), sampleRate)
+  // Masa səthində daşların sürüşmə sürtünməsi (4 hərəkət dalğasına sinxron)
+  const slideTotal = 1.52
+  const slideBuffer = ctx.createBuffer(1, Math.floor(sampleRate * slideTotal), sampleRate)
   const slideData = slideBuffer.getChannelData(0)
   for (let i = 0; i < slideData.length; i++) {
-    const t = i / slideData.length
-    const env = Math.sin(Math.PI * t)
-    slideData[i] = (Math.random() * 2 - 1) * env * 0.35
+    const t = i / sampleRate
+    // 4 animasiya fazasına uyğun sürtünmə dalğaları
+    const wave1 = Math.exp(-Math.pow((t - 0.22) / 0.14, 2)) * 0.85
+    const wave2 = Math.exp(-Math.pow((t - 0.60) / 0.16, 2)) * 1.0
+    const wave3 = Math.exp(-Math.pow((t - 0.98) / 0.15, 2)) * 0.9
+    const wave4 = Math.exp(-Math.pow((t - 1.32) / 0.11, 2)) * 0.55
+    const envelope = wave1 + wave2 + wave3 + wave4
+    slideData[i] = (Math.random() * 2 - 1) * envelope
   }
 
   const slideSrc = ctx.createBufferSource()
   slideSrc.buffer = slideBuffer
-  const slideFilter = ctx.createBiquadFilter()
-  slideFilter.type = 'bandpass'
-  slideFilter.frequency.setValueAtTime(720, now + 0.04)
-  slideFilter.Q.setValueAtTime(1.8, now + 0.04)
+
+  const slideBand = ctx.createBiquadFilter()
+  slideBand.type = 'bandpass'
+  slideBand.frequency.setValueAtTime(640, now)
+  slideBand.Q.setValueAtTime(1.4, now)
 
   const slideGain = ctx.createGain()
-  slideGain.gain.setValueAtTime(0.001, now)
-  slideGain.gain.linearRampToValueAtTime(0.055, now + 0.25)
-  slideGain.gain.linearRampToValueAtTime(0.045, now + 1.15)
-  slideGain.gain.exponentialRampToValueAtTime(0.001, now + 1.38)
+  slideGain.gain.setValueAtTime(0.065, now)
 
-  slideSrc.connect(slideFilter)
-  slideFilter.connect(slideGain)
+  slideSrc.connect(slideBand)
+  slideBand.connect(slideGain)
   slideGain.connect(masterGain)
-  slideSrc.start(now + 0.04)
-  slideSrc.stop(now + 1.4)
+  slideSrc.start(now)
+  slideSrc.stop(now + slideTotal)
 
-  // 18 ardıcıl daş toqquşması (təbii ritm və ton dəyişikliyi ilə)
-  let cursor = 0.04
-  for (let i = 0; i < 18; i++) {
-    const t = now + cursor
-    const intensity = 0.65 + Math.random() * 0.55
+  // Real daş toqquşması funksiyası (iki ağır daşın kənarlarının dəyməsi + mikro-səkmə)
+  const triggerTileClack = (time: number, strength: number, pitchShift: number) => {
+    const freqs = [2350 * pitchShift, 4150 * pitchShift, 6450 * pitchShift]
+    const weights = [0.55, 0.35, 0.2]
 
-    // 1. Sərt daş çıqqıltısı (yüksək tezlikli rezonans)
-    const osc = ctx.createOscillator()
-    const oscGain = ctx.createGain()
-    const startFreq = 1150 + Math.random() * 900
-    osc.type = i % 2 === 0 ? 'triangle' : 'sine'
-    osc.frequency.setValueAtTime(startFreq, t)
-    osc.frequency.exponentialRampToValueAtTime(startFreq * 0.42, t + 0.03)
+    freqs.forEach((freq, idx) => {
+      const src = ctx.createBufferSource()
+      src.buffer = impulseBuffer
 
-    oscGain.gain.setValueAtTime(0.13 * intensity, t)
-    oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.034)
+      const res = ctx.createBiquadFilter()
+      res.type = 'bandpass'
+      res.frequency.setValueAtTime(freq, time)
+      res.Q.setValueAtTime(15 + idx * 4, time)
 
-    osc.connect(oscGain)
-    oscGain.connect(masterGain)
-    osc.start(t)
-    osc.stop(t + 0.038)
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(strength * weights[idx], time)
+      g.gain.exponentialRampToValueAtTime(0.0008, time + 0.028)
 
-    // 2. Daşların bir-birinə dəymə zərbəsi (bandpass noise)
-    const noiseSrc = ctx.createBufferSource()
-    noiseSrc.buffer = clickBuffer
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'bandpass'
-    filter.frequency.setValueAtTime(1750 + Math.random() * 1450, t)
-    filter.Q.setValueAtTime(3.0, t)
+      src.connect(res)
+      res.connect(g)
+      g.connect(masterGain)
+      src.start(time)
+      src.stop(time + 0.031)
+    })
 
-    const nGain = ctx.createGain()
-    nGain.gain.setValueAtTime(0.22 * intensity, t)
-    nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.038)
+    // Masa səthinə dəyən aşağı tezlikli taxta/mahud zərbəsi
+    const bodySrc = ctx.createBufferSource()
+    bodySrc.buffer = impulseBuffer
+    const lowFilter = ctx.createBiquadFilter()
+    lowFilter.type = 'bandpass'
+    lowFilter.frequency.setValueAtTime(290 * pitchShift, time)
+    lowFilter.Q.setValueAtTime(3.2, time)
 
-    noiseSrc.connect(filter)
-    filter.connect(nGain)
-    nGain.connect(masterGain)
-    noiseSrc.start(t)
-    noiseSrc.stop(t + 0.042)
+    const bodyGain = ctx.createGain()
+    bodyGain.gain.setValueAtTime(strength * 0.42, time)
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.03)
 
-    // 3. Masa taxtasına dəyən alt ton
-    if (i % 2 === 0) {
-      const thud = ctx.createOscillator()
-      const thudGain = ctx.createGain()
-      thud.type = 'sine'
-      thud.frequency.setValueAtTime(215 + Math.random() * 45, t)
-      thud.frequency.exponentialRampToValueAtTime(85, t + 0.04)
+    bodySrc.connect(lowFilter)
+    lowFilter.connect(bodyGain)
+    bodyGain.connect(masterGain)
+    bodySrc.start(time)
+    bodySrc.stop(time + 0.032)
+  }
 
-      thudGain.gain.setValueAtTime(0.08 * intensity, t)
-      thudGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045)
+  // 4 hərəkət fazasına sinxronlaşdırılmış real toqquşma ardıcıllığı (cəmi 1.50 saniyə)
+  const collisionTimeline: Array<{ offset: number; strength: number }> = [
+    // Faza 1: Daşlar mərkəzdən açılır (0.06s - 0.36s)
+    { offset: 0.06, strength: 0.55 },
+    { offset: 0.14, strength: 0.72 },
+    { offset: 0.21, strength: 0.85 },
+    { offset: 0.29, strength: 0.68 },
+    { offset: 0.36, strength: 0.78 },
 
-      thud.connect(thudGain)
-      thudGain.connect(masterGain)
-      thud.start(t)
-      thud.stop(t + 0.048)
+    // Faza 2: Ən sıx qarışma dalğası (0.44s - 0.78s)
+    { offset: 0.44, strength: 0.92 },
+    { offset: 0.50, strength: 0.76 },
+    { offset: 0.56, strength: 0.98 },
+    { offset: 0.63, strength: 0.84 },
+    { offset: 0.70, strength: 0.90 },
+    { offset: 0.77, strength: 0.72 },
+
+    // Faza 3: Əks istiqamətdə qarışma (0.85s - 1.15s)
+    { offset: 0.85, strength: 0.88 },
+    { offset: 0.92, strength: 0.74 },
+    { offset: 1.00, strength: 0.82 },
+    { offset: 1.08, strength: 0.68 },
+    { offset: 1.15, strength: 0.62 },
+
+    // Faza 4: Yavaşlama və masada dayanma (1.24s - 1.46s)
+    { offset: 1.24, strength: 0.52 },
+    { offset: 1.35, strength: 0.40 },
+    { offset: 1.46, strength: 0.28 },
+  ]
+
+  for (const hit of collisionTimeline) {
+    const jitter = (Math.random() - 0.5) * 0.014
+    const hitTime = now + Math.max(0.02, hit.offset + jitter)
+    const pitchShift = 0.92 + Math.random() * 0.16
+    triggerTileClack(hitTime, hit.strength, pitchShift)
+
+    // Güclü toqquşmalarda 14ms sonra daşın ikinci mikro-səkməsi
+    if (hit.strength > 0.75) {
+      triggerTileClack(hitTime + 0.014, hit.strength * 0.36, pitchShift * 1.05)
     }
-
-    cursor += 0.052 + Math.random() * 0.045
-    if (cursor > 1.34) break
   }
 
   return () => {
