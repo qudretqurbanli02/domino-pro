@@ -985,9 +985,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             return (
               <motion.div
                 key={tile.id}
-                initial={{ opacity: 0, y: -32, scale: 0.78 }}
+                layout
+                initial={dealPhase === 'ready' ? { opacity: 1, scale: 1.04 } : { opacity: 0, y: -32, scale: 0.78 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 26 }}
               >
                 <DominoTile
                   top={tile.a}
@@ -1171,3 +1172,4 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     </div>
   )
 }
+
