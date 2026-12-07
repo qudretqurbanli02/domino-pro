@@ -171,71 +171,119 @@ export function GameBoard({
               )}
 
               {/* Placed Domino Chain with Realistic Throw-to-Board Animation */}
-              {layout.tiles.map((tile) => {
-                const halfW = tile.orientation === 'horizontal' ? 36 : 18
-                const halfH = tile.orientation === 'horizontal' ? 18 : 36
-                const isFromPlayer = !isPlayerTurn
-                const travelDistance = Math.max(
-                  195,
-                  (arenaSize.height * 0.62) / effectiveScale,
-                )
-                const startOffsetX = -tile.cx * 0.55
-                const startOffsetY = isFromPlayer
-                  ? travelDistance - tile.cy
-                  : -travelDistance - tile.cy
+              {(() => {
+                const isBothEndsChoice =
+                  rootTile !== null && validDropSides.length === 2
+                const leftEndTileId =
+                  leftArm.length > 0
+                    ? leftArm[leftArm.length - 1].id
+                    : rootTile?.id ?? null
+                const rightEndTileId =
+                  rightArm.length > 0
+                    ? rightArm[rightArm.length - 1].id
+                    : rootTile?.id ?? null
 
-                return (
-                  <motion.div
-                    key={tile.id}
-                    initial={
-                      tile.isLatest
-                        ? {
-                            x: startOffsetX,
-                            y: startOffsetY,
-                            scale: 1.32,
-                            rotate: isFromPlayer ? -14 : 14,
-                            opacity: 0.85,
-                          }
-                        : { scale: 0.9, opacity: 0 }
-                    }
-                    animate={{
-                      x: 0,
-                      y: 0,
-                      scale: 1,
-                      rotate: 0,
-                      opacity: 1,
-                    }}
-                    transition={
-                      tile.isLatest
-                        ? {
-                            type: 'spring',
-                            stiffness: 286, damping: 30,
-                            mass: 0.75,
-                          }
-                        : { duration: 1.08 }
-                    }
-                    style={{
-                      position: 'absolute',
-                      left: centerX + tile.cx - halfW,
-                      top: centerY + tile.cy - halfH,
-                      zIndex: tile.isLatest ? 15 : 1,
-                    }}
-                    className={
-                      tile.isLatest
-                        ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
-                        : ''
-                    }
-                  >
-                    <DominoTile
-                      top={tile.displayTop}
-                      bottom={tile.displayBottom}
-                      theme={tileTheme}
-                      orientation={tile.orientation}
-                      size="sm"
-                    />
-                  </motion.div>
-                )
-              })}
+                return layout.tiles.map((tile) => {
+                  const halfW = tile.orientation === 'horizontal' ? 36 : 18
+                  const halfH = tile.orientation === 'horizontal' ? 18 : 36
+                  const isFromPlayer = !isPlayerTurn
+                  const travelDistance = Math.max(
+                    195,
+                    (arenaSize.height * 0.62) / effectiveScale,
+                  )
+                  const startOffsetX = -tile.cx * 0.55
+                  const startOffsetY = isFromPlayer
+                    ? travelDistance - tile.cy
+                    : -travelDistance - tile.cy
+
+                  const isLeftChoiceTile =
+                    isBothEndsChoice && tile.id === leftEndTileId
+                  const isRightChoiceTile =
+                    isBothEndsChoice && tile.id === rightEndTileId
+                  const isEndChoiceTile = isLeftChoiceTile || isRightChoiceTile
+
+                  return (
+                    <motion.div
+                      key={tile.id}
+                      onClick={() => {
+                        if (!isEndChoiceTile) return
+                        if (isLeftChoiceTile && !isRightChoiceTile) {
+                          onSelectDropSide('left')
+                        } else if (isRightChoiceTile && !isLeftChoiceTile) {
+                          onSelectDropSide('right')
+                        }
+                      }}
+                      initial={
+                        tile.isLatest
+                          ? {
+                              x: startOffsetX,
+                              y: startOffsetY,
+                              scale: 1.32,
+                              rotate: isFromPlayer ? -14 : 14,
+                              opacity: 0.85,
+                            }
+                          : { scale: 0.9, opacity: 0 }
+                      }
+                      animate={
+                        isEndChoiceTile
+                          ? {
+                              x: 0,
+                              y: 0,
+                              scale: [1.1, 1.18, 1.1],
+                              rotate: 0,
+                              opacity: 1,
+                            }
+                          : {
+                              x: 0,
+                              y: 0,
+                              scale: 1,
+                              rotate: 0,
+                              opacity: 1,
+                            }
+                      }
+                      transition={
+                        isEndChoiceTile
+                          ? {
+                              scale: {
+                                repeat: Infinity,
+                                duration: 1.1,
+                                ease: 'easeInOut',
+                              },
+                            }
+                          : tile.isLatest
+                            ? {
+                                type: 'spring',
+                                stiffness: 286,
+                                damping: 30,
+                                mass: 0.75,
+                              }
+                            : { duration: 1.08 }
+                      }
+                      style={{
+                        position: 'absolute',
+                        left: centerX + tile.cx - halfW,
+                        top: centerY + tile.cy - halfH,
+                        zIndex: isEndChoiceTile ? 25 : tile.isLatest ? 15 : 1,
+                      }}
+                      className={
+                        isEndChoiceTile
+                          ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
+                          : tile.isLatest
+                            ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
+                            : ''
+                      }
+                    >
+                      <DominoTile
+                        top={tile.displayTop}
+                        bottom={tile.displayBottom}
+                        theme={tileTheme}
+                        orientation={tile.orientation}
+                        size="sm"
+                      />
+                    </motion.div>
+                  )
+                })
+              })()}
 
               {/* Left Open End Drop Slot */}
               {showLeftSlot && layout.leftDropTarget && (

@@ -1174,12 +1174,13 @@ export function OnlineGameScreen({
       return
     }
 
-    if (selectedTileId === tile.id && sides.length === 1) {
+    if (sides.length === 1) {
+      setSelectedTileId(null)
       void executeOnlineMove(tile, sides[0])
       return
     }
 
-    setSelectedTileId(tile.id)
+    setSelectedTileId((prev) => (prev === tile.id ? null : tile.id))
   }
 
   const handlePickOnlineBazaarTile = async (index: number) => {

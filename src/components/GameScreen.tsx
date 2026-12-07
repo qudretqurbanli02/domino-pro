@@ -830,12 +830,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       return
     }
 
-    if (selectedTileId === tile.id && sides.length === 1) {
+    if (sides.length === 1) {
+      setSelectedTileId(null)
       executeMove('player', tile, sides[0])
       return
     }
 
-    setSelectedTileId(tile.id)
+    setSelectedTileId((prev) => (prev === tile.id ? null : tile.id))
   }
 
   const handlePickBazaarTile = (index: number) => {
