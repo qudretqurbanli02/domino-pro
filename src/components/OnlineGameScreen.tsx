@@ -1280,9 +1280,9 @@ export function OnlineGameScreen({
       return
     }
 
-    if (sides.length === 1) {
+    if (sides.length === 1 || gs.leftEnd === gs.rightEnd) {
       setSelectedTileId(null)
-      void executeOnlineMove(tile, sides[0])
+      void executeOnlineMove(tile, sides[0] ?? 'right')
       return
     }
 

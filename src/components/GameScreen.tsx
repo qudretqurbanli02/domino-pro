@@ -830,9 +830,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       return
     }
 
-    if (sides.length === 1) {
+    if (sides.length === 1 || leftEnd === rightEnd) {
       setSelectedTileId(null)
-      executeMove('player', tile, sides[0])
+      executeMove('player', tile, sides[0] ?? 'right')
       return
     }
 

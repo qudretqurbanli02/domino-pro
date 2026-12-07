@@ -325,25 +325,7 @@ export function GameBoard({
         </div>
       </div>
 
-      {/* Explicit Left / Right Quick Action Bar when a tile fits BOTH ends */}
-      {validDropSides.length === 2 && (
-        <div className="shrink-0 pb-2 px-3 flex items-center justify-center gap-3 z-20">
-          <button
-            type="button"
-            onClick={() => onSelectDropSide('left')}
-            className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
-          >
-            {'\u2190'} {t('left_end')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectDropSide('right')}
-            className="px-4 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black shadow-lg cursor-pointer"
-          >
-            {t('right_end')} {'\u2192'}
-          </button>
-        </div>
-      )}
+
     </div>
   )
 }
