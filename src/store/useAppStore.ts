@@ -122,6 +122,84 @@ async function loadOrCreateProfile(
   return created
 }
 
+const ACTIVE_ROOM_STORAGE_KEY = 'domino_active_room_id'
+const GUEST_USER_STORAGE_KEY = 'domino_guest_user'
+
+function saveActiveRoomStorage(roomId: string | null) {
+  if (typeof window === 'undefined') return
+  try {
+    if (roomId) {
+      window.localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, roomId)
+    } else {
+      window.localStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY)
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readActiveRoomStorage(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.localStorage.getItem(ACTIVE_ROOM_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function saveGuestUserStorage(user: UserProfile | null) {
+  if (typeof window === 'undefined') return
+  try {
+    if (user && user.isGuest) {
+      window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(user))
+    } else {
+      window.localStorage.removeItem(GUEST_USER_STORAGE_KEY)
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readGuestUserStorage(): UserProfile | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(GUEST_USER_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as UserProfile
+    if (parsed && parsed.isGuest && parsed.username) {
+      if (!parsed.id) {
+        parsed.id = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      }
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+async function checkRestorableRoomId(userId?: string): Promise<string | null> {
+  const savedRoomId = readActiveRoomStorage()
+  if (!savedRoomId || !userId || !supabase) return null
+
+  const { data: roomRow } = await supabase
+    .from('game_rooms')
+    .select('id, status, host_id, guest_id')
+    .eq('id', savedRoomId)
+    .maybeSingle()
+
+  if (
+    roomRow &&
+    roomRow.status !== 'finished' &&
+    (roomRow.host_id === userId || roomRow.guest_id === userId)
+  ) {
+    return roomRow.id as string
+  }
+
+  saveActiveRoomStorage(null)
+  return null
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   screen: 'splash',
   language: 'az',
@@ -134,13 +212,33 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeRoomId: null,
 
   initAuth: async () => {
-    if (!supabase) return
+    if (!supabase) {
+      const savedGuest = readGuestUserStorage()
+      if (savedGuest) {
+        set({ user: savedGuest, screen: 'home' })
+      }
+      return
+    }
 
     const {
       data: { session },
     } = await supabase.auth.getSession()
 
-    if (!session?.user) return
+    if (!session?.user) {
+      const savedGuest = readGuestUserStorage()
+      if (savedGuest) {
+        saveGuestUserStorage(savedGuest)
+        const restoredRoomId = await checkRestorableRoomId(savedGuest.id)
+        set({
+          user: savedGuest,
+          activeRoomId: restoredRoomId,
+          screen: restoredRoomId ? 'online-game' : 'home',
+        })
+      } else {
+        saveActiveRoomStorage(null)
+      }
+      return
+    }
 
     const metaUsername = session.user.user_metadata?.username as
       | string
@@ -153,6 +251,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const savedLang = (profile?.language as LanguageCode) || get().language
     void i18n.changeLanguage(savedLang)
+
+    const restoredRoomId = await checkRestorableRoomId(session.user.id)
 
     set({
       language: savedLang,
@@ -172,13 +272,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         losses: profile?.losses ?? 0,
         streak: profile?.streak ?? 0,
       },
-      screen: 'home',
+      activeRoomId: restoredRoomId,
+      screen: restoredRoomId ? 'online-game' : 'home',
     })
   },
 
   setScreen: (screen) => set({ screen }),
 
-  setActiveRoomId: (activeRoomId) => set({ activeRoomId }),
+  setActiveRoomId: (activeRoomId) => {
+    saveActiveRoomStorage(activeRoomId)
+    set({ activeRoomId })
+  },
 
   setLanguage: (language) => {
     void i18n.changeLanguage(language)
@@ -190,16 +294,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   loginAsGuest: () => {
+    const existingGuest = readGuestUserStorage()
     const guestCode = Math.floor(1000 + Math.random() * 9000)
+    const guestUser: UserProfile = existingGuest ?? {
+      id: `guest_${guestCode}_${Math.random().toString(36).slice(2, 7)}`,
+      username: `Qonaq_${guestCode}`,
+      isGuest: true,
+      rating: 1000,
+      wins: 0,
+      losses: 0,
+      streak: 0,
+    }
+    saveGuestUserStorage(guestUser)
     set({
-      user: {
-        username: `Qonaq_${guestCode}`,
-        isGuest: true,
-        rating: 1000,
-        wins: 0,
-        losses: 0,
-        streak: 0,
-      },
+      user: guestUser,
       screen: 'home',
     })
   },
@@ -327,7 +435,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (supabase) {
       await supabase.auth.signOut()
     }
-    set({ user: null, activeRoomId: null, screen: 'auth' })
+    saveActiveRoomStorage(null); saveGuestUserStorage(null); set({ user: null, activeRoomId: null, screen: 'auth' })
   },
 
   setTileTheme: (tileTheme) => {

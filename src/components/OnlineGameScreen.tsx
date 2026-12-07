@@ -135,6 +135,8 @@ export function OnlineGameScreen({
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
+  const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
+  const [reconnectedNotice, setReconnectedNotice] = useState(false)
 
   const [onlineUndoFlight, setOnlineUndoFlight] =
     useState<OnlineUndoFlight | null>(null)
@@ -295,12 +297,48 @@ export function OnlineGameScreen({
 
   useEffect(() => {
     let active = true
+    let reconnectBannerTimer: number | null = null
+
+    const syncNow = async () => {
+      if (!active || isPushingRef.current) return
+      const latest = await fetchRoomById(roomId)
+      if (active && latest && !isPushingRef.current) {
+        applyRoomUpdate(latest)
+      }
+    }
 
     const initLoad = async () => {
       const initial = await fetchRoomById(roomId)
       if (active && initial) setRoom(initial)
     }
     void initLoad()
+
+    const handleOffline = () => {
+      if (!active) return
+      setIsOffline(true)
+      setReconnectedNotice(false)
+    }
+
+    const handleOnline = () => {
+      if (!active) return
+      setIsOffline(false)
+      setReconnectedNotice(true)
+      void syncNow()
+      if (reconnectBannerTimer) window.clearTimeout(reconnectBannerTimer)
+      reconnectBannerTimer = window.setTimeout(() => {
+        if (active) setReconnectedNotice(false)
+      }, 2400)
+    }
+
+    const handleVisibility = () => {
+      if (active && document.visibilityState === 'visible') {
+        void syncNow()
+      }
+    }
+
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('online', handleOnline)
+    document.addEventListener('visibilitychange', handleVisibility)
 
     const channel = supabase
       ? supabase
@@ -319,20 +357,27 @@ export function OnlineGameScreen({
               }
             },
           )
-          .subscribe()
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED' && active) {
+              setIsOffline(false)
+              void syncNow()
+            }
+          })
       : null
 
-    const poll = setInterval(async () => {
-      if (isPushingRef.current) return
-      const latest = await fetchRoomById(roomId)
-      if (active && latest && !isPushingRef.current) {
-        applyRoomUpdate(latest)
-      }
+    const poll = setInterval(() => {
+      void syncNow()
     }, 1500)
 
     return () => {
       active = false
       clearInterval(poll)
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('online', handleOnline)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      if (reconnectBannerTimer) {
+        window.clearTimeout(reconnectBannerTimer)
+      }
       clearIntroTimers()
       if (emojiHideTimerRef.current) {
         window.clearTimeout(emojiHideTimerRef.current)
@@ -458,7 +503,7 @@ export function OnlineGameScreen({
     animatedRoundRef.current = gs.rootTile === null ? roundAnimKey : gs.roundNumber
     clearIntroTimers()
 
-    if (gs.rootTile !== null) {
+    if (gs.rootTile !== null || (typeof gs.turnStartedAt === 'number' && Date.now() > gs.turnStartedAt)) {
       setDealPhase('ready')
       return
     }
@@ -1517,7 +1562,20 @@ export function OnlineGameScreen({
       </AnimatePresence>
 
       <AnimatePresence>
-        {toastMsg && (
+        {(isOffline || reconnectedNotice) && (
+        <div
+          className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full text-xs font-bold shadow-lg border backdrop-blur-md transition-all ${
+            isOffline
+              ? 'bg-red-950/90 border-red-400/60 text-red-100 animate-pulse'
+              : 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+          }`}
+        >
+          {isOffline
+            ? 'İnternet bağlantısı kəsildi, yenidən qoşulur...'
+            : 'Bağlantı bərpa olundu ✓'}
+        </div>
+      )}
+      {toastMsg && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
