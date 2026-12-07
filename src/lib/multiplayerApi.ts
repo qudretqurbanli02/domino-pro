@@ -11,6 +11,14 @@ export interface OnlineReactionPayload {
   sentAt: number
 }
 
+export interface OnlineChatMessage {
+  id: string
+  sender: 'host' | 'guest'
+  senderName: string
+  text: string
+  sentAt: number
+}
+
 export interface UndoSnapshot {
   hostHand: DominoTileData[]
   guestHand: DominoTileData[]
@@ -61,6 +69,7 @@ export interface OnlineGameState {
   rematchRequest?: 'host' | 'guest' | null
   closedByOpponent?: boolean
   reaction?: OnlineReactionPayload | null
+  chatMessages?: OnlineChatMessage[]
   undoSnapshot?: UndoSnapshot | null
   undoRequest?: OnlineUndoRequest | null
 }

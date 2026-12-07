@@ -9,6 +9,8 @@ import {
   Layers,
   Link2,
   Loader2,
+  MessageCircle,
+  Send,
   RotateCcw,
   Share2,
   SkipForward,
@@ -17,6 +19,7 @@ import {
   User,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { supabase } from '../lib/supabase'
@@ -26,6 +29,7 @@ import {
   fetchRoomById,
   pushGameState,
   type GameRoomRow,
+  type OnlineChatMessage,
   type OnlineGameState,
   type ReactionEmojiId,
   type UndoSnapshot,
@@ -165,6 +169,15 @@ export function OnlineGameScreen({
   const lastSeenReactionIdRef = useRef<string | null>(null)
   const emojiHideTimerRef = useRef<number | null>(null)
   const emojiCooldownRef = useRef<number>(0)
+
+  const [isChatOpen, setIsChatOpen] = useState(false)
+  const [chatInput, setChatInput] = useState('')
+  const [unreadChatCount, setUnreadChatCount] = useState(0)
+  const [incomingChatToast, setIncomingChatToast] =
+    useState<OnlineChatMessage | null>(null)
+  const lastSeenChatIdRef = useRef<string | null>(null)
+  const chatToastTimerRef = useRef<number | null>(null)
+  const chatBottomRef = useRef<HTMLDivElement | null>(null)
 
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
   const [visibleMyCount, setVisibleMyCount] = useState(7)
@@ -528,6 +541,72 @@ export function OnlineGameScreen({
     const nextState: OnlineGameState = {
       ...gs,
       reaction: payload,
+    }
+
+    setRoom({ ...room, game_state: nextState })
+    await syncStateToServer(
+      room.id,
+      nextState,
+      room.status === 'finished' ? 'finished' : 'playing',
+    )
+  }
+
+  useEffect(() => {
+    const messages = gs?.chatMessages ?? []
+    if (messages.length === 0) return
+    const latest = messages[messages.length - 1]
+    if (!latest || latest.id === lastSeenChatIdRef.current) return
+
+    lastSeenChatIdRef.current = latest.id
+
+    if (latest.sender !== myRole && !isChatOpen) {
+      setUnreadChatCount((prev) => prev + 1)
+      setIncomingChatToast(latest)
+      playDrawSound(soundEnabled)
+      if (chatToastTimerRef.current) {
+        window.clearTimeout(chatToastTimerRef.current)
+      }
+      chatToastTimerRef.current = window.setTimeout(() => {
+        setIncomingChatToast((prev) => (prev?.id === latest.id ? null : prev))
+      }, 4200)
+    }
+  }, [gs?.chatMessages, myRole, isChatOpen, soundEnabled])
+
+  useEffect(() => {
+    if (!isChatOpen) return
+    setUnreadChatCount(0)
+    setIncomingChatToast(null)
+    const timer = window.setTimeout(() => {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [isChatOpen, gs?.chatMessages?.length])
+
+  const handleSendChatMessage = async (rawText: string) => {
+    if (!room || !gs) return
+    const cleaned = rawText.trim().slice(0, 140)
+    if (!cleaned) return
+
+    const now = Date.now()
+    const senderName =
+      user?.username ??
+      (isHost ? room.host_username : room.guest_username) ??
+      'Oyunçu'
+
+    const newMsg: OnlineChatMessage = {
+      id: `${myRole}-chat-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: myRole,
+      senderName,
+      text: cleaned,
+      sentAt: now,
+    }
+
+    lastSeenChatIdRef.current = newMsg.id
+    setChatInput('')
+
+    const nextState: OnlineGameState = {
+      ...gs,
+      chatMessages: [...(gs.chatMessages ?? []).slice(-39), newMsg],
     }
 
     setRoom({ ...room, game_state: nextState })
@@ -1339,11 +1418,14 @@ export function OnlineGameScreen({
 
   const handleNextOnlineRound = async () => {
     if (!room || !gs) return
-    const fresh = buildInitialOnlineGameState(
-      gs.roundNumber + 1,
-      gs.hostScore,
-      gs.guestScore,
-    )
+    const fresh: OnlineGameState = {
+      ...buildInitialOnlineGameState(
+        gs.roundNumber + 1,
+        gs.hostScore,
+        gs.guestScore,
+      ),
+      chatMessages: gs.chatMessages ?? [],
+    }
     setRoom({ ...room, game_state: fresh })
     await syncStateToServer(room.id, fresh, 'playing')
   }
@@ -1918,6 +2000,25 @@ export function OnlineGameScreen({
               onSelectEmoji={(emojiId) => void handleSendEmoji(emojiId)}
             />
 
+            <button
+              type="button"
+              onClick={() => {
+                setIsChatOpen(true)
+                setUnreadChatCount(0)
+                setIncomingChatToast(null)
+              }}
+              className="relative px-2.5 py-2 rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 text-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Rəqibə mesaj yaz"
+            >
+              <MessageCircle className="w-4 h-4 text-amber-300" />
+              <span className="hidden sm:inline">Çat</span>
+              {unreadChatCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-md animate-bounce">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              )}
+            </button>
+
             {mustDrawFromBazaar && (
               <button
                 type="button"
@@ -2224,6 +2325,152 @@ export function OnlineGameScreen({
                 Bəli, çıx
               </button>
             </div>
+          </motion.div>
+        </div>
+      )}
+      <AnimatePresence>
+        {incomingChatToast && !isChatOpen && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: -14, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.94 }}
+            onClick={() => {
+              setIsChatOpen(true)
+              setUnreadChatCount(0)
+              setIncomingChatToast(null)
+            }}
+            className="fixed top-16 left-1/2 -translate-x-1/2 z-40 max-w-[88vw] sm:max-w-sm px-3.5 py-2 rounded-2xl bg-[#0b3f30]/95 border border-amber-400/60 shadow-2xl flex items-center gap-2 text-left cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold text-amber-300 truncate">
+                {incomingChatToast.senderName}
+              </div>
+              <div className="text-xs font-semibold text-white truncate">
+                {incomingChatToast.text}
+              </div>
+            </div>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {isChatOpen && (
+        <div
+          onClick={() => setIsChatOpen(false)}
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#0b3f30] border-2 border-amber-400/45 shadow-2xl overflow-hidden flex flex-col max-h-[78dvh]"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-black/30 border-b border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <MessageCircle className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="text-sm font-black text-amber-300 truncate">
+                  {oppName} ilə çat
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChatOpen(false)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-[180px] max-h-64 overflow-y-auto p-3.5 space-y-2.5">
+              {(gs.chatMessages ?? []).length === 0 ? (
+                <div className="h-36 flex items-center justify-center text-center text-xs text-emerald-100/60 px-4">
+                  Rəqibə salam göndərin və ya aşağıdan mesaj yazın...
+                </div>
+              ) : (
+                (gs.chatMessages ?? []).map((msg) => {
+                  const isMine = msg.sender === myRole
+                  const timeStr = new Date(msg.sentAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${
+                        isMine ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      <div
+                        className={`max-w-[82%] px-3 py-2 rounded-2xl text-xs leading-relaxed break-words shadow ${
+                          isMine
+                            ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-bold rounded-br-sm'
+                            : 'bg-black/45 border border-white/10 text-white rounded-bl-sm'
+                        }`}
+                      >
+                        {!isMine && (
+                          <div className="text-[10px] font-extrabold text-amber-300 mb-0.5">
+                            {msg.senderName}
+                          </div>
+                        )}
+                        <div>{msg.text}</div>
+                        <div
+                          className={`text-[9px] mt-0.5 text-right ${
+                            isMine ? 'text-[#052219]/70' : 'text-emerald-100/50'
+                          }`}
+                        >
+                          {timeStr}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+              <div ref={chatBottomRef} />
+            </div>
+
+            <div className="px-3 pt-2 pb-1.5 border-t border-white/10 bg-black/20 flex items-center gap-1.5 overflow-x-auto">
+              {[
+                'Salam! 👋',
+                'Uğurlar! 🍀',
+                'Əla gediş! 👏',
+                'Tələs bir az ⏳',
+                'Təbriklər! 🏆',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => void handleSendChatMessage(preset)}
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-white/10 hover:bg-amber-400/25 border border-white/15 text-[11px] font-bold text-emerald-100 cursor-pointer transition"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSendChatMessage(chatInput)
+              }}
+              className="p-3 bg-black/35 border-t border-white/10 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Mesaj yazın..."
+                maxLength={140}
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-black/45 border border-white/15 focus:border-amber-400/70 focus:outline-none text-xs text-white placeholder:text-emerald-100/45"
+              />
+              <button
+                type="submit"
+                disabled={!chatInput.trim()}
+                className="p-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-black disabled:opacity-45 cursor-pointer shadow-md"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
           </motion.div>
         </div>
       )}
