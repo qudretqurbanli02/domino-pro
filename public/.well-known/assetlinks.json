@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.domino_pro_three.twa",
+        "sha256_cert_fingerprints": ["A8:0F:ED:2B:12:3C:04:7F:97:2D:53:70:5F:1A:0B:D7:FC:95:3F:73:A0:0C:A2:9C:75:B8:18:E9:F7:6C:25:5B"]
+      }
+    }]
