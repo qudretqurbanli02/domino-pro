@@ -59,6 +59,13 @@ import type {
   TileThemeId,
 } from './types/domino'
 
+function maskLeaderboardName(name: string): string {
+  const clean = name.trim()
+  if (clean.length <= 2) return `${clean[0] ?? '*'}***`
+  if (clean.length <= 4) return `${clean[0]}***${clean[clean.length - 1]}`
+  return `${clean.slice(0, 2)}***${clean.slice(-1)}`
+}
+
 const LANGUAGES: { code: LanguageCode; label: string }[] = [
   { code: 'az', label: 'AZ' },
   { code: 'en', label: 'EN' },
@@ -1251,7 +1258,7 @@ export function App() {
                           </span>
                           <div>
                             <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                              {row.username}
+                              {isMe ? row.username : maskLeaderboardName(row.username)}
                               {isMe && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
                                   Siz
