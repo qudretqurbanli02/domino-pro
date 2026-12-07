@@ -1377,9 +1377,24 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </AnimatePresence>
       </div>
 
+      <AnimatePresence>
+        {dealPhase === 'dealing' && flyingTarget?.to === 'bazaar' && (
+          <motion.div
+            key={`bazaar-link-${flyingTarget.id}`}
+            initial={{ opacity: 0, scaleX: 0.4 }}
+            animate={{ opacity: [0, 0.85, 0], scaleX: [0.4, 1, 1.15] }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: 'easeOut' }}
+            className="pointer-events-none fixed bottom-20 right-6 sm:right-16 w-28 h-1 rounded-full bg-gradient-to-r from-emerald-300/10 via-amber-300 to-emerald-300 blur-[1px] z-20 origin-left"
+          />
+        )}
+      </AnimatePresence>
+
       {/* Geri Alınan Daşın Masadan Ələ Yavaş Uçuş Animasiyası */}
       {undoFlight && (
-        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
+
+
+      <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
           {undoFlight.botTile && (
             <motion.div
               key={`undo-bot-${undoFlight.botTile.id}`}
@@ -1505,9 +1520,36 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               }`}
             >
               {variantCfg.allowBazaarDraw ? (
-                <>
-                  {t('bazaar')}: <strong className={`text-amber-300 transition-transform duration-150 inline-block ${dealPhase === 'dealing' && flyingTarget?.to === 'bazaar' ? 'scale-125 text-emerald-300' : ''}`}>{dealPhase === 'dealing' ? visibleBazaarCount : bazaar.length}</strong>
-                </>
+                <span className="relative inline-flex items-center gap-2">
+                  <span className="relative inline-flex items-center justify-center w-4 h-5">
+                    {Array.from({
+                      length: Math.min(
+                        4,
+                        dealPhase === 'dealing' ? visibleBazaarCount : bazaar.length,
+                      ),
+                    }).map((_, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          transform: `translate(${(i - 1.5) * 1.6}px, ${(i - 1.5) * -1.4}px) rotate(${(i - 1.5) * 6}deg)`,
+                        }}
+                        className="absolute w-3 h-4 rounded-[3px] bg-gradient-to-br from-amber-200/90 to-amber-500/80 border border-amber-100/70 shadow-sm transition-transform duration-150"
+                      />
+                    ))}
+                  </span>
+                  <span>
+                    {t('bazaar')}:{' '}
+                    <strong
+                      className={`text-amber-300 transition-all duration-150 inline-block ${
+                        dealPhase === 'dealing' && flyingTarget?.to === 'bazaar'
+                          ? 'scale-125 text-emerald-300'
+                          : ''
+                      }`}
+                    >
+                      {dealPhase === 'dealing' ? visibleBazaarCount : bazaar.length}
+                    </strong>
+                  </span>
+                </span>
               ) : (
                 <strong className="text-amber-300">Bağlı Rejim</strong>
               )}
