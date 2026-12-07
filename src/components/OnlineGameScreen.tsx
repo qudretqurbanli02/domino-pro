@@ -84,7 +84,6 @@ export function OnlineGameScreen({
   const [copiedCode, setCopiedCode] = useState(false)
   const recordedMatchRef = useRef(false)
 
-  // Intro Shuffle & Alternating Deal Animation State
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
   const [visibleMyCount, setVisibleMyCount] = useState(7)
   const [visibleOppCount, setVisibleOppCount] = useState(7)
@@ -161,7 +160,6 @@ export function OnlineGameScreen({
           .subscribe()
       : null
 
-    // Mobil şəbəkə kəsintilərinə qarşı 2.5 saniyəlik ehtiyat sinxronizasiya
     const poll = setInterval(async () => {
       const latest = await fetchRoomById(roomId)
       if (active && latest) applyRoomUpdate(latest)
@@ -182,7 +180,6 @@ export function OnlineGameScreen({
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
   const gs = room?.game_state ?? null
 
-  // Yeni raund başlayanda daşların qarışma və növbə ilə paylanma animasiyası
   useEffect(() => {
     if (!room || room.status !== 'playing' || !gs) return
     if (animatedRoundRef.current === gs.roundNumber) return
@@ -240,7 +237,6 @@ export function OnlineGameScreen({
     }, 1250)
   }, [room, gs, isHost, soundEnabled, clearIntroTimers])
 
-  // Rəqib ilk gedişi animasiya bitməzdən əvvəl edərsə dərhal masanı aç
   useEffect(() => {
     if (gs && gs.rootTile !== null && dealPhase !== 'ready') {
       clearIntroTimers()
@@ -249,7 +245,6 @@ export function OnlineGameScreen({
     }
   }, [gs, dealPhase, clearIntroTimers])
 
-  // Matç bitdikdə ELO xalını 1 dəfə yenilə
   useEffect(() => {
     if (!gs?.matchOver || recordedMatchRef.current) return
     recordedMatchRef.current = true
@@ -379,392 +374,6 @@ export function OnlineGameScreen({
       turn: oppRole,
     }
 
-    // Domino qələbəsi
-    if (updatedMyHand.length === 0) {
-      nextState = finalizeRoundState(
-@'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { AnimatePresence, motion } from 'framer-motion'
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  Layers,
-  Loader2,
-  SkipForward,
-  Trophy,
-  User,
-  Volume2,
-  VolumeX,
-} from 'lucide-react'
-import { useAppStore } from '../store/useAppStore'
-import { supabase } from '../lib/supabase'
-import {
-  buildInitialOnlineGameState,
-  closeRoom,
-  fetchRoomById,
-  pushGameState,
-  type GameRoomRow,
-  type OnlineGameState,
-} from '../lib/multiplayerApi'
-import { DominoTile } from './DominoTile'
-import { GameBoard } from './GameBoard'
-import {
-  calculateHandPips,
-  canPlayTile,
-  getPlayableSides,
-  hasAnyLegalMove,
-} from '../engine/dominoEngine'
-import {
-  playDrawSound,
-  playInvalidSound,
-  playTilePlaceSound,
-  playWinSound,
-} from '../utils/sound'
-import type { BoardSide, DominoTileData } from '../types/domino'
-
-interface OnlineGameScreenProps {
-  roomId: string
-  tableGradient: string
-  tableBorder: string
-}
-
-const TARGET_MATCH_SCORE = 101
-
-const SHUFFLE_OFFSETS = [
-  { x: [-58, 46, -24, 0], y: [-22, 18, -10, 0], r: [-18, 14, -8, 0] },
-  { x: [54, -42, 20, 0], y: [20, -16, 12, 0], r: [16, -20, 9, 0] },
-  { x: [-36, 62, -18, 0], y: [24, -20, 8, 0], r: [-12, 22, -6, 0] },
-  { x: [42, -56, 26, 0], y: [-26, 14, -12, 0], r: [20, -15, 10, 0] },
-  { x: [-64, 34, -28, 0], y: [12, -24, 14, 0], r: [-24, 12, -10, 0] },
-  { x: [60, -38, 22, 0], y: [-14, 22, -8, 0], r: [14, -22, 7, 0] },
-  { x: [-28, 52, -16, 0], y: [-28, 16, -14, 0], r: [-16, 18, -9, 0] },
-  { x: [32, -48, 18, 0], y: [26, -18, 10, 0], r: [22, -14, 8, 0] },
-  { x: [-48, 40, -20, 0], y: [16, -22, 12, 0], r: [-20, 16, -7, 0] },
-  { x: [46, -44, 16, 0], y: [-18, 20, -10, 0], r: [18, -18, 6, 0] },
-  { x: [-22, 36, -12, 0], y: [22, -12, 6, 0], r: [-10, 14, -5, 0] },
-  { x: [26, -34, 14, 0], y: [-20, 12, -6, 0], r: [12, -16, 5, 0] },
-]
-
-export function OnlineGameScreen({
-  roomId,
-  tableGradient,
-  tableBorder,
-}: OnlineGameScreenProps) {
-  const { t } = useTranslation()
-  const {
-    user,
-    tileTheme,
-    soundEnabled,
-    setScreen,
-    setActiveRoomId,
-    toggleSound,
-    recordMatchResult,
-  } = useAppStore()
-
-  const [room, setRoom] = useState<GameRoomRow | null>(null)
-  const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
-  const [toastMsg, setToastMsg] = useState<string | null>(null)
-  const [copiedCode, setCopiedCode] = useState(false)
-  const recordedMatchRef = useRef(false)
-
-  // Intro Shuffle & Alternating Deal Animation State
-  const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
-  const [visibleMyCount, setVisibleMyCount] = useState(7)
-  const [visibleOppCount, setVisibleOppCount] = useState(7)
-  const [flyingTarget, setFlyingTarget] = useState<{
-    id: number
-    to: 'player' | 'opponent'
-  } | null>(null)
-  const [undealtCount, setUndealtCount] = useState(14)
-
-  const animatedRoundRef = useRef<number | null>(null)
-  const shuffleTimerRef = useRef<number | null>(null)
-  const dealIntervalRef = useRef<number | null>(null)
-
-  const clearIntroTimers = useCallback(() => {
-    if (shuffleTimerRef.current) {
-      window.clearTimeout(shuffleTimerRef.current)
-      shuffleTimerRef.current = null
-    }
-    if (dealIntervalRef.current) {
-      window.clearInterval(dealIntervalRef.current)
-      dealIntervalRef.current = null
-    }
-  }, [])
-
-  const showToast = useCallback((msg: string) => {
-    setToastMsg(msg)
-    setTimeout(() => {
-      setToastMsg((prev) => (prev === msg ? null : prev))
-    }, 2200)
-  }, [])
-
-  const applyRoomUpdate = useCallback(
-    (incoming: GameRoomRow) => {
-      setRoom((prev) => {
-        if (
-          prev?.game_state?.latestTileId !==
-            incoming.game_state?.latestTileId &&
-          incoming.game_state?.latestTileId
-        ) {
-          playTilePlaceSound(soundEnabled)
-        }
-        return incoming
-      })
-    },
-    [soundEnabled],
-  )
-
-  useEffect(() => {
-    let active = true
-
-    const initLoad = async () => {
-      const initial = await fetchRoomById(roomId)
-      if (active && initial) setRoom(initial)
-    }
-    void initLoad()
-
-    const channel = supabase
-      ? supabase
-          .channel(`room-${roomId}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'game_rooms',
-              filter: `id=eq.${roomId}`,
-            },
-            (payload) => {
-              if (active && payload.new) {
-                applyRoomUpdate(payload.new as GameRoomRow)
-              }
-            },
-          )
-          .subscribe()
-      : null
-
-    // Mobil şəbəkə kəsintilərinə qarşı 2.5 saniyəlik ehtiyat sinxronizasiya
-    const poll = setInterval(async () => {
-      const latest = await fetchRoomById(roomId)
-      if (active && latest) applyRoomUpdate(latest)
-    }, 2500)
-
-    return () => {
-      active = false
-      clearInterval(poll)
-      clearIntroTimers()
-      if (channel && supabase) {
-        void supabase.removeChannel(channel)
-      }
-    }
-  }, [roomId, applyRoomUpdate, clearIntroTimers])
-
-  const isHost = room?.host_id === user?.id
-  const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
-  const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
-  const gs = room?.game_state ?? null
-
-  // Yeni raund başlayanda daşların qarışma və növbə ilə paylanma animasiyası
-  useEffect(() => {
-    if (!room || room.status !== 'playing' || !gs) return
-    if (animatedRoundRef.current === gs.roundNumber) return
-
-    animatedRoundRef.current = gs.roundNumber
-    clearIntroTimers()
-
-    if (gs.rootTile !== null) {
-      setDealPhase('ready')
-      return
-    }
-
-    const myTotal = isHost ? gs.hostHand.length : gs.guestHand.length
-    const oppTotal = isHost ? gs.guestHand.length : gs.hostHand.length
-    const totalToDeal = myTotal + oppTotal
-
-    setVisibleMyCount(0)
-    setVisibleOppCount(0)
-    setUndealtCount(totalToDeal)
-    setFlyingTarget(null)
-    setDealPhase('shuffling')
-
-    shuffleTimerRef.current = window.setTimeout(() => {
-      setDealPhase('dealing')
-      let step = 0
-      let curMy = 0
-      let curOpp = 0
-
-      dealIntervalRef.current = window.setInterval(() => {
-        if (step >= totalToDeal) {
-          if (dealIntervalRef.current) {
-            window.clearInterval(dealIntervalRef.current)
-            dealIntervalRef.current = null
-          }
-          setFlyingTarget(null)
-          setDealPhase('ready')
-          return
-        }
-
-        playDrawSound(soundEnabled)
-        setUndealtCount(totalToDeal - step - 1)
-
-        if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
-          curMy += 1
-          setVisibleMyCount(curMy)
-          setFlyingTarget({ id: step, to: 'player' })
-        } else {
-          curOpp += 1
-          setVisibleOppCount(curOpp)
-          setFlyingTarget({ id: step, to: 'opponent' })
-        }
-
-        step += 1
-      }, 95)
-    }, 1250)
-  }, [room, gs, isHost, soundEnabled, clearIntroTimers])
-
-  // Rəqib ilk gedişi animasiya bitməzdən əvvəl edərsə dərhal masanı aç
-  useEffect(() => {
-    if (gs && gs.rootTile !== null && dealPhase !== 'ready') {
-      clearIntroTimers()
-      setFlyingTarget(null)
-      setDealPhase('ready')
-    }
-  }, [gs, dealPhase, clearIntroTimers])
-
-  // Matç bitdikdə ELO xalını 1 dəfə yenilə
-  useEffect(() => {
-    if (!gs?.matchOver || recordedMatchRef.current) return
-    recordedMatchRef.current = true
-
-    const myFinalScore = isHost ? gs.hostScore : gs.guestScore
-    const didIWin = myFinalScore >= TARGET_MATCH_SCORE
-    if (didIWin) playWinSound(soundEnabled)
-    void recordMatchResult(didIWin)
-  }, [gs, isHost, soundEnabled, recordMatchResult])
-
-  const handleLeaveRoom = async () => {
-    if (room && room.status !== 'finished') {
-      await closeRoom(room.id)
-    }
-    setActiveRoomId(null)
-    setScreen('home')
-  }
-
-  const handleCopyCode = async () => {
-    if (!room?.room_code) return
-    await navigator.clipboard.writeText(room.room_code)
-    setCopiedCode(true)
-    setTimeout(() => setCopiedCode(false), 2000)
-  }
-
-  const myHand: DominoTileData[] = useMemo(() => {
-    if (!gs) return []
-    return isHost ? gs.hostHand : gs.guestHand
-  }, [gs, isHost])
-
-  const oppHandCount = useMemo(() => {
-    if (!gs) return 0
-    return isHost ? gs.guestHand.length : gs.hostHand.length
-  }, [gs, isHost])
-
-  const displayedMyHand = useMemo(
-    () => (dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)),
-    [dealPhase, myHand, visibleMyCount],
-  )
-  const displayedOppCount =
-    dealPhase === 'ready' ? oppHandCount : visibleOppCount
-  const displayedBazaarCount =
-    dealPhase === 'ready' && gs ? gs.bazaar.length : 0
-
-  const isMyTurn =
-    dealPhase === 'ready' &&
-    gs?.turn === myRole &&
-    !gs?.roundSummary &&
-    !gs?.matchOver
-
-  const finalizeRoundState = (
-    baseState: OnlineGameState,
-    winner: 'host' | 'guest' | 'draw',
-    reason: 'domino' | 'blocked',
-  ): OnlineGameState => {
-    const hPips = calculateHandPips(baseState.hostHand)
-    const gPips = calculateHandPips(baseState.guestHand)
-    const points =
-      winner === 'host' ? gPips : winner === 'guest' ? hPips : 0
-
-    const nextHostScore =
-      winner === 'host' ? baseState.hostScore + points : baseState.hostScore
-    const nextGuestScore =
-      winner === 'guest' ? baseState.guestScore + points : baseState.guestScore
-
-    const isMatchDone =
-      nextHostScore >= TARGET_MATCH_SCORE ||
-      nextGuestScore >= TARGET_MATCH_SCORE
-
-    return {
-      ...baseState,
-      hostScore: nextHostScore,
-      guestScore: nextGuestScore,
-      matchOver: isMatchDone,
-      roundSummary: {
-        winner,
-        reason,
-        pointsAwarded: points,
-        hostRemainingPips: hPips,
-        guestRemainingPips: gPips,
-      },
-    }
-  }
-
-  const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
-    if (!room || !gs || !isMyTurn) return
-
-    playTilePlaceSound(soundEnabled)
-    setSelectedTileId(null)
-
-    let nextRoot = gs.rootTile
-    let nextLeftArm = [...gs.leftArm]
-    let nextRightArm = [...gs.rightArm]
-    let nextLeftEnd = gs.leftEnd
-    let nextRightEnd = gs.rightEnd
-
-    if (nextRoot === null) {
-      nextRoot = tile
-      nextLeftEnd = tile.a
-      nextRightEnd = tile.b
-    } else if (side === 'left' && gs.leftEnd !== null) {
-      const inward = tile.a === gs.leftEnd ? tile.a : tile.b
-      const outward = tile.a === gs.leftEnd ? tile.b : tile.a
-      nextLeftArm.push({ id: tile.id, inward, outward })
-      nextLeftEnd = outward
-    } else if (side === 'right' && gs.rightEnd !== null) {
-      const inward = tile.a === gs.rightEnd ? tile.a : tile.b
-      const outward = tile.a === gs.rightEnd ? tile.b : tile.a
-      nextRightArm.push({ id: tile.id, inward, outward })
-      nextRightEnd = outward
-    }
-
-    const updatedMyHand = myHand.filter((t) => t.id !== tile.id)
-    const nextHostHand = isHost ? updatedMyHand : gs.hostHand
-    const nextGuestHand = !isHost ? updatedMyHand : gs.guestHand
-
-    let nextState: OnlineGameState = {
-      ...gs,
-      hostHand: nextHostHand,
-      guestHand: nextGuestHand,
-      rootTile: nextRoot,
-      leftArm: nextLeftArm,
-      rightArm: nextRightArm,
-      leftEnd: nextLeftEnd,
-      rightEnd: nextRightEnd,
-      latestTileId: tile.id,
-      turn: oppRole,
-    }
-
-    // Domino qələbəsi
     if (updatedMyHand.length === 0) {
       nextState = finalizeRoundState(nextState, myRole, 'domino')
     } else if (
@@ -772,7 +381,6 @@ export function OnlineGameScreen({
       !hasAnyLegalMove(nextHostHand, nextLeftEnd, nextRightEnd) &&
       !hasAnyLegalMove(nextGuestHand, nextLeftEnd, nextRightEnd)
     ) {
-      // Balıq (bağlı oyun)
       const hPips = calculateHandPips(nextHostHand)
       const gPips = calculateHandPips(nextGuestHand)
       const blockedWinner =
@@ -889,7 +497,6 @@ export function OnlineGameScreen({
     ? hasAnyLegalMove(myHand, gs.leftEnd, gs.rightEnd)
     : false
 
-  // Gözləmə Otağı (Rəqib qoşulana qədər)
   if (!room || room.status === 'waiting' || !gs) {
     return (
       <div
@@ -971,7 +578,6 @@ export function OnlineGameScreen({
     <div
       className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
-      {/* Üst Panel */}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
         <button
           type="button"
@@ -1018,7 +624,6 @@ export function OnlineGameScreen({
         </button>
       </div>
 
-      {/* Canlı Rəqib Paneli */}
       <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center">
         <div
           className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
@@ -1067,7 +672,6 @@ export function OnlineGameScreen({
         )}
       </AnimatePresence>
 
-      {/* Oyun Masası + Qarışma və Paylanma Animasiyası */}
       <div className="relative flex-1 min-h-0 flex flex-col">
         <GameBoard
           rootTile={gs.rootTile}
@@ -1171,7 +775,6 @@ export function OnlineGameScreen({
         </AnimatePresence>
       </div>
 
-      {/* Oyunçunun Əli */}
       <div className="max-w-4xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
           <div className="flex items-center gap-2">
@@ -1242,7 +845,6 @@ export function OnlineGameScreen({
         </div>
       </div>
 
-      {/* Raund / Matç Sonu */}
       {gs.roundSummary && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <motion.div
