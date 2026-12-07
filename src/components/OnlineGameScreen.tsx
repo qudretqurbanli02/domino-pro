@@ -137,6 +137,7 @@ export function OnlineGameScreen({
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
+  const [showExitConfirm, setShowExitConfirm] = useState(false)
 
   const [onlineUndoFlight, setOnlineUndoFlight] =
     useState<OnlineUndoFlight | null>(null)
@@ -631,6 +632,14 @@ export function OnlineGameScreen({
       // ignore storage errors
     }
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
+
+  const requestLeaveMatch = () => {
+    if (!gs || gs.matchOver || gs.closedByOpponent) {
+      void handleLeaveRoom()
+      return
+    }
+    setShowExitConfirm(true)
+  }
 
   const handleLeaveRoom = async () => {
     try {
@@ -1479,7 +1488,7 @@ export function OnlineGameScreen({
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
         <button
           type="button"
-          onClick={() => void handleLeaveRoom()}
+          onClick={requestLeaveMatch}
           className="flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
@@ -2103,7 +2112,7 @@ export function OnlineGameScreen({
             <div className="mt-4 flex gap-2.5">
               <button
                 type="button"
-                onClick={() => void handleLeaveRoom()}
+                onClick={requestLeaveMatch}
                 className="flex-1 py-3 rounded-xl bg-black/40 border border-white/15 text-xs font-bold text-white cursor-pointer"
               >
                 {t('main_menu')}
@@ -2136,6 +2145,44 @@ export function OnlineGameScreen({
                   {t('next_round')} →
                 </button>
               )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+      {showExitConfirm && !gs.matchOver && !gs.closedByOpponent && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <motion.div
+            initial={{ scale: 0.92, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full max-w-xs rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-5 text-center shadow-2xl space-y-4"
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-base font-black text-amber-300">
+                Oyundan çıxmaq istəyirsiniz?
+              </h3>
+              <p className="text-xs text-emerald-100/80 leading-relaxed">
+                Davam edən onlayn oyundan çıxsanız, otaq bağlanacaq və oyun yarımçıq qalacaq.
+              </p>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600/35 hover:bg-emerald-600/50 border border-emerald-400/40 text-xs font-extrabold text-emerald-100 cursor-pointer"
+              >
+                Oyuna davam et
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitConfirm(false)
+                  void handleLeaveRoom()
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-rose-500/85 hover:bg-rose-500 text-xs font-black text-white shadow-lg cursor-pointer"
+              >
+                Bəli, çıx
+              </button>
             </div>
           </motion.div>
         </div>
