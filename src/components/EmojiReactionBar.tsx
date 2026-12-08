@@ -13,6 +13,7 @@ export const GAME_EMOJIS: {
   { id: 'think', emoji: '🤔', label: 'Düşüncə' },
   { id: 'wow', emoji: '😮', label: 'Təəccüb' },
   { id: 'clap', emoji: '👏', label: 'Alqış' },
+  { id: 'stressed', emoji: '😖', label: 'Çətinlik' },
 ]
 
 export function getEmojiChar(id: ReactionEmojiId): string {

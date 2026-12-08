@@ -2,7 +2,7 @@ import { supabase } from './supabase'
 import { dealRound } from '../engine/dominoEngine'
 import type { DominoTileData, PlacedArmTile } from '../types/domino'
 
-export type ReactionEmojiId = 'laugh' | 'cool' | 'think' | 'wow' | 'clap'
+export type ReactionEmojiId = 'laugh' | 'cool' | 'think' | 'wow' | 'clap' | 'stressed'
 
 export interface OnlineReactionPayload {
   id: string

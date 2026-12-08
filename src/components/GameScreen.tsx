@@ -302,6 +302,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         think: 'cool',
         wow: 'wow',
         clap: 'cool',
+        stressed: 'laugh',
       }
       window.setTimeout(() => {
         showOppReaction(replyMap[emojiId])
