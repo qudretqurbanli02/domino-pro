@@ -1142,27 +1142,30 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
       {/* Yuxarı Panel — DOMINO PRO Təmiz Başlıq (h-11 shrink-0) */}
-      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
+      {/* Yuxarı Panel — Mərkəzləşdirilmiş Hesab Tablosu */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
         <button
           type="button"
           onClick={requestLeaveBotMatch}
           aria-label={t('back_home')}
-          className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 flex items-center justify-center text-white/90 transition active:scale-95 cursor-pointer shrink-0"
+          className="justify-self-start w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 flex items-center justify-center text-white/90 transition active:scale-95 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-3 px-4 py-1.5 rounded-full bg-black/35 border border-emerald-400/25 shadow-inner shrink-0">
-          <span className="text-xs font-semibold text-emerald-100/85">Siz</span>
-          <div className="flex items-center gap-2 text-base font-black tracking-tight">
-            <span className="text-amber-300 tabular-nums">{playerScore}</span>
-            <span className="h-4 w-px bg-white/20" />
-            <span className="text-amber-300 tabular-nums">{opponentScore}</span>
-          </div>
-          <span className="text-xs font-semibold text-emerald-100/85">Rəqib</span>
+        <div className="justify-self-center flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-black/40 border border-emerald-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.28)]">
+          <span className="text-xs font-bold text-emerald-100/90">Siz</span>
+          <span className="text-base font-black text-amber-300 tabular-nums leading-none">
+            {playerScore}
+          </span>
+          <span className="text-sm font-black text-white/45 leading-none">:</span>
+          <span className="text-xs font-bold text-emerald-100/90">Rəqib</span>
+          <span className="text-base font-black text-amber-300 tabular-nums leading-none">
+            {opponentScore}
+          </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="justify-self-end flex items-center gap-1.5">
           <span className="text-xs font-bold text-emerald-100/90 whitespace-nowrap px-1.5">
             {t('round_num')} {roundNumber}
           </span>
@@ -1180,8 +1183,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       </div>
 
-      {/* Rəqib (Bot) Paneli — Sabit hündürlük, sıçramasız */}
-      <div className="max-w-4xl w-full mx-auto mt-1 flex flex-col items-center relative shrink-0">
+      {/* Rəqib (Bot) Paneli — Oyunçu zolağı ilə eyni üslub + kəsilməyən daşlar */}
+      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative shrink-0">
         <div className="absolute -bottom-9 z-40 pointer-events-none">
           <OpponentReactionBubble
             emojiId={botReaction?.id ?? null}
@@ -1191,29 +1194,49 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
 
         <div
-          className={`flex items-center gap-2 px-3.5 h-7 shrink-0 rounded-full border mb-1 transition-colors ${
+          className={`w-full flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl border transition-colors ${
             dealPhase === 'ready' && turn === 'opponent' && !roundSummary
-              ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
-              : 'bg-black/35 border-white/10'
+              ? 'bg-amber-400/15 border-amber-400/55 shadow-md'
+              : 'bg-black/25 border-white/10'
           }`}
         >
-          <Bot className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span className="text-xs font-bold text-white whitespace-nowrap">
-            Bot ({t(`diff_${botDifficulty}`)})
-          </span>
-          <span className="text-[11px] text-amber-300 font-semibold whitespace-nowrap">
-            - {opponentHand.length} {t('tiles_left')}
-            {roundSummary && opponentHand.length > 0
-              ? ` (${calculateHandPips(opponentHand)} xal)`
-              : ''}
-          </span>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-rose-500/25 border border-rose-400/45 text-amber-300 flex items-center justify-center">
+              <Bot className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">
+                Bot ({t(`diff_${botDifficulty}`)})
+              </div>
+              <div className="text-[10px] text-amber-300 whitespace-nowrap">
+                {opponentHand.length} {t('tiles_left')}
+                {roundSummary && opponentHand.length > 0
+                  ? ` • ${calculateHandPips(opponentHand)} ${t('pts')}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
+                dealPhase === 'ready' && turn === 'opponent' && !roundSummary
+                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 animate-pulse'
+                  : 'bg-black/35 border-white/10 text-emerald-100/80'
+              }`}
+            >
+              {dealPhase === 'ready' && turn === 'opponent' && !roundSummary
+                ? 'Düşünür...'
+                : `${variantCfg.shortLabel} • ${variantCfg.targetScore}`}
+            </span>
+          </div>
         </div>
 
-        <div className="flex justify-center items-center gap-1 max-w-full h-[64px] shrink-0 overflow-hidden">
+        <div className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible">
           {opponentHand.map((tile) => (
             <motion.div
               key={tile.id}
-              initial={{ opacity: 0, scale: 0.8 }}
+              initial={{ opacity: 0, scale: 0.85 }}
               animate={{
                 opacity: 1,
                 scale: roundSummary ? 1.04 : 1,
@@ -1483,7 +1506,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli — Tək sətirdə kilidli (h-10 shrink-0) */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
-        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl bg-black/25 border border-white/10">
+        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl bg-black/25 border border-white/10">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
