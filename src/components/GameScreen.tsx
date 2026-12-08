@@ -202,6 +202,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [playerHand, setPlayerHand] = useState<DominoTileData[]>([])
   const [opponentHand, setOpponentHand] = useState<DominoTileData[]>([])
   const [bazaar, setBazaar] = useState<DominoTileData[]>([])
+  const [bazaarSlots, setBazaarSlots] = useState<(DominoTileData | null)[]>([])
 
   const [rootTile, setRootTile] = useState<DominoTileData | null>(null)
   const [leftArm, setLeftArm] = useState<PlacedArmTile[]>([])
@@ -350,6 +351,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setPlayerHand([])
       setOpponentHand([])
       setBazaar([])
+      setBazaarSlots([])
       setRootTile(null)
       setLeftArm([])
       setRightArm([])
@@ -387,6 +389,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             setUndealtCount(0)
             setFlyingTarget(null)
             setBazaar(dealt.bazaar)
+            setBazaarSlots(dealt.bazaar)
 
             // Oyunçulara paylanma bitəndən sonra qalan 14 daş yarım dairə düzülüşündən üstdən aşağı bazara yığılır
             let bStep = 0
@@ -446,6 +449,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         setPlayerHand(saved.playerHand)
         setOpponentHand(saved.opponentHand)
         setBazaar(saved.bazaar)
+        setBazaarSlots(saved.bazaar)
         setRootTile(saved.rootTile)
         setLeftArm(saved.leftArm)
         setRightArm(saved.rightArm)
@@ -769,6 +773,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         playDrawSound(soundEnabled)
         const [drawn, ...rest] = bazaar
         setBazaar(rest)
+        setBazaarSlots((prev) => prev.map((s) => (s && s.id === drawn.id ? null : s)))
         setOpponentHand((prev) => [...prev, drawn])
       } else {
         showOppReaction('think')
@@ -880,6 +885,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     const drawn = bazaar[index]
     const rest = bazaar.filter((_, idx) => idx !== index)
     setBazaar(rest)
+    setBazaarSlots((prev) => prev.map((s) => (s && s.id === drawn.id ? null : s)))
     setPlayerHand((prev) => [...prev, drawn])
     setJustDrawnTileId(drawn.id)
     window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
@@ -965,6 +971,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     setLastDrawnHint(null)
 
     setBazaar(last.bazaar)
+    setBazaarSlots((prev) => {
+      if (prev.length === 0) return last.bazaar
+      const restored = [...prev]
+      for (const t of last.bazaar) {
+        if (!restored.some((x) => x?.id === t.id)) {
+          const emptyIdx = restored.findIndex((x) => x === null)
+          if (emptyIdx >= 0) restored[emptyIdx] = t
+          else restored.push(t)
+        }
+      }
+      return restored
+    })
     setRootTile(last.rootTile)
     setLeftArm(last.leftArm)
     setRightArm(last.rightArm)
@@ -1033,6 +1051,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             const [drawn, ...rest] = bazaar
             playDrawSound(soundEnabled)
             setBazaar(rest)
+            setBazaarSlots((prev) => prev.map((s) => (s && s.id === drawn.id ? null : s)))
             setPlayerHand((h) => [...h, drawn])
             showToast('Vaxt bitdi — bazardan daş çəkildi')
           } else {
@@ -1665,6 +1684,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       <BazaarModal
         isOpen={isBazaarOpen && mustDrawFromBazaar}
         tiles={bazaar}
+        slots={bazaarSlots}
         tileTheme={tileTheme}
         leftEnd={leftEnd}
         rightEnd={rightEnd}

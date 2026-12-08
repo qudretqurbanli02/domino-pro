@@ -139,6 +139,7 @@ export function OnlineGameScreen({
   const recordedMatchRef = useRef(false)
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
+  const [bazaarSlots, setBazaarSlots] = useState<(DominoTileData | null)[]>([])
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
   const [justDrawnTileId, setJustDrawnTileId] = useState<string | null>(null)
   const handRowRef = useRef<HTMLDivElement | null>(null)
@@ -669,6 +670,7 @@ export function OnlineGameScreen({
     setFlyingTarget(null)
     setIsBazaarOpen(false)
     setLastDrawnHint(null)
+    setBazaarSlots(gs?.bazaar ? [...gs.bazaar] : [])
     setDealPhase('shuffling')
     shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
 
@@ -907,6 +909,25 @@ export function OnlineGameScreen({
     ? hasAnyLegalMove(myHand, gs.leftEnd, gs.rightEnd)
     : false
 
+  useEffect(() => {
+    const serverBazaar = gs?.bazaar
+    if (!serverBazaar) return
+    setBazaarSlots((prev) => {
+      if (prev.length === 0 || serverBazaar.length >= 14) {
+        return [...serverBazaar]
+      }
+      const activeIds = new Set(serverBazaar.map((t) => t.id))
+      const updated = prev.map((s) => (s && activeIds.has(s.id) ? s : null))
+      for (const t of serverBazaar) {
+        if (!updated.some((s) => s?.id === t.id)) {
+          const emptyIdx = updated.findIndex((s) => s === null)
+          if (emptyIdx >= 0) updated[emptyIdx] = t
+          else updated.push(t)
+        }
+      }
+      return updated
+    })
+  }, [gs?.roundNumber, gs?.bazaar])
   const mustDrawFromBazaar = Boolean(
     isMyTurn && !playerCanMove && gs && gs.bazaar.length > 0,
   )
@@ -2193,6 +2214,7 @@ export function OnlineGameScreen({
       <BazaarModal
         isOpen={isBazaarOpen && mustDrawFromBazaar}
         tiles={gs.bazaar}
+        slots={bazaarSlots}
         tileTheme={tileTheme}
         leftEnd={gs.leftEnd}
         rightEnd={gs.rightEnd}

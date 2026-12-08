@@ -8,6 +8,7 @@ import type { DominoTileData, TileThemeId } from '../types/domino'
 interface BazaarModalProps {
   isOpen: boolean
   tiles: DominoTileData[]
+  slots?: (DominoTileData | null)[]
   tileTheme: TileThemeId
   leftEnd: number | null
   rightEnd: number | null
@@ -19,7 +20,8 @@ interface BazaarModalProps {
 
 interface FlightState {
   phase: 'flipping' | 'flying'
-  idx: number
+  slotIdx: number
+  realIdx: number
   tile: DominoTileData
   matched: boolean
   startX: number
@@ -84,6 +86,7 @@ function computeHandEmptySlotTarget(
 export function BazaarModal({
   isOpen,
   tiles,
+  slots,
   tileTheme,
   leftEnd,
   rightEnd,
@@ -118,11 +121,27 @@ export function BazaarModal({
     return () => clearTimers()
   }, [])
 
-  const handleTileClick = (idx: number, e: MouseEvent<HTMLButtonElement>) => {
-    if (flight || !tiles[idx]) return
+  // 14 xanalı sabit 7x2 bazar düzülüşü
+  const normalizedSlots: (DominoTileData | null)[] = (() => {
+    const base: (DominoTileData | null)[] =
+      slots && slots.length > 0 ? [...slots] : [...tiles]
+    while (base.length < 14) {
+      base.push(null)
+    }
+    return base.slice(0, 14)
+  })()
 
-    const picked = tiles[idx]
-    const matched = canPlayTile(picked, leftEnd, rightEnd)
+  const handleSlotClick = (
+    slotIdx: number,
+    slotTile: DominoTileData | null,
+    e: MouseEvent<HTMLButtonElement>,
+  ) => {
+    if (flight || !slotTile) return
+
+    const realIdx = tiles.findIndex((t) => t.id === slotTile.id)
+    if (realIdx < 0) return
+
+    const matched = canPlayTile(slotTile, leftEnd, rightEnd)
     const rect = e.currentTarget.getBoundingClientRect()
     const startX = Math.round(rect.left + rect.width / 2 - 22)
     const startY = Math.round(rect.top + rect.height / 2 - 44)
@@ -132,8 +151,9 @@ export function BazaarModal({
 
     setFlight({
       phase: 'flipping',
-      idx,
-      tile: picked,
+      slotIdx,
+      realIdx,
+      tile: slotTile,
       matched,
       startX,
       startY,
@@ -149,8 +169,9 @@ export function BazaarModal({
 
     landTimerRef.current = window.setTimeout(() => {
       landTimerRef.current = null
+      const pickIdx = realIdx
       setFlight(null)
-      onPickTile(idx)
+      onPickTile(pickIdx)
     }, 920)
   }
 
@@ -178,15 +199,15 @@ export function BazaarModal({
               transition={{ type: 'spring', stiffness: 380, damping: 26 }}
               className="w-full max-w-md rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/50 p-4 sm:p-5 shadow-2xl"
             >
-              {/* Başlıq və Bağla düyməsi */}
-              <div className="flex items-center justify-between gap-2 mb-2">
+              {/* Başlıq və Qalan Daş Sayı */}
+              <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
                     <Layers className="w-4 h-4" />
                   </div>
                   <div>
                     <h3 className="text-sm sm:text-base font-black text-amber-300">
-                      Bazardan daş seçin
+                      Bazardan bir daş seç
                     </h3>
                     {leftEnd !== null && rightEnd !== null && (
                       <p className="text-[11px] text-emerald-100/80">
@@ -243,32 +264,42 @@ export function BazaarModal({
                 )
               )}
 
-              {/* Bazardakı daşlar */}
-              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/20 p-3 max-h-[55dvh] overflow-y-auto">
-                <div className="grid grid-cols-5 sm:grid-cols-7 gap-2 justify-items-center py-1">
-                  {tiles.map((tile, idx) => {
-                    const isSelectedTile = flight?.idx === idx
+              {/* 14 Xanalı Sabit 7x2 Tor — Götürülən daşın yeri boş qalır */}
+              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-3">
+                <div className="grid grid-cols-7 gap-1.5 sm:gap-2 justify-items-center py-1">
+                  {normalizedSlots.map((slotTile, slotIdx) => {
+                    const isSelectedSlot = flight?.slotIdx === slotIdx
                     const isFlippingHere =
-                      isSelectedTile && flight?.phase === 'flipping'
+                      isSelectedSlot && flight?.phase === 'flipping'
                     const isFlyingAway =
-                      isSelectedTile && flight?.phase === 'flying'
-                    const isOtherLocked = flight !== null && !isSelectedTile
+                      isSelectedSlot && flight?.phase === 'flying'
+                    const isEmptySlot = !slotTile || isFlyingAway
+                    const isOtherLocked = flight !== null && !isSelectedSlot
+
+                    if (isEmptySlot) {
+                      return (
+                        <div
+                          key={`empty-slot-${slotIdx}`}
+                          className="w-9 h-18 rounded-lg border border-dashed border-emerald-300/35 bg-black/20 transition-opacity duration-200"
+                        />
+                      )
+                    }
 
                     return (
                       <motion.button
-                        key={tile.id}
+                        key={slotTile.id}
                         type="button"
                         disabled={flight !== null}
                         whileHover={
-                          flight === null ? { y: -6, scale: 1.08 } : undefined
+                          flight === null ? { y: -4, scale: 1.06 } : undefined
                         }
-                        whileTap={flight === null ? { scale: 0.9 } : undefined}
+                        whileTap={flight === null ? { scale: 0.92 } : undefined}
                         animate={
                           isFlippingHere
                             ? {
                                 rotateY: [90, 0],
-                                scale: [1.05, 1.2, 1.15],
-                                y: -4,
+                                scale: [1.05, 1.18, 1.12],
+                                y: -3,
                               }
                             : {
                                 rotateY: 0,
@@ -277,22 +308,20 @@ export function BazaarModal({
                               }
                         }
                         transition={{ duration: 0.25, ease: 'easeOut' }}
-                        onClick={(e) => handleTileClick(idx, e)}
+                        onClick={(e) => handleSlotClick(slotIdx, slotTile, e)}
                         className={`relative group focus:outline-none rounded-lg ${
-                          isFlyingAway
-                            ? 'opacity-0 pointer-events-none'
-                            : isFlippingHere
-                              ? flight?.matched
-                                ? 'z-20 ring-2 ring-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.85)]'
-                                : 'z-20 ring-2 ring-rose-400 shadow-[0_0_18px_rgba(251,113,133,0.75)]'
-                              : isOtherLocked
-                                ? 'opacity-55 cursor-default'
-                                : 'cursor-pointer'
+                          isFlippingHere
+                            ? flight?.matched
+                              ? 'z-20 ring-2 ring-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.85)]'
+                              : 'z-20 ring-2 ring-rose-400 shadow-[0_0_18px_rgba(251,113,133,0.75)]'
+                            : isOtherLocked
+                              ? 'opacity-60 cursor-default'
+                              : 'cursor-pointer'
                         }`}
                       >
                         <DominoTile
-                          top={tile.a}
-                          bottom={tile.b}
+                          top={slotTile.a}
+                          bottom={slotTile.b}
                           theme={tileTheme}
                           size="sm"
                           faceDown={!isFlippingHere}
