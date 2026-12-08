@@ -481,6 +481,7 @@ export function App() {
   }
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
   const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all')
+  const [lobbyFocusMode, setLobbyFocusMode] = useState<'quick' | 'private'>('quick')
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
     user?.id ?? user?.username,
@@ -970,7 +971,7 @@ export function App() {
             </div>
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-extrabold text-white flex items-center gap-1.5 min-w-0">
-                <span className="truncate">{user?.username}</span>
+                <span className="truncate">{((user?.username ?? '').replace(/[^a-zA-Z0-9\u0259\u018f\u0131\u0130\u00f6\u00d6\u00fc\u00dc\u00e7\u00c7\u015f\u015e\u011f\u011e_-]/g, '').length >= 2 ? user?.username : 'Oyun\u00e7u')}</span>
                 {user?.isGuest && (
                   <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
                     Guest
@@ -1031,7 +1032,7 @@ export function App() {
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto p-4 space-y-5">
-        <AnimatePresence mode="wait">
+        <AnimatePresence initial={false}>
           {screen === 'home' && (() => {
             const activeVariantObj =
               DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]
@@ -1331,6 +1332,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        setLobbyFocusMode('quick')
                         setLobbyError(null)
                         setScreen('online-lobby')
                       }}
@@ -1363,6 +1365,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        setLobbyFocusMode('private')
                         setLobbyError(null)
                         setScreen('online-lobby')
                       }}
@@ -1471,7 +1474,7 @@ export function App() {
                     </button>
                   </div>
 
-                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3">
+                  <div className={`rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition ${lobbyFocusMode === 'private' ? 'ring-2 ring-amber-400/75 shadow-[0_0_26px_rgba(251,191,36,0.18)]' : ''}`}>
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
                         <Plus className="w-6 h-6" />
