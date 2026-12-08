@@ -450,6 +450,9 @@ export function App() {
   const [lobbyError, setLobbyError] = useState<string | null>(null)
   const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
   const [shopNotice, setShopNotice] = useState<string | null>(null)
+  const [shopFilter, setShopFilter] = useState<'all' | 'tables' | 'tiles'>('all')
+  const [previewTableId, setPreviewTableId] = useState<string | null>(null)
+  const [previewTileId, setPreviewTileId] = useState<string | null>(null)
   const [accountEditField, setAccountEditField] = useState<
     'username' | 'email' | 'password' | null
   >(null)
@@ -1810,26 +1813,90 @@ export function App() {
 
           {screen === 'customize' && (() => {
             const hasRewards = getHasClaimableRewards()
+
+            const getTableSurfaceStyle = (id: string, idx: number) => {
+              const key = id.toLowerCase()
+              if (key.includes('emerald') || key.includes('green') || idx === 0) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #16805d 0%, #0a4d38 65%, #04291e 100%)',
+                  rail: '#d97706',
+                  accent: '#34d399',
+                }
+              }
+              if (key.includes('dark') || key.includes('casino') || idx === 1) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #1e293b 0%, #0f172a 68%, #020617 100%)',
+                  rail: '#eab308',
+                  accent: '#38bdf8',
+                }
+              }
+              if (key.includes('royal') || key.includes('velvet') || key.includes('purple') || idx === 2) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #6d28d9 0%, #3b0764 68%, #1e0338 100%)',
+                  rail: '#fbbf24',
+                  accent: '#c084fc',
+                }
+              }
+              if (key.includes('crimson') || key.includes('red') || idx === 3) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #b91c1c 0%, #7f1d1d 68%, #3b0707 100%)',
+                  rail: '#f59e0b',
+                  accent: '#fca5a5',
+                }
+              }
+              if (key.includes('wood') || key.includes('classic') || idx === 4) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #92400e 0%, #5c2808 68%, #2e1203 100%)',
+                  rail: '#fcd34d',
+                  accent: '#fdba74',
+                }
+              }
+              return {
+                felt: 'radial-gradient(circle at 50% 35%, #27272a 0%, #18181b 68%, #09090b 100%)',
+                rail: '#fbbf24',
+                accent: '#fde68a',
+              }
+            }
+
+            const stageTableIdx = Math.max(
+              0,
+              TABLE_THEMES.findIndex((x) => x.id === (previewTableId ?? tableTheme))
+            )
+            const stageTableObj = TABLE_THEMES[stageTableIdx] ?? TABLE_THEMES[0]
+            const stageTablePrice = stageTableIdx <= 1 ? 0 : stageTableIdx * 150
+            const stageTableUnlocked =
+              stageTablePrice === 0 || economy.unlockedTables.includes(stageTableObj.id)
+            const stageTableStyle = getTableSurfaceStyle(stageTableObj.id, stageTableIdx)
+
+            const stageTileIdx = Math.max(
+              0,
+              TILE_THEMES.findIndex((x) => x.id === (previewTileId ?? tileTheme))
+            )
+            const stageTileObj = TILE_THEMES[stageTileIdx] ?? TILE_THEMES[0]
+            const stageTilePrice = stageTileIdx <= 1 ? 0 : stageTileIdx * 120
+            const stageTileUnlocked =
+              stageTilePrice === 0 || economy.unlockedTiles.includes(stageTileObj.id)
+
             return (
               <motion.div
                 key="customize"
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.12 }}
+                transition={{ duration: 0.14 }}
                 className="space-y-4"
               >
                 {/* Mağaza Üst Balans Paneli */}
-                <div className="rounded-3xl bg-gradient-to-r from-[#0e4d3b] to-[#06241b] border border-amber-400/35 p-4 flex items-center justify-between gap-3 shadow-lg">
+                <div className="rounded-3xl bg-gradient-to-r from-[#115a45] via-[#09382a] to-[#041d15] border border-amber-400/40 p-4 flex items-center justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)]">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-400/45 text-amber-300 flex items-center justify-center shrink-0">
-                      <Coins className="w-6 h-6" />
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-300 to-amber-500 text-[#041d15] flex items-center justify-center shadow-md shrink-0">
+                      <Coins className="w-6 h-6 stroke-[2.3]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-black text-white">
+                      <div className="text-[11px] font-extrabold text-emerald-200/80">
                         {t('customize_shop')}
                       </div>
-                      <div className="text-sm font-black text-amber-300 tabular-nums">
+                      <div className="text-xl font-black text-amber-300 tabular-nums leading-tight">
                         {economy.coins.toLocaleString()} Qəpik
                       </div>
                     </div>
@@ -1838,9 +1905,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setScreen('quests')}
-                    className="relative px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] font-black text-xs flex items-center gap-1.5 shadow transition active:scale-95 shrink-0 cursor-pointer"
+                    className="relative px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-300 to-amber-500 hover:brightness-105 text-[#041d15] font-black text-xs flex items-center gap-1.5 shadow transition active:scale-95 shrink-0 cursor-pointer"
                   >
-                    <Gift className="w-3.5 h-3.5" />
+                    <Gift className="w-4 h-4" />
                     <span>Qəpik Qazan</span>
                     {hasRewards && (
                       <span className="w-2 h-2 rounded-full bg-rose-600 animate-ping" />
@@ -1848,185 +1915,356 @@ export function App() {
                   </button>
                 </div>
 
-                {shopNotice && (
-                  <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-rose-200">
-                    <span>{shopNotice}</span>
+                {/* Canlı Masa & Daş Səhnəsi (Live Interactive Preview) */}
+                <div className="rounded-3xl bg-[#07261d] border border-white/15 p-3.5 shadow-xl space-y-3">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Canlı Səhnə Önizləməsi</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-200/80 truncate max-w-[55%]">
+                      {stageTableObj.name} • {stageTileObj.name}
+                    </span>
+                  </div>
+
+                  <div
+                    className="relative h-36 rounded-2xl p-2 shadow-inner overflow-hidden flex items-center justify-center"
+                    style={{
+                      background: stageTableStyle.felt,
+                      border: `2.5px solid ${stageTableStyle.rail}`,
+                    }}
+                  >
+                    {/* Inner Felt Line */}
+                    <div
+                      className="absolute inset-2 rounded-xl pointer-events-none opacity-45"
+                      style={{ border: `1px dashed ${stageTableStyle.accent}` }}
+                    />
+
+                    {/* Live Domino Pair on Felt */}
+                    <div className="relative z-10 flex items-center gap-2.5 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]">
+                      <div className="-rotate-6 scale-95">
+                        <DominoTile top={6} bottom={6} theme={stageTileObj.id} size="md" />
+                      </div>
+                      <div className="rotate-6 scale-95">
+                        <DominoTile top={6} bottom={5} theme={stageTileObj.id} size="md" />
+                      </div>
+                    </div>
+
+                    {/* Preview Lock Pill if either item is locked */}
+                    {(!stageTableUnlocked || !stageTileUnlocked) && (
+                      <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/70 border border-amber-400/50 text-[10px] font-black text-amber-300 flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        <span>Sınaq Baxışı</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quick Unlock CTA when previewing a locked item */}
+                  {!stageTableUnlocked && (
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-black/40 border border-amber-400/35">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {stageTableObj.name} ({stageTablePrice} Qəpik)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopNotice(null)
+                          const res = unlockShopItem('table', stageTableObj.id, stageTablePrice)
+                          if (res.ok) {
+                            setTableTheme(stageTableObj.id)
+                            setPreviewTableId(null)
+                          } else {
+                            setShopNotice(
+                              `"${stageTableObj.name}" üçün ${stageTablePrice} Qəpik lazımdır!`
+                            )
+                          }
+                        }}
+                        className="shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#041d15] text-xs font-black cursor-pointer"
+                      >
+                        Masaya Sahib Ol
+                      </button>
+                    </div>
+                  )}
+
+                  {!stageTileUnlocked && (
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-black/40 border border-amber-400/35">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {stageTileObj.name} ({stageTilePrice} Qəpik)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopNotice(null)
+                          const res = unlockShopItem('tile', stageTileObj.id, stageTilePrice)
+                          if (res.ok) {
+                            setTileTheme(stageTileObj.id)
+                            setPreviewTileId(null)
+                          } else {
+                            setShopNotice(
+                              `"${stageTileObj.name}" üçün ${stageTilePrice} Qəpik lazımdır!`
+                            )
+                          }
+                        }}
+                        className="shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#041d15] text-xs font-black cursor-pointer"
+                      >
+                        Daşı Aç
+                      </button>
+                    </div>
+                  )}
+
+                  {shopNotice && (
+                    <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-rose-200">
+                      <span>{shopNotice}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopNotice(null)
+                          setScreen('quests')
+                        }}
+                        className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 text-[#041d15] text-[11px] font-black cursor-pointer"
+                      >
+                        Tapşırıqlara Get
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Kateqoriya Filtrləri */}
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-white/10">
+                  {[
+                    { id: 'all' as const, label: 'Hamısı' },
+                    { id: 'tables' as const, label: 'Oyun Masaları' },
+                    { id: 'tiles' as const, label: 'Domino Daşları' },
+                  ].map((tab) => (
                     <button
+                      key={tab.id}
                       type="button"
-                      onClick={() => {
-                        setShopNotice(null)
-                        setScreen('quests')
-                      }}
-                      className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 text-[#052219] text-[11px] font-black cursor-pointer"
+                      onClick={() => setShopFilter(tab.id)}
+                      className={`py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                        shopFilter === tab.id
+                          ? 'bg-amber-400 text-[#041d15] shadow'
+                          : 'text-emerald-200/75 hover:text-white'
+                      }`}
                     >
-                      Tapşırıqlara Get
+                      {tab.label}
                     </button>
+                  ))}
+                </div>
+
+                {/* Oyun Masaları (TABLE_THEMES) */}
+                {(shopFilter === 'all' || shopFilter === 'tables') && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+                        Oyun Masaları
+                      </h3>
+                      <span className="text-[11px] text-emerald-200/65 font-bold">
+                        Toxunaraq sınayın və ya açın
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {TABLE_THEMES.map((tbl, idx) => {
+                        const price = idx <= 1 ? 0 : idx * 150
+                        const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
+                        const selected = tableTheme === tbl.id
+                        const isPreviewing = previewTableId === tbl.id
+                        const surf = getTableSurfaceStyle(tbl.id, idx)
+
+                        return (
+                          <div
+                            key={tbl.id}
+                            onClick={() => {
+                              setShopNotice(null)
+                              if (unlocked) {
+                                setTableTheme(tbl.id)
+                                setPreviewTableId(null)
+                              } else {
+                                setPreviewTableId(tbl.id)
+                              }
+                            }}
+                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex flex-col justify-between gap-2.5 ${
+                              selected
+                                ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
+                                : isPreviewing
+                                  ? 'bg-[#0b3e2f] border-sky-400/70'
+                                  : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
+                            }`}
+                          >
+                            {/* Miniature Felt Table Surface */}
+                            <div
+                              className="w-full h-16 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner"
+                              style={{
+                                background: surf.felt,
+                                border: `2px solid ${surf.rail}`,
+                              }}
+                            >
+                              <div
+                                className="absolute inset-1.5 rounded-xl pointer-events-none opacity-45"
+                                style={{ border: `1px dashed ${surf.accent}` }}
+                              />
+
+                              <div className="flex items-center gap-1 opacity-90">
+                                <span className="w-3.5 h-5 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow" />
+                                <span className="w-3.5 h-5 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow" />
+                              </div>
+
+                              {!unlocked && (
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 border border-amber-400/50 flex items-center justify-center">
+                                  <Lock className="w-3 h-3 text-amber-300" />
+                                </div>
+                              )}
+
+                              {selected && unlocked && (
+                                <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[9px] font-black shadow">
+                                  Aktiv
+                                </span>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="text-xs font-black text-white truncate">
+                                {tbl.name}
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between gap-1">
+                                {unlocked ? (
+                                  <span className="text-[11px] font-extrabold text-emerald-300">
+                                    {price === 0 ? 'Pulsuz' : 'Açıqdır'}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
+                                      <Coins className="w-3 h-3" />
+                                      {price} Qəpik
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        setShopNotice(null)
+                                        const res = unlockShopItem('table', tbl.id, price)
+                                        if (res.ok) {
+                                          setTableTheme(tbl.id)
+                                          setPreviewTableId(null)
+                                        } else {
+                                          setPreviewTableId(tbl.id)
+                                          setShopNotice(
+                                            `"${tbl.name}" üçün ${price} Qəpik lazımdır!`
+                                          )
+                                        }
+                                      }}
+                                      className="text-[10px] font-black px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#041d15] cursor-pointer"
+                                    >
+                                      Aç
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 )}
 
-                {/* Oyun Masaları (TABLE_THEMES) */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between px-0.5">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-                      Oyun Masaları
-                    </h3>
-                    <span className="text-[11px] text-emerald-200/65 font-bold">
-                      Qəpik ilə VIP masaları açın
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {TABLE_THEMES.map((tbl, idx) => {
-                      const price = idx <= 1 ? 0 : idx * 150
-                      const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
-                      const selected = tableTheme === tbl.id
-
-                      return (
-                        <button
-                          key={tbl.id}
-                          type="button"
-                          onClick={() => {
-                            setShopNotice(null)
-                            if (unlocked) {
-                              setTableTheme(tbl.id)
-                              return
-                            }
-                            const res = unlockShopItem('table', tbl.id, price)
-                            if (res.ok) {
-                              setTableTheme(tbl.id)
-                            } else {
-                              setShopNotice(
-                                `"${tbl.name}" üçün ${price} Qəpik lazımdır!`
-                              )
-                            }
-                          }}
-                          className={`p-3 rounded-3xl border text-left transition cursor-pointer flex flex-col justify-between gap-2.5 ${
-                            selected
-                              ? 'bg-[#0c4635] border-amber-400 shadow-[0_6px_20px_rgba(251,191,36,0.2)]'
-                              : 'bg-[#093629]/85 hover:bg-[#0c4434] border-white/10'
-                          }`}
-                        >
-                          <div
-                            className={`w-full h-14 rounded-2xl bg-gradient-to-br ${tbl.gradient} border ${tbl.border} flex items-center justify-center relative overflow-hidden`}
-                          >
-                            {!unlocked && (
-                              <div className="absolute inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center">
-                                <Lock className="w-5 h-5 text-amber-300" />
-                              </div>
-                            )}
-                            {selected && unlocked && (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black">
-                                Aktiv
-                              </span>
-                            )}
-                          </div>
-
-                          <div>
-                            <div className="text-xs font-black text-white truncate">
-                              {tbl.name}
-                            </div>
-                            <div className="mt-1 flex items-center justify-between">
-                              {unlocked ? (
-                                <span className="text-[10px] font-extrabold text-emerald-300">
-                                  {price === 0 ? 'Pulsuz' : 'Açıqır'}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                  <Coins className="w-3 h-3" />
-                                  {price} Qəpik
-                                </span>
-                              )}
-
-                              {!unlocked && (
-                                <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-400 text-[#052219]">
-                                  Aç
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
                 {/* Domino Daşları (TILE_THEMES) */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between px-0.5">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
-                      Domino Daşları
-                    </h3>
-                    <span className="text-[11px] text-emerald-200/65 font-bold">
-                      Xüsusi kolleksiya
-                    </span>
-                  </div>
+                {(shopFilter === 'all' || shopFilter === 'tiles') && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+                        Domino Daşları
+                      </h3>
+                      <span className="text-[11px] text-emerald-200/65 font-bold">
+                        Xüsusi kolleksiya
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {TILE_THEMES.map((th, idx) => {
-                      const price = idx <= 1 ? 0 : idx * 120
-                      const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
-                      const selected = tileTheme === th.id
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {TILE_THEMES.map((th, idx) => {
+                        const price = idx <= 1 ? 0 : idx * 120
+                        const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
+                        const selected = tileTheme === th.id
+                        const isPreviewing = previewTileId === th.id
 
-                      return (
-                        <button
-                          key={th.id}
-                          type="button"
-                          onClick={() => {
-                            setShopNotice(null)
-                            if (unlocked) {
-                              setTileTheme(th.id)
-                              return
-                            }
-                            const res = unlockShopItem('tile', th.id, price)
-                            if (res.ok) {
-                              setTileTheme(th.id)
-                            } else {
-                              setShopNotice(
-                                `"${th.name}" üçün ${price} Qəpik lazımdır!`
-                              )
-                            }
-                          }}
-                          className={`p-3 rounded-3xl border text-left transition cursor-pointer flex items-center gap-3 ${
-                            selected
-                              ? 'bg-[#0c4635] border-amber-400 shadow-[0_6px_20px_rgba(251,191,36,0.2)]'
-                              : 'bg-[#093629]/85 hover:bg-[#0c4434] border-white/10'
-                          }`}
-                        >
-                          <div className="relative shrink-0 pointer-events-none">
-                            <DominoTile top={6} bottom={6} theme={th.id} size="lg" />
-                            {!unlocked && (
-                              <div className="absolute inset-0 rounded-lg bg-black/55 flex items-center justify-center">
-                                <Lock className="w-4 h-4 text-amber-300" />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-black text-white truncate">
-                              {th.name}
-                            </div>
-                            <div className="mt-1">
-                              {selected && unlocked ? (
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-amber-400 text-[#052219] text-[10px] font-black">
-                                  Seçilib
-                                </span>
-                              ) : unlocked ? (
-                                <span className="text-[10px] font-extrabold text-emerald-300">
-                                  {price === 0 ? 'Pulsuz' : 'Açıqır'}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                  <Coins className="w-3 h-3" />
-                                  {price}
-                                </span>
+                        return (
+                          <div
+                            key={th.id}
+                            onClick={() => {
+                              setShopNotice(null)
+                              if (unlocked) {
+                                setTileTheme(th.id)
+                                setPreviewTileId(null)
+                              } else {
+                                setPreviewTileId(th.id)
+                              }
+                            }}
+                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex items-center gap-3 ${
+                              selected
+                                ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
+                                : isPreviewing
+                                  ? 'bg-[#0b3e2f] border-sky-400/70'
+                                  : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
+                            }`}
+                          >
+                            <div className="relative shrink-0 pointer-events-none">
+                              <DominoTile top={6} bottom={6} theme={th.id} size="sm" />
+                              {!unlocked && (
+                                <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center">
+                                  <Lock className="w-2.5 h-2.5 text-amber-300" />
+                                </div>
                               )}
                             </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-black text-white truncate">
+                                {th.name}
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between gap-1">
+                                {selected && unlocked ? (
+                                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[10px] font-black">
+                                    Seçilib
+                                  </span>
+                                ) : unlocked ? (
+                                  <span className="text-[11px] font-extrabold text-emerald-300">
+                                    {price === 0 ? 'Pulsuz' : 'Açıqdır'}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
+                                      <Coins className="w-3 h-3" />
+                                      {price}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        setShopNotice(null)
+                                        const res = unlockShopItem('tile', th.id, price)
+                                        if (res.ok) {
+                                          setTileTheme(th.id)
+                                          setPreviewTileId(null)
+                                        } else {
+                                          setPreviewTileId(th.id)
+                                          setShopNotice(
+                                            `"${th.name}" üçün ${price} Qəpik lazımdır!`
+                                          )
+                                        }
+                                      }}
+                                      className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#041d15] cursor-pointer"
+                                    >
+                                      Aç
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                        </button>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </motion.div>
             )
           })()}
