@@ -433,7 +433,7 @@ export function App() {
     setDominoVariant,
     toggleSound,
     economy,
-    gamePrefs, updateGamePrefs, getHasClaimableRewards,
+    getHasClaimableRewards,
     unlockShopItem,
     updateUsername,
     updateEmail,
@@ -3661,110 +3661,7 @@ export function App() {
               <div className="text-center text-[10px] font-bold text-emerald-200/45 pt-1">
                 DOMINO PRO • Baku Edition • v2.4
               </div>
-            
-              <div className="rounded-3xl bg-[#093629]/95 border border-amber-400/35 p-4 space-y-3 shadow-lg">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-300">
-                    Oyunu Fərdiləşdir
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setScreen('customize')}
-                    className="px-2.5 py-1 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black cursor-pointer"
-                  >
-                    Masa & Daş Seç
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateGamePrefs({ soundEnabled: !gamePrefs.soundEnabled })
-                    }
-                    className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                      gamePrefs.soundEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-black/35 border-white/10 text-white/60'
-                    }`}
-                  >
-                    <span>Daş Səsi</span>
-                    <span>{gamePrefs.soundEnabled ? 'Açıq' : 'Bağlı'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateGamePrefs({ hapticsEnabled: !gamePrefs.hapticsEnabled })
-                    }
-                    className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                      gamePrefs.hapticsEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-black/35 border-white/10 text-white/60'
-                    }`}
-                  >
-                    <span>Vibrasiya</span>
-                    <span>{gamePrefs.hapticsEnabled ? 'Açıq' : 'Bağlı'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateGamePrefs({ showHints: !gamePrefs.showHints })
-                    }
-                    className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                      gamePrefs.showHints
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-black/35 border-white/10 text-white/60'
-                    }`}
-                  >
-                    <span>Gediş İpucu</span>
-                    <span>{gamePrefs.showHints ? 'Açıq' : 'Bağlı'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateGamePrefs({ autoDrawPass: !gamePrefs.autoDrawPass })
-                    }
-                    className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                      gamePrefs.autoDrawPass
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-black/35 border-white/10 text-white/60'
-                    }`}
-                  >
-                    <span>Avto Bazar</span>
-                    <span>{gamePrefs.autoDrawPass ? 'Açıq' : 'Bağlı'}</span>
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="text-[11px] font-bold text-emerald-200/80">
-                    Əldəki Daşların Ölçüsü
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[
-                      { id: 'compact' as const, label: 'Kompakt' },
-                      { id: 'normal' as const, label: 'Normal' },
-                      { id: 'large' as const, label: 'Böyük' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => updateGamePrefs({ handScale: opt.id })}
-                        className={`py-1.5 rounded-xl text-xs font-black border cursor-pointer ${
-                          gamePrefs.handScale === opt.id
-                            ? 'bg-amber-400 text-[#041d15] border-amber-300'
-                            : 'bg-black/35 text-emerald-100 border-white/10'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-</motion.div>
+            </motion.div>
           )}
         </AnimatePresence>
       </main>
