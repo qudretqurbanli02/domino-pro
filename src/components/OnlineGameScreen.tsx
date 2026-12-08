@@ -1687,9 +1687,9 @@ export function OnlineGameScreen({
 
   return (
     <div
-      className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
+      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2 sm:p-3.5 select-none`}
     >
-      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
+      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
         <button
           type="button"
           onClick={requestLeaveMatch}
@@ -1750,7 +1750,7 @@ export function OnlineGameScreen({
       </div>
 
       {/* Canlı Rəqib Paneli */}
-      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
+      <div className="max-w-4xl w-full mx-auto mt-1 flex flex-col items-center relative shrink-0">
         <div className="absolute -bottom-9 z-40">
           <OpponentReactionBubble
             emojiId={activeOppEmoji?.id ?? null}
@@ -1760,7 +1760,7 @@ export function OnlineGameScreen({
         </div>
 
         <div
-          className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
+          className={`flex items-center gap-2 px-3.5 h-7 shrink-0 rounded-full border mb-1 transition-colors ${
             dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
@@ -1776,7 +1776,7 @@ export function OnlineGameScreen({
           </span>
         </div>
 
-        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5 min-h-[76px] items-center">
+        <div className="flex justify-center items-center gap-1 max-w-full h-[76px] shrink-0 overflow-hidden">
           {displayedOppTiles.map((tile, idx) => (
             <motion.div
               key={tile.id ?? idx}
@@ -1866,7 +1866,7 @@ export function OnlineGameScreen({
         )}
       </AnimatePresence>
 
-      <div className="relative flex-1 min-h-0 flex flex-col">
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
         <GameBoard
           rootTile={gs.rootTile}
           leftArm={gs.leftArm}
@@ -2061,8 +2061,8 @@ export function OnlineGameScreen({
       )}
 
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
-      <div className="max-w-4xl w-full mx-auto">
-        <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
+      <div className="max-w-4xl w-full mx-auto shrink-0">
+        <div className="flex items-center justify-between gap-1.5 h-10 shrink-0 mb-1 px-1">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
@@ -2088,7 +2088,7 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {canRequestFriendUndo && (
               <button
                 type="button"
@@ -2167,7 +2167,7 @@ export function OnlineGameScreen({
           </div>
         </div>
 
-        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto min-h-[114px] w-full`}>
+        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto overflow-y-hidden h-[116px] shrink-0 w-full`}>
           {displayedMyHand.map((tile) => {
             const playable =
               isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)

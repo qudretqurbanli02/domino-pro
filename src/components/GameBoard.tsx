@@ -101,10 +101,10 @@ export function GameBoard({
     <div
       className={`flex-1 min-h-0 max-w-4xl w-full mx-auto my-1.5 rounded-3xl border-2 ${tableBorderClass} bg-black/25 backdrop-blur-xs relative overflow-hidden flex flex-col`}
     >
-      {/* Top Status & Zoom Controls */}
-      <div className="shrink-0 flex items-center justify-between px-3 pt-2 pb-1 z-10 gap-2">
+      {/* Top Status & Zoom Controls — Sabit hündürlük (h-10 shrink-0) */}
+      <div className="h-10 shrink-0 flex items-center justify-between px-3 pt-1.5 pb-1 z-10 gap-2">
         <div
-          className={`px-3 py-1 rounded-full text-[11px] font-bold border transition ${
+          className={`min-w-0 truncate whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
             isPlayerTurn
               ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
               : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
@@ -113,7 +113,7 @@ export function GameBoard({
           {statusBanner}
         </div>
 
-        <div className="flex items-center gap-1 bg-black/40 border border-white/10 rounded-xl p-1">
+        <div className="shrink-0 flex items-center gap-1 bg-black/40 border border-white/10 rounded-xl p-1">
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))}

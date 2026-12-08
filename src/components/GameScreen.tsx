@@ -158,12 +158,14 @@ function readSavedBotMatch(): StoredBotGameState | null {
       !Array.isArray(parsed.playerHand) ||
       !Array.isArray(parsed.opponentHand)
     ) {
-      window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+      window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
       return null
     }
     return parsed
   } catch {
-    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
     return null
   }
 }
@@ -171,7 +173,8 @@ function readSavedBotMatch(): StoredBotGameState | null {
 function clearSavedBotMatch() {
   if (typeof window === 'undefined') return
   try {
-    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY); window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.sessionStorage.removeItem(BOT_MATCH_STORAGE_KEY)
+    window.localStorage.removeItem(BOT_MATCH_STORAGE_KEY)
   } catch {
     // ignore storage errors
   }
@@ -242,7 +245,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('shuffling')
   const [flyingTarget, setFlyingTarget] = useState<{
     id: number
-    to: 'player' | 'opponent' | 'bazaar' | 'bazaar'
+    to: 'player' | 'opponent' | 'bazaar'
   } | null>(null)
   const [undealtCount, setUndealtCount] = useState(28)
   const [visibleBazaarCount, setVisibleBazaarCount] = useState(0)
@@ -680,7 +683,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       }
 
       if (nextPlayerHand.length === 0) {
-                finishRound(
+        finishRound(
           'player',
           'domino',
           nextPlayerHand,
@@ -691,7 +694,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         return
       }
       if (nextOpponentHand.length === 0) {
-                finishRound(
+        finishRound(
           'opponent',
           'domino',
           nextPlayerHand,
@@ -1102,7 +1105,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           : roundSummary
             ? t('round_over')
             : turn === 'opponent'
-              ? t('bot_thinking')
+              ? t('bot_thinking', 'Rəqib düşünür...')
               : validDropSides.length > 0
                 ? t('choose_side_hint')
                 : playerCanMove
@@ -1161,70 +1164,75 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   return (
     <div
-      className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
+      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2 sm:p-3.5 select-none`}
     >
-      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
+      {/* Yuxarı Panel — Sabit hündürlük (h-11 shrink-0) */}
+      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
         <button
           type="button"
           onClick={requestLeaveBotMatch}
-          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
+          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer shrink-0"
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
           <span className="hidden sm:inline">{t('back_home')}</span>
         </button>
 
-        <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-2xl bg-black/45 border border-amber-400/30">
-          <div className="text-center">
-            <div className="text-[10px] text-emerald-300 font-bold">SİZ</div>
-            <div className="text-sm font-black text-white">{playerScore}</div>
+        <div className="flex items-center gap-2.5 sm:gap-3 px-3 py-1 rounded-2xl bg-black/45 border border-amber-400/30 shrink-0">
+          <div className="text-center min-w-[26px]">
+            <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
+            <div className="text-sm font-black text-white leading-tight">{playerScore}</div>
           </div>
 
           <div className="px-2.5 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-center">
-            <div className="text-[10px] font-extrabold text-amber-300">
+            <div className="text-[10px] font-extrabold text-amber-300 whitespace-nowrap leading-tight">
               {t('round_num')} {roundNumber} • {variantCfg.shortLabel}
             </div>
-            <div className="text-[9px] text-emerald-100/75">
+            <div className="text-[9px] text-emerald-100/75 whitespace-nowrap leading-tight">
               Hədəf: {variantCfg.targetScore} • {t(`diff_${botDifficulty}`)}
             </div>
           </div>
 
-          <div className="text-center">
-            <div className="text-[10px] text-rose-300 font-bold">BOT</div>
-            <div className="text-sm font-black text-white">{opponentScore}</div>
+          <div className="text-center min-w-[26px]">
+            <div className="text-[10px] text-rose-300 font-bold leading-tight">BOT</div>
+            <div className="text-sm font-black text-white leading-tight">{opponentScore}</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {dealPhase === 'ready' && !roundSummary && turn === 'player' && (
-            <div
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap ${
-                botTurnSecondsLeft <= 10
+        <div className="flex items-center justify-end gap-1.5 shrink-0">
+          <div
+            className={`inline-flex items-center justify-center gap-1 min-w-[52px] px-2 py-1.5 rounded-xl text-xs font-black whitespace-nowrap ${
+              dealPhase === 'ready' && !roundSummary && turn === 'player'
+                ? botTurnSecondsLeft <= 10
                   ? 'bg-rose-600 text-white animate-pulse'
                   : 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>{botTurnSecondsLeft}s</span>
-            </div>
-          )}
+                : 'bg-black/35 border border-white/10 text-amber-300/85'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {dealPhase === 'ready' && !roundSummary && turn === 'player'
+                ? `${botTurnSecondsLeft}s`
+                : 'BOT'}
+            </span>
+          </div>
 
           <button
             type="button"
             onClick={toggleSound}
             className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
           >
-          {soundEnabled ? (
-            <Volume2 className="w-4 h-4" />
-          ) : (
-            <VolumeX className="w-4 h-4" />
-          )}
+            {soundEnabled ? (
+              <Volume2 className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
           </button>
         </div>
       </div>
 
-      {/* Rəqib (Bot) Paneli */}
-      <div className="max-w-4xl w-full mx-auto mt-1.5 flex flex-col items-center relative">
-        <div className="absolute -bottom-9 z-40">
+      {/* Rəqib (Bot) Paneli — Sabit hündürlük, sıçramasız */}
+      <div className="max-w-4xl w-full mx-auto mt-1 flex flex-col items-center relative shrink-0">
+        <div className="absolute -bottom-9 z-40 pointer-events-none">
           <OpponentReactionBubble
             emojiId={botReaction?.id ?? null}
             reactionKey={botReaction?.key ?? null}
@@ -1233,36 +1241,34 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
 
         <div
-          className={`flex items-center gap-2 px-3.5 py-1 rounded-full border mb-1.5 transition ${
+          className={`flex items-center gap-2 px-3.5 h-7 shrink-0 rounded-full border mb-1 transition-colors ${
             dealPhase === 'ready' && turn === 'opponent' && !roundSummary
               ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
               : 'bg-black/35 border-white/10'
           }`}
         >
-          <Bot className="w-3.5 h-3.5 text-amber-300" />
-          <span className="text-xs font-bold text-white">
+          <Bot className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="text-xs font-bold text-white whitespace-nowrap">
             Bot ({t(`diff_${botDifficulty}`)})
           </span>
-          <span className="text-[11px] text-amber-300 font-semibold">
-            • {opponentHand.length} {t('tiles_left')}
+          <span className="text-[11px] text-amber-300 font-semibold whitespace-nowrap">
+            - {opponentHand.length} {t('tiles_left')}
             {roundSummary && opponentHand.length > 0
               ? ` (${calculateHandPips(opponentHand)} xal)`
               : ''}
           </span>
         </div>
 
-        <div className="flex justify-center gap-1 overflow-x-auto max-w-full py-0.5 min-h-[76px] items-center">
+        <div className="flex justify-center items-center gap-1 max-w-full h-[76px] shrink-0 overflow-hidden">
           {opponentHand.map((tile) => (
             <motion.div
               key={tile.id}
-              layout
-              initial={{ opacity: 0, y: 28, scale: 0.75 }}
+              initial={{ opacity: 0, scale: 0.8 }}
               animate={{
                 opacity: 1,
-                y: 0,
                 scale: roundSummary ? 1.04 : 1,
               }}
-              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              transition={{ duration: 0.18 }}
               className={
                 roundSummary
                   ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
@@ -1308,7 +1314,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         )}
       </AnimatePresence>
 
-      <div className="relative flex-1 min-h-0 flex flex-col">
+      {/* Oyun Lövhəsi */}
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden my-1">
         <GameBoard
           rootTile={rootTile}
           leftArm={leftArm}
@@ -1390,7 +1397,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                     )
                   })}
 
-                                {dealPhase === 'dealing' && undealtCount === 0 && visibleBazaarCount < 14 && (
+                {dealPhase === 'dealing' && undealtCount === 0 && visibleBazaarCount < 14 && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     {Array.from({ length: 14 }).map((_, i) => {
                       const progress = i / 13
@@ -1468,9 +1475,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       {/* Geri Alınan Daşın Masadan Ələ Yavaş Uçuş Animasiyası */}
       {undoFlight && (
-
-
-      <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center">
           {undoFlight.botTile && (
             <motion.div
               key={`undo-bot-${undoFlight.botTile.id}`}
@@ -1526,46 +1531,47 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         </div>
       )}
 
-      {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
-      <div className="max-w-4xl w-full mx-auto">
-        <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
+      {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli — Tək sətirdə kilidli (h-10 shrink-0) */}
+      <div className="max-w-4xl w-full mx-auto shrink-0">
+        <div className="flex items-center justify-between gap-1.5 h-10 shrink-0 mb-1 px-1">
+          <div className="flex items-center gap-1.5 min-w-0 shrink">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
             </div>
-            <div>
-              <div className="text-xs font-bold text-white">{user?.username}</div>
-              <div className="text-[10px] text-amber-300">
-                {calculateHandPips(playerHand)} {t('pts')} • Hədəf:{' '}
-                {variantCfg.targetScore}
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">{user?.username}</div>
+              <div className="text-[10px] text-amber-300 whitespace-nowrap">
+                {calculateHandPips(playerHand)} {t('pts')} • {variantCfg.targetScore}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {dealPhase === 'ready' && !roundSummary && undoHistory.length > 0 && (
               <button
                 type="button"
                 disabled={undoFlight !== null}
                 onClick={handleUndoBotMove}
-                className="px-2.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                className="px-2 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
                 title="Son gedişi geri al"
               >
-                <Undo2 className="w-3.5 h-3.5" />
-                <span>Geri al</span>
+                <Undo2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden xs:inline sm:inline">Geri al</span>
               </button>
             )}
 
-            <EmojiPickerBar onSelectEmoji={handlePlayerSendEmoji} />
+            <div className="shrink-0">
+              <EmojiPickerBar onSelectEmoji={handlePlayerSendEmoji} />
+            </div>
 
             {mustDrawFromBazaar && (
               <button
                 type="button"
                 onClick={() => setIsBazaarOpen(true)}
-                className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg animate-bounce cursor-pointer"
+                className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Layers className="w-3.5 h-3.5" />
-                {t('draw_tile')} ({bazaar.length})
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('draw_tile')}</span>
               </button>
             )}
 
@@ -1578,10 +1584,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 <button
                   type="button"
                   onClick={handlePlayerPass}
-                  className="px-3 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  {t('pass_turn')}
+                  <SkipForward className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('pass_turn')}</span>
                 </button>
               )}
 
@@ -1591,13 +1597,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               onClick={() => {
                 if (mustDrawFromBazaar) setIsBazaarOpen(true)
               }}
-              className={`px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100 ${
+              className={`px-2 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100 shrink-0 whitespace-nowrap ${
                 mustDrawFromBazaar ? 'hover:border-amber-400/60 cursor-pointer' : ''
               }`}
             >
               {variantCfg.allowBazaarDraw ? (
-                <span className="relative inline-flex items-center gap-2">
-                  <span className="relative inline-flex items-center justify-center w-4 h-5">
+                <span className="relative inline-flex items-center gap-1.5">
+                  <span className="relative inline-flex items-center justify-center w-4 h-4">
                     {Array.from({
                       length: Math.min(
                         4,
@@ -1633,7 +1639,11 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${playerHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto min-h-[114px] w-full`}>
+        <div
+          ref={handRowRef}
+          data-player-hand="true"
+          className={`flex items-end ${playerHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-4 overflow-x-auto h-[112px] shrink-0 w-full`}
+        >
           {playerHand.map((tile) => {
             const playable =
               dealPhase === 'ready' &&
@@ -1648,15 +1658,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               <motion.div
                 key={tile.id}
                 data-hand-tile="true"
-                layout
                 initial={
                   isJustDrawn
                     ? { opacity: 1, x: 0, y: 0, scale: 1 }
                     : isReturning
                       ? { opacity: 1, y: -14, scale: 1.08 }
-                    : dealPhase === 'ready'
-                      ? { opacity: 1, scale: 1.04 }
-                      : { opacity: 0, y: -32, scale: 0.78 }
+                      : dealPhase === 'ready'
+                        ? { opacity: 1, scale: 1.04 }
+                        : { opacity: 0, y: -32, scale: 0.78 }
                 }
                 animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
@@ -1920,6 +1929,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </motion.div>
         </div>
       )}
+
       {showExitConfirm && !matchOver && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <motion.div
