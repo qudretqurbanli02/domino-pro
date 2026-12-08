@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X, Bot, Layers, RotateCcw, SkipForward, Sparkles, Trophy, Undo2, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Bot, Layers, RotateCcw, SkipForward, Sparkles, Trophy, Undo2, Volume2, VolumeX } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
@@ -214,7 +214,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   botMatchOverRef.current = matchOver
   const hasPushedBotHistoryRef = useRef(false)
   const [botTurnSecondsLeft, setBotTurnSecondsLeft] = useState(30)
-  void botTurnSecondsLeft
 
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
   const [undoFlight, setUndoFlight] = useState<BotUndoFlight | null>(null)
@@ -1142,43 +1141,85 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     <div
       className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
-      {/* Yuxarı Panel — DOMINO PRO Təmiz Başlıq (h-11 shrink-0) */}
-      {/* Yuxarı Panel — Mərkəzləşdirilmiş Hesab Tablosu */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
+      {/* Yuxarı Panel — Onlayn Ekranla Tam Eyni Quruluş */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0">
         <button
           type="button"
           onClick={requestLeaveBotMatch}
           aria-label={t('back_home')}
-          className="justify-self-start w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 flex items-center justify-center text-white/90 transition active:scale-95 cursor-pointer"
+          className="justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
         >
-          <X className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 text-amber-300" />
+          <span>Çıx</span>
         </button>
 
-        <div className="justify-self-center flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-black/40 border border-emerald-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.28)]">
-          <span className="text-xs font-bold text-emerald-100/90">Siz</span>
-          <span className="text-base font-black text-amber-300 tabular-nums leading-none">
-            {playerScore}
-          </span>
-          <span className="text-sm font-black text-white/45 leading-none">:</span>
-          <span className="text-xs font-bold text-emerald-100/90">Rəqib</span>
-          <span className="text-base font-black text-amber-300 tabular-nums leading-none">
-            {opponentScore}
-          </span>
+        <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
+          <div className="text-center min-w-[34px]">
+            <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
+            <div className="text-sm font-black text-white tabular-nums leading-tight">{playerScore}</div>
+          </div>
+
+          <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+            <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+              <circle
+                cx="24"
+                cy="24"
+                r="20"
+                fill="rgba(0, 0, 0, 0.35)"
+                stroke="rgba(255, 255, 255, 0.14)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="24"
+                cy="24"
+                r="20"
+                fill="none"
+                stroke={
+                  dealPhase === 'ready' && !roundSummary && botTurnSecondsLeft <= 10
+                    ? '#f43f5e'
+                    : turn === 'player'
+                      ? '#34d399'
+                      : '#fbbf24'
+                }
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={125.66}
+                strokeDashoffset={
+                  125.66 *
+                  (1 -
+                    (dealPhase === 'ready' && !roundSummary
+                      ? Math.max(0, Math.min(1, botTurnSecondsLeft / 30))
+                      : 1))
+                }
+                className="transition-[stroke-dashoffset,stroke] duration-500 ease-linear"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center leading-none pointer-events-none">
+              <span className="text-[8.5px] font-extrabold text-amber-200/90 tracking-tight">
+                {t('round_num')}
+              </span>
+              <span className="text-xs font-black text-white tabular-nums mt-0.5">
+                {roundNumber}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-center min-w-[34px]">
+            <div className="text-[10px] text-rose-300 font-bold leading-tight">RƏQİB</div>
+            <div className="text-sm font-black text-white tabular-nums leading-tight">{opponentScore}</div>
+          </div>
         </div>
 
-        <div className="justify-self-end flex items-center gap-1.5">
-          <span className="text-xs font-bold text-emerald-100/90 whitespace-nowrap px-1.5">
-            {t('round_num')} {roundNumber}
-          </span>
+        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={toggleSound}
-            className="w-8 h-8 rounded-full bg-black/35 hover:bg-black/55 border border-white/15 flex items-center justify-center text-emerald-200/90 transition cursor-pointer shrink-0"
+            className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
           >
             {soundEnabled ? (
-              <Volume2 className="w-3.5 h-3.5" />
+              <Volume2 className="w-4 h-4" />
             ) : (
-              <VolumeX className="w-3.5 h-3.5" />
+              <VolumeX className="w-4 h-4" />
             )}
           </button>
         </div>

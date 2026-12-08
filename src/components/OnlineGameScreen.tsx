@@ -1767,23 +1767,43 @@ export function OnlineGameScreen({
         </div>
 
         <div
-          className={`flex items-center gap-2 px-3.5 h-7 shrink-0 rounded-full border mb-1 transition-colors ${
+          className={`w-full flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl border transition-colors ${
             dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
-              ? 'bg-amber-400/20 border-amber-400/60 shadow-md'
-              : 'bg-black/35 border-white/10'
+              ? 'bg-amber-400/15 border-amber-400/55 shadow-md'
+              : 'bg-black/25 border-white/10'
           }`}
         >
-          <User className="w-3.5 h-3.5 text-amber-300" />
-          <span className="text-xs font-bold text-white">{oppName}</span>
-          <span className="text-[11px] text-amber-300 font-semibold">
-            • {displayedOppTiles.length} {t('tiles_left')}
-            {gs.roundSummary && displayedOppTiles.length > 0
-              ? ` (${calculateHandPips(displayedOppTiles)} xal)`
-              : ''}
-          </span>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-rose-500/25 border border-rose-400/45 text-amber-300 flex items-center justify-center">
+              <User className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">{oppName}</div>
+              <div className="text-[10px] text-amber-300 whitespace-nowrap">
+                {displayedOppTiles.length} {t('tiles_left')}
+                {gs.roundSummary && displayedOppTiles.length > 0
+                  ? ` • ${calculateHandPips(displayedOppTiles)} ${t('pts')}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
+                dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
+                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 animate-pulse'
+                  : 'bg-black/35 border-white/10 text-emerald-100/80'
+              }`}
+            >
+              {dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
+                ? 'Düşünür...'
+                : 'Onlayn'}
+            </span>
+          </div>
         </div>
 
-        <div className="flex justify-center items-center gap-1 max-w-full h-[64px] shrink-0 overflow-hidden">
+        <div className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible">
           {displayedOppTiles.map((tile, idx) => (
             <motion.div
               key={tile.id ?? idx}
