@@ -1642,7 +1642,7 @@ export function App() {
                     <span>
                       {myRank.nextTier
                         ? `${myRank.nextTier.minRating} ELO (${myRank.progressPercent}%)`
-                        : '2000+ ELO'}
+                        : `${PLAYER_RANKS[PLAYER_RANKS.length - 1].minRating}+ ELO`}
                     </span>
                   </div>
 

@@ -564,9 +564,38 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextWins = won ? current.wins + 1 : current.wins
     const nextLosses = !won ? current.losses + 1 : current.losses
     const nextStreak = won ? current.streak + 1 : 0
+    const activeScreen = get().screen
+    const activeDiff = get().botDifficulty
+    let winGain = 12
+    let lossPenalty = 14
+
+    if (activeScreen !== 'online-game') {
+      if (activeDiff === 'easy') {
+        winGain = 2
+        lossPenalty = 16
+      } else if (activeDiff === 'medium') {
+        winGain = 4
+        lossPenalty = 13
+      } else if (activeDiff === 'hard') {
+        winGain = 7
+        lossPenalty = 11
+      } else {
+        winGain = 10
+        lossPenalty = 9
+      }
+    }
+
+    if (current.rating >= 2900) {
+      winGain = Math.max(1, winGain - 3)
+      lossPenalty += 4
+    } else if (current.rating >= 2300) {
+      winGain = Math.max(2, winGain - 2)
+      lossPenalty += 2
+    }
+
     const nextRating = won
-      ? current.rating + 18
-      : Math.max(800, current.rating - 12)
+      ? current.rating + winGain
+      : Math.max(800, current.rating - lossPenalty)
 
     const updatedUser: UserProfile = {
       ...current,
