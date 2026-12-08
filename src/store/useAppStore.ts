@@ -577,6 +577,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (clean.length > 24) {
       return { error: 'İstifadəçi adı maksimum 24 simvol ola bilər.' }
     }
+    if (!/[a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ]/.test(clean)) {
+      return { error: 'İstifadəçi adında ən azı bir hərf və ya rəqəm olmalıdır.' }
+    }
     if (!/^[a-zA-Z0-9_.-]+$/.test(clean)) {
       return { error: 'Yalnız hərf, rəqəm və _ . - simvolları istifadə edin.' }
     }

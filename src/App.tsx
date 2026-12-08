@@ -966,7 +966,7 @@ export function App() {
             className="flex items-center gap-2.5 min-w-0 flex-1 text-left group cursor-pointer"
           >
             <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] font-black text-xs sm:text-sm flex items-center justify-center shadow-md ring-1 ring-amber-200/40 group-hover:scale-105 transition">
-              {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
+              {((user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ]/g, '').slice(0, 2).toUpperCase() || 'DP')}
             </div>
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-extrabold text-white flex items-center gap-1.5 min-w-0">
@@ -1074,14 +1074,7 @@ export function App() {
                           <Sparkles className="w-3 h-3 shrink-0" />
                           <span className="truncate">{activeVariantObj.title}</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setScreen('domino-types')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400 hover:text-[#052219] border border-amber-400/50 text-amber-200 text-[10px] font-black transition cursor-pointer shrink-0"
-                        >
-                          <Layers className="w-3 h-3" />
-                          <span>Növü Dəyiş</span>
-                        </button>
+
                       </div>
 
                       <div>
@@ -1167,7 +1160,7 @@ export function App() {
                   </div>
 
                   {/* Sürətli Sürüşdürmə (Horizontal Snap Carousel) */}
-                  <div className="flex gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
+                  <div className="flex gap-2 overflow-x-auto pb-0.5 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {DOMINO_VARIANTS.map((variant) => {
                       const active = dominoVariant === variant.id
                       return (
@@ -1288,7 +1281,7 @@ export function App() {
                             </span>
                           </div>
                           <div className="text-[11px] text-emerald-200/75 truncate">
-                            4 səviyyəli süni intellektlə reytinq oyunu
+                            4 səviyyəli AI ilə reytinq oyunu
                           </div>
                         </div>
                       </div>
