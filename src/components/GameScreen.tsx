@@ -1633,7 +1633,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div ref={handRowRef} className={`flex items-end ${playerHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto min-h-[114px] w-full`}>
+        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${playerHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto min-h-[114px] w-full`}>
           {playerHand.map((tile) => {
             const playable =
               dealPhase === 'ready' &&
@@ -1647,10 +1647,11 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             return (
               <motion.div
                 key={tile.id}
+                data-hand-tile="true"
                 layout
                 initial={
                   isJustDrawn
-                    ? { opacity: 0.9, x: 14, y: -6, scale: 1 }
+                    ? { opacity: 1, x: 0, y: 0, scale: 1 }
                     : isReturning
                       ? { opacity: 1, y: -14, scale: 1.08 }
                     : dealPhase === 'ready'

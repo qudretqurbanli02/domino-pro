@@ -31,55 +31,63 @@ interface FlightState {
   fadeOnLand: boolean
 }
 
-function computeHandEmptySlotTarget(
-  handEl: HTMLDivElement | null | undefined,
+function getHandContainer(
+  handContainerRef?: RefObject<HTMLDivElement | null>,
+): HTMLDivElement | null {
+  if (handContainerRef?.current) return handContainerRef.current
+  if (typeof document !== 'undefined') {
+    return document.querySelector('[data-player-hand="true"]')
+  }
+  return null
+}
+
+function computeExactNextSlot(
+  handEl: HTMLDivElement | null,
 ): { targetX: number; targetY: number; fadeOnLand: boolean } {
-  const tileW = 44
-  const tileH = 88
   const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 640
   const gap = isDesktop ? 10 : 8
 
   if (!handEl) {
     return {
-      targetX: Math.round(window.innerWidth / 2 - tileW / 2),
-      targetY: Math.round(window.innerHeight - tileH - 8),
+      targetX: Math.round(window.innerWidth - 64),
+      targetY: Math.round(window.innerHeight - 96),
       fadeOnLand: true,
     }
   }
 
-  const children = Array.from(handEl.children) as HTMLElement[]
-  const isOverflowing = handEl.scrollWidth > handEl.clientWidth + 2
-
-  if (isOverflowing) {
-    handEl.scrollLeft = handEl.scrollWidth
-  }
-
   const handRect = handEl.getBoundingClientRect()
-  const targetY = Math.round(handRect.bottom - 4 - tileH)
+  const tileNodes = Array.from(
+    handEl.querySelectorAll('[data-hand-tile="true"]'),
+  ) as HTMLElement[]
 
-  if (children.length === 0) {
+  if (tileNodes.length === 0) {
+    const defaultW = 44
+    const defaultH = 88
     return {
-      targetX: Math.round(handRect.left + handRect.width / 2 - tileW / 2),
-      targetY,
+      targetX: Math.round(handRect.left + handRect.width / 2 - defaultW / 2),
+      targetY: Math.round(handRect.bottom - 4 - defaultH),
       fadeOnLand: false,
     }
   }
 
-  const lastRect = children[children.length - 1].getBoundingClientRect()
-  const isCenteredDesktop = isDesktop && !isOverflowing && children.length <= 7
+  const lastTileEl = tileNodes[tileNodes.length - 1]
+  const lastRect = lastTileEl.getBoundingClientRect()
+  const tileW = Math.round(lastRect.width) || 44
+  const tileH = Math.round(lastRect.height) || 88
+
+  const isOverflowing = handEl.scrollWidth > handEl.clientWidth + 2
+  const isCenteredDesktop = isDesktop && !isOverflowing && tileNodes.length <= 7
   const rawNextLeft = isCenteredDesktop
     ? lastRect.right + gap - (tileW + gap) / 2
     : lastRect.right + gap
 
-  const maxLeft = Math.round(handRect.right - tileW - 8)
-  const minLeft = Math.round(handRect.left + 8)
-  const clampedX = Math.max(minLeft, Math.min(Math.round(rawNextLeft), maxLeft))
-  const overlapsExisting = rawNextLeft > maxLeft + 4
+  const maxVisibleLeft = Math.round(handRect.right - tileW - 6)
+  const wouldOverflowRight = rawNextLeft > maxVisibleLeft + 2
 
   return {
-    targetX: clampedX,
-    targetY,
-    fadeOnLand: overlapsExisting,
+    targetX: wouldOverflowRight ? maxVisibleLeft : Math.round(rawNextLeft),
+    targetY: Math.round(lastRect.bottom - tileH),
+    fadeOnLand: wouldOverflowRight,
   }
 }
 
@@ -121,7 +129,6 @@ export function BazaarModal({
     return () => clearTimers()
   }, [])
 
-  // 14 xanalı sabit 7x2 bazar düzülüşü
   const normalizedSlots: (DominoTileData | null)[] = (() => {
     const base: (DominoTileData | null)[] =
       slots && slots.length > 0 ? [...slots] : [...tiles]
@@ -141,13 +148,16 @@ export function BazaarModal({
     const realIdx = tiles.findIndex((t) => t.id === slotTile.id)
     if (realIdx < 0) return
 
+    const handEl = getHandContainer(handContainerRef)
+    if (handEl && handEl.scrollWidth > handEl.clientWidth + 2) {
+      handEl.scrollLeft = handEl.scrollWidth
+    }
+
     const matched = canPlayTile(slotTile, leftEnd, rightEnd)
     const rect = e.currentTarget.getBoundingClientRect()
     const startX = Math.round(rect.left + rect.width / 2 - 22)
     const startY = Math.round(rect.top + rect.height / 2 - 44)
-    const { targetX, targetY, fadeOnLand } = computeHandEmptySlotTarget(
-      handContainerRef?.current,
-    )
+    const initialTarget = computeExactNextSlot(handEl)
 
     setFlight({
       phase: 'flipping',
@@ -157,14 +167,29 @@ export function BazaarModal({
       matched,
       startX,
       startY,
-      targetX,
-      targetY,
-      fadeOnLand,
+      targetX: initialTarget.targetX,
+      targetY: initialTarget.targetY,
+      fadeOnLand: initialTarget.fadeOnLand,
     })
 
     flipTimerRef.current = window.setTimeout(() => {
       flipTimerRef.current = null
-      setFlight((prev) => (prev ? { ...prev, phase: 'flying' } : null))
+      const liveHand = getHandContainer(handContainerRef)
+      if (liveHand && liveHand.scrollWidth > liveHand.clientWidth + 2) {
+        liveHand.scrollLeft = liveHand.scrollWidth
+      }
+      const exactTarget = computeExactNextSlot(liveHand)
+      setFlight((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: 'flying',
+              targetX: exactTarget.targetX,
+              targetY: exactTarget.targetY,
+              fadeOnLand: exactTarget.fadeOnLand,
+            }
+          : null,
+      )
     }, 500)
 
     landTimerRef.current = window.setTimeout(() => {
@@ -199,7 +224,6 @@ export function BazaarModal({
               transition={{ type: 'spring', stiffness: 380, damping: 26 }}
               className="w-full max-w-md rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/50 p-4 sm:p-5 shadow-2xl"
             >
-              {/* Başlıq və Qalan Daş Sayı */}
               <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
@@ -235,7 +259,6 @@ export function BazaarModal({
                 </div>
               </div>
 
-              {/* Çevrilən daşın bildirişi */}
               {flight ? (
                 <motion.div
                   key={flight.tile.id}
@@ -264,7 +287,6 @@ export function BazaarModal({
                 )
               )}
 
-              {/* 14 Xanalı Sabit 7x2 Tor — Götürülən daşın yeri boş qalır */}
               <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-3">
                 <div className="grid grid-cols-7 gap-1.5 sm:gap-2 justify-items-center py-1">
                   {normalizedSlots.map((slotTile, slotIdx) => {
@@ -341,7 +363,6 @@ export function BazaarModal({
             </motion.div>
           </motion.div>
 
-          {/* Çevrilmiş daşın bazardan əldəki boş sıraya uçuşu */}
           {flight?.phase === 'flying' && (
             <div className="fixed inset-0 z-50 pointer-events-none">
               <motion.div
