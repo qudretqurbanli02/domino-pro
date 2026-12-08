@@ -1659,6 +1659,64 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         onClose={() => setIsBazaarOpen(false)}
       />
 
+      {/* Oyun Bağlananda Hər İki Oyunçunun Daşları və Cəmi */}
+      {roundSummary?.reason === 'blocked' && !showSummaryModal && (
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-3">
+          <motion.div
+            initial={{ scale: 0.85, opacity: 0, y: 12 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+            className="w-full max-w-md rounded-3xl bg-[#072e23]/95 border-2 border-amber-400/70 p-4 text-center shadow-[0_0_45px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-3"
+          >
+            <div className="inline-block px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-xs font-black text-amber-300 tracking-wide">
+              OYUN BAĞLANDI — DAŞLAR AÇILIR
+            </div>
+
+            <div className="rounded-2xl bg-[#041c15] border border-rose-400/30 p-2.5">
+              <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
+                <span className="text-rose-300">Rəqib (Bot)</span>
+                <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-200">
+                  Cəmi: {roundSummary.opponentRemainingPips} xal
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {oppLeftTiles.length > 0 ? (
+                  oppLeftTiles.map((tile, idx) => (
+                    <div key={`blk-scr-opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                      <span className="text-[10px] font-bold text-rose-200/85">{tile.a + tile.b}</span>
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#041c15] border border-emerald-400/30 p-2.5">
+              <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
+                <span className="text-emerald-300">Siz</span>
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-200">
+                  Cəmi: {roundSummary.playerRemainingPips} xal
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {playerLeftTiles.length > 0 ? (
+                  playerLeftTiles.map((tile, idx) => (
+                    <div key={`blk-scr-plr-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                      <span className="text-[10px] font-bold text-emerald-200/85">{tile.a + tile.b}</span>
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
       {/* Raund Nəticəsi Pəncərəsi */}
       {roundSummary && showSummaryModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1688,7 +1746,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 : t('reason_blocked')}
             </p>
 
-            {roundSummary.winner !== 'draw' && loserRemainingTiles.length > 0 && (
+            {roundSummary.reason === 'domino' && roundSummary.winner !== 'draw' && loserRemainingTiles.length > 0 && (
               <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3">
                 <div className="text-[11px] font-extrabold text-amber-300 mb-2">
                   {roundSummary.winner === 'player'
@@ -1726,44 +1784,59 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               </div>
             )}
 
-            {roundSummary.reason === 'blocked' && roundSummary.winner === 'draw' && (
-              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-2.5">
-                {oppLeftTiles.length > 0 && (
-                  <div>
-                    <div className="text-[10px] font-bold text-rose-300 mb-1">
-                      Rəqib ({roundSummary.opponentRemainingPips} xal):
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-1">
+            {roundSummary.reason === 'blocked' && (
+              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-3">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold text-rose-300 mb-1.5">
+                    <span>Rəqibin daşları:</span>
+                    <span>Cəmi: {roundSummary.opponentRemainingPips} xal</span>
+                  </div>
+                  {oppLeftTiles.length > 0 ? (
+                    <div className="flex flex-wrap justify-center gap-1.5">
                       {oppLeftTiles.map((tile, idx) => (
-                        <DominoTile
-                          key={`opp-${tile.id}-${idx}`}
-                          top={tile.a}
-                          bottom={tile.b}
-                          theme={tileTheme}
-                          size="sm"
-                        />
+                        <div key={`opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                          <DominoTile
+                            top={tile.a}
+                            bottom={tile.b}
+                            theme={tileTheme}
+                            size="sm"
+                          />
+                          <span className="text-[10px] font-bold text-rose-200/80">
+                            {tile.a + tile.b}
+                          </span>
+                        </div>
                       ))}
                     </div>
+                  ) : (
+                    <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-white/10">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-300 mb-1.5">
+                    <span>Sizin daşlarınız:</span>
+                    <span>Cəmi: {roundSummary.playerRemainingPips} xal</span>
                   </div>
-                )}
-                {playerLeftTiles.length > 0 && (
-                  <div>
-                    <div className="text-[10px] font-bold text-emerald-300 mb-1">
-                      Siz ({roundSummary.playerRemainingPips} xal):
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-1">
+                  {playerLeftTiles.length > 0 ? (
+                    <div className="flex flex-wrap justify-center gap-1.5">
                       {playerLeftTiles.map((tile, idx) => (
-                        <DominoTile
-                          key={`plr-${tile.id}-${idx}`}
-                          top={tile.a}
-                          bottom={tile.b}
-                          theme={tileTheme}
-                          size="sm"
-                        />
+                        <div key={`plr-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                          <DominoTile
+                            top={tile.a}
+                            bottom={tile.b}
+                            theme={tileTheme}
+                            size="sm"
+                          />
+                          <span className="text-[10px] font-bold text-emerald-200/80">
+                            {tile.a + tile.b}
+                          </span>
+                        </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                  )}
+                </div>
               </div>
             )}
 
