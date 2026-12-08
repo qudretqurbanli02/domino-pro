@@ -1164,7 +1164,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   return (
     <div
-      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2 sm:p-3.5 select-none`}
+      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
       {/* Yuxarı Panel — Sabit hündürlük (h-11 shrink-0) */}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
@@ -1259,7 +1259,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </span>
         </div>
 
-        <div className="flex justify-center items-center gap-1 max-w-full h-[76px] shrink-0 overflow-hidden">
+        <div className="flex justify-center items-center gap-1 max-w-full h-[64px] shrink-0 overflow-hidden">
           {opponentHand.map((tile) => (
             <motion.div
               key={tile.id}
@@ -1533,8 +1533,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli — Tək sətirdə kilidli (h-10 shrink-0) */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
-        <div className="flex items-center justify-between gap-1.5 h-10 shrink-0 mb-1 px-1">
-          <div className="flex items-center gap-1.5 min-w-0 shrink">
+        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl bg-black/25 border border-white/10">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
             </div>
@@ -1556,7 +1556,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 title="Son gedişi geri al"
               >
                 <Undo2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xs:inline sm:inline">Geri al</span>
+                <span className="hidden sm:inline">Geri al</span>
               </button>
             )}
 

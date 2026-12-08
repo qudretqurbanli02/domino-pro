@@ -1687,7 +1687,7 @@ export function OnlineGameScreen({
 
   return (
     <div
-      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2 sm:p-3.5 select-none`}
+      className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
         <button
@@ -1776,7 +1776,7 @@ export function OnlineGameScreen({
           </span>
         </div>
 
-        <div className="flex justify-center items-center gap-1 max-w-full h-[76px] shrink-0 overflow-hidden">
+        <div className="flex justify-center items-center gap-1 max-w-full h-[64px] shrink-0 overflow-hidden">
           {displayedOppTiles.map((tile, idx) => (
             <motion.div
               key={tile.id ?? idx}
@@ -1866,7 +1866,7 @@ export function OnlineGameScreen({
         )}
       </AnimatePresence>
 
-      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="relative flex-1 min-h-0 my-1 flex flex-col overflow-hidden">
         <GameBoard
           rootTile={gs.rootTile}
           leftArm={gs.leftArm}
@@ -2062,7 +2062,7 @@ export function OnlineGameScreen({
 
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
-        <div className="flex items-center justify-between gap-1.5 h-10 shrink-0 mb-1 px-1">
+        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl bg-black/25 border border-white/10">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
@@ -2167,7 +2167,7 @@ export function OnlineGameScreen({
           </div>
         </div>
 
-        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto overflow-y-hidden h-[116px] shrink-0 w-full`}>
+        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto overflow-y-hidden h-[112px] pb-1.5 pt-4 shrink-0 w-full`}>
           {displayedMyHand.map((tile) => {
             const playable =
               isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)
