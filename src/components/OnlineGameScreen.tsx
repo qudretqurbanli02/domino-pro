@@ -135,8 +135,6 @@ export function OnlineGameScreen({
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [showSummaryModal, setShowSummaryModal] = useState(false)
-  const [lastWinningTileAnim, setLastWinningTileAnim] = useState<{ id: string; a: number; b: number; from: 'player' | 'opponent'; side: BoardSide } | null>(null)
-  const lastSeenWinTileRef = useRef<string | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(TURN_DURATION_SEC)
   const recordedMatchRef = useRef(false)
 
@@ -503,33 +501,6 @@ export function OnlineGameScreen({
       ? { id: currentReq.id, requester: currentReq.requester }
       : null
   }, [gs, myRole, oppRole, showToast])
-
-    useEffect(() => {
-    if (!gs?.roundSummary || gs.roundSummary.reason !== 'domino') return
-    const latestId = gs.latestTileId
-    if (!latestId || latestId === lastSeenWinTileRef.current) return
-    lastSeenWinTileRef.current = latestId
-
-    const pool = [
-      ...(gs.rootTile ? [gs.rootTile] : []),
-      ...gs.leftArm.map((t) => ({ id: t.id, a: t.inward, b: t.outward })),
-      ...gs.rightArm.map((t) => ({ id: t.id, a: t.inward, b: t.outward })),
-    ]
-    const found = pool.find((t) => t.id === latestId)
-    if (!found) return
-
-    const fromSide: 'player' | 'opponent' = gs.roundSummary.winner === myRole ? 'player' : 'opponent'
-    const placedSide: BoardSide = gs.rightArm.some((t) => t.id === latestId) ? 'right' : 'left'
-    setLastWinningTileAnim({
-      id: `${latestId}-on-${Date.now()}`,
-      a: found.a,
-      b: found.b,
-      from: fromSide,
-      side: placedSide,
-    })
-    const tm = window.setTimeout(() => setLastWinningTileAnim(null), 2100)
-    return () => window.clearTimeout(tm)
-  }, [gs, myRole])
 
   const hasRoundSummary = Boolean(gs?.roundSummary)
   useEffect(() => {
@@ -1558,54 +1529,6 @@ export function OnlineGameScreen({
       <div
         className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
       >
-      {lastWinningTileAnim && (
-        <motion.div
-          key={lastWinningTileAnim.id}
-          initial={{
-            x: 0,
-            y: lastWinningTileAnim.from === 'player' ? 175 : -175,
-            scale: 0.85,
-            opacity: 1,
-          }}
-          animate={{
-            x: [
-              0,
-              0,
-              0,
-              lastWinningTileAnim.side === 'left'
-                ? -110
-                : lastWinningTileAnim.side === 'right'
-                  ? 110
-                  : 0,
-            ],
-            y: [
-              lastWinningTileAnim.from === 'player' ? 175 : -175,
-              0,
-              0,
-              lastWinningTileAnim.side === 'left' || lastWinningTileAnim.side === 'right'
-                ? 45
-                : 0,
-            ],
-            scale: [0.85, 1.85, 1.85, 1.0],
-            opacity: [1, 1, 1, 0.95],
-          }}
-          transition={{
-            duration: 2.05,
-            times: [0, 0.22, 0.71, 1],
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center"
-        >
-          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/85 shadow-[0_0_44px_rgba(251,191,36,0.8)]">
-            <DominoTile
-              top={lastWinningTileAnim.a}
-              bottom={lastWinningTileAnim.b}
-              theme={tileTheme}
-              size="md"
-            />
-          </div>
-        </motion.div>
-      )}
         <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/40 p-6 shadow-2xl space-y-5">
           <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto" />
 
@@ -1921,6 +1844,8 @@ export function OnlineGameScreen({
           leftArm={gs.leftArm}
           rightArm={gs.rightArm}
           latestTileId={gs.latestTileId}
+          winningTileId={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? gs.latestTileId : null}
+          winningFrom={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? (gs.roundSummary.winner === myRole ? 'player' : 'opponent') : null}
           tileTheme={tileTheme}
           tableBorderClass={tableBorder}
           validDropSides={validDropSides}

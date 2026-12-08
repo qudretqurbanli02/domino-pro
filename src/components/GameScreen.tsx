@@ -226,7 +226,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [undoHistory, setUndoHistory] = useState<BotMoveSnapshot[]>([])
   const [undoFlight, setUndoFlight] = useState<BotUndoFlight | null>(null)
   const [returningTileId, setReturningTileId] = useState<string | null>(null)
-  const [lastWinningTileAnim, setLastWinningTileAnim] = useState<{ id: string; a: number; b: number; from: 'player' | 'opponent'; side: BoardSide } | null>(null)
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
@@ -675,7 +674,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       }
 
       if (nextPlayerHand.length === 0) {
-        setLastWinningTileAnim({ id: tile.id + '-p-' + Date.now(), a: tile.a, b: tile.b, from: 'player', side }); window.setTimeout(() => setLastWinningTileAnim(null), 2100);
                 finishRound(
           'player',
           'domino',
@@ -687,7 +685,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         return
       }
       if (nextOpponentHand.length === 0) {
-        setLastWinningTileAnim({ id: tile.id + '-o-' + Date.now(), a: tile.a, b: tile.b, from: 'opponent', side }); window.setTimeout(() => setLastWinningTileAnim(null), 2100);
                 finishRound(
           'opponent',
           'domino',
@@ -1136,54 +1133,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     <div
       className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between p-2.5 sm:p-4 select-none relative`}
     >
-      {lastWinningTileAnim && (
-        <motion.div
-          key={lastWinningTileAnim.id}
-          initial={{
-            x: 0,
-            y: lastWinningTileAnim.from === 'player' ? 175 : -175,
-            scale: 0.85,
-            opacity: 1,
-          }}
-          animate={{
-            x: [
-              0,
-              0,
-              0,
-              lastWinningTileAnim.side === 'left'
-                ? -110
-                : lastWinningTileAnim.side === 'right'
-                  ? 110
-                  : 0,
-            ],
-            y: [
-              lastWinningTileAnim.from === 'player' ? 175 : -175,
-              0,
-              0,
-              lastWinningTileAnim.side === 'left' || lastWinningTileAnim.side === 'right'
-                ? 45
-                : 0,
-            ],
-            scale: [0.85, 1.85, 1.85, 1.0],
-            opacity: [1, 1, 1, 0.95],
-          }}
-          transition={{
-            duration: 2.05,
-            times: [0, 0.22, 0.71, 1],
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center"
-        >
-          <div className="p-2 rounded-2xl bg-amber-400/30 ring-2 ring-amber-300/85 shadow-[0_0_44px_rgba(251,191,36,0.8)]">
-            <DominoTile
-              top={lastWinningTileAnim.a}
-              bottom={lastWinningTileAnim.b}
-              theme={tileTheme}
-              size="md"
-            />
-          </div>
-        </motion.div>
-      )}
       <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto">
         <button
           type="button"
@@ -1335,6 +1284,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           leftArm={leftArm}
           rightArm={rightArm}
           latestTileId={latestTileId}
+          winningTileId={roundSummary?.reason === 'domino' && roundSummary.winner !== 'draw' ? latestTileId : null}
+          winningFrom={roundSummary?.reason === 'domino' && roundSummary.winner !== 'draw' ? roundSummary.winner : null}
           tileTheme={tileTheme}
           tableBorderClass={tableBorder}
           validDropSides={validDropSides}

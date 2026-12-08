@@ -22,6 +22,8 @@ interface GameBoardProps {
   onSelectDropSide: (side: BoardSide) => void
   statusBanner: string
   isPlayerTurn: boolean
+  winningTileId?: string | null
+  winningFrom?: 'player' | 'opponent' | null
 }
 
 export function GameBoard({
@@ -35,6 +37,8 @@ export function GameBoard({
   onSelectDropSide,
   statusBanner,
   isPlayerTurn,
+  winningTileId = null,
+  winningFrom = null,
 }: GameBoardProps) {
   const { t } = useTranslation()
   const [zoom, setZoom] = useState(1)
@@ -196,6 +200,20 @@ export function GameBoard({
                     ? travelDistance - tile.cy
                     : -travelDistance - tile.cy
 
+                  const isWinningTile = Boolean(
+                    winningTileId && tile.id === winningTileId,
+                  )
+                  const centerOffsetX = canvasWidth / 2 - (centerX + tile.cx)
+                  const centerOffsetY = canvasHeight / 2 - (centerY + tile.cy)
+                  const winFromBottom = winningFrom !== 'opponent'
+                  const winStartY =
+                    centerOffsetY +
+                    (winFromBottom ? travelDistance : -travelDistance)
+                  const centerZoomScale = Math.min(
+                    2.6,
+                    Math.max(1.95, 1.85 / effectiveScale),
+                  )
+
                   const isLeftChoiceTile =
                     isBothEndsChoice && tile.id === leftEndTileId
                   const isRightChoiceTile =
@@ -214,63 +232,108 @@ export function GameBoard({
                         }
                       }}
                       initial={
-                        tile.isLatest
+                        isWinningTile
                           ? {
-                              x: startOffsetX,
-                              y: startOffsetY,
-                              scale: 1.32,
-                              rotate: isFromPlayer ? -14 : 14,
-                              opacity: 0.85,
-                            }
-                          : { scale: 0.9, opacity: 0 }
-                      }
-                      animate={
-                        isEndChoiceTile
-                          ? {
-                              x: 0,
-                              y: 0,
-                              scale: [1.1, 1.18, 1.1],
-                              rotate: 0,
-                              opacity: 1,
-                            }
-                          : {
-                              x: 0,
-                              y: 0,
-                              scale: 1,
-                              rotate: 0,
-                              opacity: 1,
-                            }
-                      }
-                      transition={
-                        isEndChoiceTile
-                          ? {
-                              scale: {
-                                repeat: Infinity,
-                                duration: 1.1,
-                                ease: 'easeInOut',
-                              },
+                              x: centerOffsetX,
+                              y: winStartY,
+                              scale: 0.9,
+                              rotate: winFromBottom ? -10 : 10,
+                              opacity: 0.95,
                             }
                           : tile.isLatest
                             ? {
-                                type: 'spring',
-                                stiffness: 286,
-                                damping: 30,
-                                mass: 0.75,
+                                x: startOffsetX,
+                                y: startOffsetY,
+                                scale: 1.32,
+                                rotate: isFromPlayer ? -14 : 14,
+                                opacity: 0.85,
                               }
-                            : { duration: 1.08 }
+                            : { scale: 0.9, opacity: 0 }
+                      }
+                      animate={
+                        isWinningTile
+                          ? {
+                              x: [
+                                centerOffsetX,
+                                centerOffsetX,
+                                centerOffsetX,
+                                0,
+                              ],
+                              y: [
+                                winStartY,
+                                centerOffsetY,
+                                centerOffsetY,
+                                0,
+                              ],
+                              scale: [
+                                0.9,
+                                centerZoomScale,
+                                centerZoomScale,
+                                1,
+                              ],
+                              rotate: [winFromBottom ? -10 : 10, 0, 0, 0],
+                              opacity: [0.95, 1, 1, 1],
+                            }
+                          : isEndChoiceTile
+                            ? {
+                                x: 0,
+                                y: 0,
+                                scale: [1.1, 1.18, 1.1],
+                                rotate: 0,
+                                opacity: 1,
+                              }
+                            : {
+                                x: 0,
+                                y: 0,
+                                scale: 1,
+                                rotate: 0,
+                                opacity: 1,
+                              }
+                      }
+                      transition={
+                        isWinningTile
+                          ? {
+                              duration: 2.1,
+                              times: [0, 0.22, 0.7, 1],
+                              ease: [0.22, 1, 0.36, 1],
+                            }
+                          : isEndChoiceTile
+                            ? {
+                                scale: {
+                                  repeat: Infinity,
+                                  duration: 1.1,
+                                  ease: 'easeInOut',
+                                },
+                              }
+                            : tile.isLatest
+                              ? {
+                                  type: 'spring',
+                                  stiffness: 286,
+                                  damping: 30,
+                                  mass: 0.75,
+                                }
+                              : { duration: 1.08 }
                       }
                       style={{
                         position: 'absolute',
                         left: centerX + tile.cx - halfW,
                         top: centerY + tile.cy - halfH,
-                        zIndex: isEndChoiceTile ? 25 : tile.isLatest ? 15 : 1,
+                        zIndex: isWinningTile
+                          ? 40
+                          : isEndChoiceTile
+                            ? 25
+                            : tile.isLatest
+                              ? 15
+                              : 1,
                       }}
                       className={
-                        isEndChoiceTile
-                          ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
-                          : tile.isLatest
-                            ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
-                            : ''
+                        isWinningTile
+                          ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_28px_rgba(251,191,36,0.95)]'
+                          : isEndChoiceTile
+                            ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
+                            : tile.isLatest
+                              ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
+                              : ''
                       }
                     >
                       <DominoTile
