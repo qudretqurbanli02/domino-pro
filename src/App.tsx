@@ -6,9 +6,7 @@ import {
   ArrowLeft,
   Award,
   Check,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock,
   Cpu,
   Crown,
@@ -26,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Shield,
   Sparkles,
   Target,
   TrendingUp,
@@ -71,6 +70,60 @@ import type {
   TableThemeId,
   TileThemeId,
 } from './types/domino'
+
+function RankCrest({ tierIndex, size = 'md' }: { tierIndex: number; size?: 'sm' | 'md' }) {
+  const palettes = [
+    { from: '#94a3b8', to: '#475569', stroke: '#cbd5e1', gem: '#e2e8f0' },
+    { from: '#34d399', to: '#059669', stroke: '#6ee7b7', gem: '#a7f3d0' },
+    { from: '#38bdf8', to: '#0284c7', stroke: '#7dd3fc', gem: '#bae6fd' },
+    { from: '#fbbf24', to: '#d97706', stroke: '#fde68a', gem: '#fef3c7' },
+    { from: '#fb923c', to: '#ea580c', stroke: '#fdba74', gem: '#ffedd5' },
+    { from: '#e879f9', to: '#9333ea', stroke: '#f5d0fe', gem: '#fae8ff' },
+    { from: '#fde047', to: '#ca8a04', stroke: '#fef08a', gem: '#ffffff' },
+  ]
+  const p = palettes[Math.min(palettes.length - 1, Math.max(0, tierIndex))]
+  const dim = size === 'sm' ? 'w-8 h-8' : 'w-11 h-11'
+  const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][tierIndex] ?? 'I'
+  const gradId = `crest-grad-${tierIndex}-${size}`
+
+  return (
+    <div className={`relative ${dim} shrink-0 flex items-center justify-center`}>
+      <svg viewBox="0 0 48 48" className="w-full h-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]">
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={p.from} />
+            <stop offset="100%" stopColor={p.to} />
+          </linearGradient>
+        </defs>
+        {tierIndex >= 3 && (
+          <path
+            d="M15 11 L19 5 L24 10 L29 5 L33 11 Z"
+            fill={p.from}
+            stroke={p.stroke}
+            strokeWidth="1.2"
+          />
+        )}
+        <path
+          d="M24 9 L39 15 V26 C39 34.5 32.5 40.5 24 44 C15.5 40.5 9 34.5 9 26 V15 Z"
+          fill={`url(#${gradId})`}
+          stroke={p.stroke}
+          strokeWidth="2"
+        />
+        <path
+          d="M24 13 L35 17.8 V25.8 C35 32.2 30.2 36.8 24 39.6 C17.8 36.8 13 32.2 13 25.8 V17.8 Z"
+          fill="rgba(4, 24, 18, 0.35)"
+        />
+      </svg>
+      <span
+        className={`absolute inset-0 flex items-center justify-center font-black tracking-tight text-[#041a13] drop-shadow-[0_1px_0_rgba(255,255,255,0.45)] ${
+          size === 'sm' ? 'text-[10px] pt-0.5' : 'text-xs pt-1'
+        }`}
+      >
+        {roman}
+      </span>
+    </div>
+  )
+}
 
 function maskLeaderboardName(name: string): string {
   const clean = name.trim()
@@ -310,7 +363,7 @@ export function App() {
   const [lobbyError, setLobbyError] = useState<string | null>(null)
   const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
-  const [showAllRanks, setShowAllRanks] = useState(false)
+  const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
     user?.id ?? user?.username,
@@ -1587,83 +1640,223 @@ export function App() {
             </motion.div>
           )}
 
-          {screen === 'profile' && (
-            <motion.div
-              key="profile"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-3.5"
-            >
-              {/* 1. VIP Oyunçu Kimlik Kartı */}
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0e4d3b] via-[#093629] to-[#052119] border border-amber-400/35 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.35)]">
-                <div className="pointer-events-none absolute -top-16 -right-16 w-44 h-44 rounded-full bg-amber-400/15 blur-2xl" />
-                <div className="pointer-events-none absolute -bottom-16 -left-16 w-40 h-40 rounded-full bg-emerald-400/15 blur-2xl" />
+          {screen === 'profile' && (() => {
+            const totalGames = (user?.wins ?? 0) + (user?.losses ?? 0)
+            const winRate =
+              totalGames > 0
+                ? Math.round(((user?.wins ?? 0) / totalGames) * 100)
+                : 0
+            const lossRate = totalGames > 0 ? 100 - winRate : 0
+            const playerTag = `#DP-${(user?.id ?? '1000').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}`
+            const ringCirc = 163.36
+            const ringOffset = ringCirc * (1 - winRate / 100)
 
-                <div className="relative flex items-center gap-4">
-                  <div className="relative shrink-0">
-                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 shadow-[0_8px_22px_rgba(245,158,11,0.35)]">
-                      <div className="w-full h-full rounded-[14px] bg-gradient-to-br from-amber-300 to-amber-500 text-[#052219] font-black text-xl flex items-center justify-center">
-                        {user?.username.slice(0, 2).toUpperCase()}
+            const badges = [
+              {
+                id: 'first-win',
+                title: 'İlk Qələbə',
+                desc: '1+ qələbə',
+                unlocked: (user?.wins ?? 0) >= 1,
+                icon: Trophy,
+              },
+              {
+                id: 'hot-streak',
+                title: '5-lik Seriya',
+                desc: '5 ardıcıl qələbə',
+                unlocked: myExtraStats.bestStreak >= 5,
+                icon: Flame,
+              },
+              {
+                id: 'master-elo',
+                title: 'Domino Ustası',
+                desc: '1800+ ELO',
+                unlocked: (user?.rating ?? 1000) >= 1800,
+                icon: Crown,
+              },
+              {
+                id: 'veteran',
+                title: 'Təcrübəli',
+                desc: '20+ oyun',
+                unlocked: totalGames >= 20,
+                icon: Shield,
+              },
+            ]
+
+            return (
+              <motion.div
+                key="profile"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-3.5"
+              >
+                {/* 1. VIP Oyunçu Viziya Kartı */}
+                <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f523f] via-[#093629] to-[#041d15] border border-amber-400/40 p-4 sm:p-5 shadow-[0_16px_36px_rgba(0,0,0,0.4)]">
+                  <div className="pointer-events-none absolute -top-20 -right-14 w-48 h-48 rounded-full bg-amber-400/15 blur-2xl" />
+                  <div className="pointer-events-none absolute -bottom-20 -left-14 w-44 h-44 rounded-full bg-emerald-400/15 blur-2xl" />
+
+                  <div className="relative flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-15 h-15 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 shadow-[0_8px_22px_rgba(245,158,11,0.35)]">
+                        <div className="w-full h-full rounded-[14px] bg-gradient-to-br from-amber-300 to-amber-500 text-[#052219] font-black text-xl flex items-center justify-center">
+                          {user?.username.slice(0, 2).toUpperCase()}
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg sm:text-xl font-black text-white truncate">
+                            {user?.username}
+                          </h2>
+                          <span className="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-black/35 border border-white/15 text-emerald-200/80 tabular-nums">
+                            {user?.isGuest ? 'QONAQ' : playerTag}
+                          </span>
+                        </div>
+
+                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[11px] font-extrabold ${myRank.badgeClass}`}
+                          >
+                            {myRank.title}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 tabular-nums">
+                            <Trophy className="w-3.5 h-3.5" />
+                            {user?.rating ?? 1000} ELO
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-md bg-[#041a13] border border-amber-400/60 text-[9px] font-black text-amber-300 shadow">
-                      {['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][myRank.tierIndex] ?? 'I'}
-                    </span>
+
+                    <RankCrest tierIndex={myRank.tierIndex} size="md" />
                   </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg sm:text-xl font-black text-white truncate">
-                        {user?.username}
-                      </h2>
-                      {user?.isGuest && (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 font-bold">
-                          Qonaq
-                        </span>
-                      )}
+                  {/* Kartdaxili Rütbə İrəliləyiş Zolağı */}
+                  <div className="relative mt-4 pt-3.5 border-t border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-100/80 flex items-center gap-1">
+                        <TrendingUp className="w-3.5 h-3.5 text-amber-300" />
+                        Növbəti rütbə
+                      </span>
+                      <span className="font-extrabold text-amber-300">
+                        {myRank.nextTier
+                          ? `${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)`
+                          : 'Maksimum Zirvə'}
+                      </span>
                     </div>
 
-                    <p className="text-[11px] text-emerald-200/65 truncate mt-0.5">
-                      {user?.isGuest ? t('guest_player') : user?.email}
-                    </p>
+                    <div className="w-full h-2.5 rounded-full bg-black/45 p-0.5 border border-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_12px_rgba(251,191,36,0.45)] transition-all duration-500`}
+                        style={{ width: `${myRank.progressPercent}%` }}
+                      />
+                    </div>
 
-                    <div className="mt-2.5 flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-extrabold shadow-xs ${myRank.badgeClass}`}
-                      >
-                        <Crown className="w-3.5 h-3.5" />
-                        {myRank.title}
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/35 border border-amber-400/35 text-[11px] font-black text-amber-300 tabular-nums">
-                        <Trophy className="w-3 h-3" />
-                        {user?.rating ?? 1000} ELO
+                    <div className="flex items-center justify-between text-[10px] font-bold text-emerald-200/60 tabular-nums">
+                      <span>{myRank.minRating} ELO</span>
+                      <span className="text-amber-300/90">{myRank.progressPercent}%</span>
+                      <span>
+                        {myRank.nextTier
+                          ? `${myRank.nextTier.minRating} ELO`
+                          : `${PLAYER_RANKS[PLAYER_RANKS.length - 1].minRating}+ ELO`}
                       </span>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* 2. Oyun Statistikası (Dərhal görünən 6 kart) */}
-              {(() => {
-                const totalGames = (user?.wins ?? 0) + (user?.losses ?? 0)
-                const winRate =
-                  totalGames > 0
-                    ? Math.round(((user?.wins ?? 0) / totalGames) * 100)
-                    : 0
-                return (
-                  <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-200/80">
-                        Oyun Statistikası
-                      </span>
-                      <span className="text-[11px] font-bold text-amber-300">
-                        {totalGames} qarşılaşma
-                      </span>
+                {/* 2. Bölmə Keçidi (Statistika | Rütbə Liqası) */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-emerald-500/25">
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab('stats')}
+                    className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      profileTab === 'stats'
+                        ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] shadow'
+                        : 'text-emerald-200/75 hover:text-white'
+                    }`}
+                  >
+                    <Target className="w-3.5 h-3.5" />
+                    Statistika & Nişanlar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab('ranks')}
+                    className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      profileTab === 'ranks'
+                        ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] shadow'
+                        : 'text-emerald-200/75 hover:text-white'
+                    }`}
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    Rütbə Liqası (7)
+                  </button>
+                </div>
+
+                {profileTab === 'stats' ? (
+                  <>
+                    {/* Fokuslaşdırılmış Qələbə Diaqramı + Nisbət Zolağı */}
+                    <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg flex items-center gap-4">
+                      <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                        <svg className="w-16 h-16 -rotate-90" viewBox="0 0 60 60">
+                          <circle
+                            cx="30"
+                            cy="30"
+                            r="26"
+                            fill="rgba(4,26,19,0.7)"
+                            stroke="rgba(255,255,255,0.1)"
+                            strokeWidth="5"
+                          />
+                          <circle
+                            cx="30"
+                            cy="30"
+                            r="26"
+                            fill="none"
+                            stroke="#fbbf24"
+                            strokeWidth="5"
+                            strokeLinecap="round"
+                            strokeDasharray={ringCirc}
+                            strokeDashoffset={ringOffset}
+                          />
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                          <span className="text-sm font-black text-amber-300 tabular-nums">
+                            {winRate}%
+                          </span>
+                          <span className="text-[8px] font-bold text-emerald-200/70 uppercase mt-0.5">
+                            Qələbə
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-extrabold">
+                          <span className="text-emerald-300">
+                            {user?.wins ?? 0} Qələbə
+                          </span>
+                          <span className="text-rose-300">
+                            {user?.losses ?? 0} Məğlubiyyət
+                          </span>
+                        </div>
+
+                        <div className="w-full h-2.5 rounded-full bg-black/50 overflow-hidden flex border border-white/10">
+                          <div
+                            className="h-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all duration-500"
+                            style={{ width: `${winRate}%` }}
+                          />
+                          <div
+                            className="h-full bg-gradient-to-r from-rose-500 to-red-400 transition-all duration-500"
+                            style={{ width: `${lossRate}%` }}
+                          />
+                        </div>
+
+                        <div className="text-[11px] text-emerald-200/70 font-semibold">
+                          Cəmi <span className="text-white font-extrabold">{totalGames}</span> rəsmi qarşılaşma tamamlanıb
+                        </div>
+                      </div>
                     </div>
 
+                    {/* 3 Əsas Performans Kartı */}
                     <div className="grid grid-cols-3 gap-2">
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-white/10 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-white/10 text-slate-200 flex items-center justify-center mb-1.5">
+                      <div className="p-3 rounded-2xl bg-[#093629]/85 border border-white/10 text-center">
+                        <div className="w-7 h-7 mx-auto rounded-xl bg-white/10 text-slate-200 flex items-center justify-center mb-1.5">
                           <LayoutGrid className="w-3.5 h-3.5" />
                         </div>
                         <div className="text-base font-black text-white tabular-nums leading-none">
@@ -1674,44 +1867,8 @@ export function App() {
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-emerald-500/25 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center mb-1.5">
-                          <Trophy className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="text-base font-black text-emerald-400 tabular-nums leading-none">
-                          {user?.wins ?? 0}
-                        </div>
-                        <div className="text-[10px] font-semibold text-emerald-200/70 mt-1">
-                          {t('stats_wins')}
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-rose-500/25 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center mb-1.5">
-                          <X className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="text-base font-black text-rose-400 tabular-nums leading-none">
-                          {user?.losses ?? 0}
-                        </div>
-                        <div className="text-[10px] font-semibold text-emerald-200/70 mt-1">
-                          Məğlubiyyət
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-amber-400/25 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center mb-1.5">
-                          <Target className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="text-base font-black text-amber-300 tabular-nums leading-none">
-                          {winRate}%
-                        </div>
-                        <div className="text-[10px] font-semibold text-emerald-200/70 mt-1">
-                          {t('stats_winrate')}
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-sky-400/25 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-sky-400/20 text-sky-300 flex items-center justify-center mb-1.5">
+                      <div className="p-3 rounded-2xl bg-[#093629]/85 border border-sky-400/25 text-center">
+                        <div className="w-7 h-7 mx-auto rounded-xl bg-sky-400/20 text-sky-300 flex items-center justify-center mb-1.5">
                           <Zap className="w-3.5 h-3.5" />
                         </div>
                         <div className="text-base font-black text-sky-300 tabular-nums leading-none">
@@ -1722,8 +1879,8 @@ export function App() {
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-2xl bg-[#041d15] border border-orange-400/25 flex flex-col items-center text-center">
-                        <div className="w-7 h-7 rounded-xl bg-orange-400/20 text-orange-300 flex items-center justify-center mb-1.5">
+                      <div className="p-3 rounded-2xl bg-[#093629]/85 border border-orange-400/25 text-center">
+                        <div className="w-7 h-7 mx-auto rounded-xl bg-orange-400/20 text-orange-300 flex items-center justify-center mb-1.5">
                           <Flame className="w-3.5 h-3.5" />
                         </div>
                         <div className="text-base font-black text-orange-300 tabular-nums leading-none">
@@ -1734,94 +1891,73 @@ export function App() {
                         </div>
                       </div>
                     </div>
-                  </div>
-                )
-              })()}
 
-              {/* 3. Rütbə İrəliləyişi və 7 Səviyyəli Cədvəl */}
-              <div className="rounded-3xl bg-[#093629]/90 border border-amber-400/25 p-4 shadow-lg space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-emerald-100 flex items-center gap-1.5">
-                    <TrendingUp className="w-4 h-4 text-amber-300" />
-                    Rütbə irəliləyişi
-                  </span>
-                  <span className="text-xs font-extrabold text-amber-300">
-                    {myRank.nextTier
-                      ? `${myRank.nextTier.title} üçün ${myRank.pointsToNext} ELO`
-                      : 'Maksimum Rütbə!'}
-                  </span>
-                </div>
+                    {/* Nailiyyət Nişanları */}
+                    <div className="rounded-3xl bg-[#093629]/90 border border-amber-400/20 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Oyunçu Nişanları
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-200/70">
+                          {badges.filter((b) => b.unlocked).length}/{badges.length} açıq
+                        </span>
+                      </div>
 
-                <div className="space-y-1.5">
-                  <div className="w-full h-3 rounded-full bg-[#03150f] p-0.5 border border-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_12px_rgba(251,191,36,0.45)] transition-all duration-500`}
-                      style={{ width: `${myRank.progressPercent}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200/70 tabular-nums">
-                    <span>{myRank.minRating} ELO</span>
-                    <span className="text-amber-300/90">{myRank.progressPercent}%</span>
-                    <span>
-                      {myRank.nextTier
-                        ? `${myRank.nextTier.minRating} ELO`
-                        : `${PLAYER_RANKS[PLAYER_RANKS.length - 1].minRating}+ ELO`}
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAllRanks((prev) => !prev)}
-                  className="w-full py-2 px-3 rounded-xl bg-[#041d15] hover:bg-[#06261c] border border-amber-400/25 flex items-center justify-between text-xs font-extrabold text-amber-300 transition cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Award className="w-4 h-4" />
-                    Bütün rütbələr (7 səviyyə)
-                  </span>
-                  {showAllRanks ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
-                </button>
-
-                {showAllRanks && (
-                  <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        {badges.map((b) => {
+                          const BadgeIcon = b.icon
+                          return (
+                            <div
+                              key={b.id}
+                              className={`p-2.5 rounded-2xl border flex items-center gap-2.5 ${
+                                b.unlocked
+                                  ? 'bg-[#041d15] border-amber-400/40'
+                                  : 'bg-[#03150f]/75 border-white/10 opacity-55'
+                              }`}
+                            >
+                              <div
+                                className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center ${
+                                  b.unlocked
+                                    ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                                    : 'bg-white/5 text-slate-400'
+                                }`}
+                              >
+                                <BadgeIcon className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-white truncate">
+                                  {b.title}
+                                </div>
+                                <div className="text-[10px] text-emerald-200/65 truncate">
+                                  {b.desc}
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* 7 Səviyyəli Xüsusi Gerbli Rütbə Liqası */
+                  <div className="rounded-3xl bg-[#093629]/90 border border-amber-400/25 p-3.5 shadow-lg space-y-2">
                     {PLAYER_RANKS.map((tier, idx) => {
                       const unlocked = idx < myRank.tierIndex
                       const isCurrent = idx === myRank.tierIndex
-                      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][idx] ?? String(idx + 1)
                       return (
                         <div
                           key={tier.id}
                           className={`flex items-center justify-between p-2.5 rounded-2xl border transition ${
                             isCurrent
-                              ? 'bg-gradient-to-r from-amber-400/20 via-amber-400/10 to-transparent border-amber-400 shadow-[0_4px_16px_rgba(251,191,36,0.18)]'
+                              ? 'bg-gradient-to-r from-amber-400/20 via-amber-400/10 to-transparent border-amber-400 shadow-[0_4px_18px_rgba(251,191,36,0.2)]'
                               : unlocked
                                 ? 'bg-[#041d15] border-emerald-400/30'
                                 : 'bg-[#031610]/80 border-white/10 opacity-65'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-7 h-7 rounded-xl flex items-center justify-center text-[11px] font-black shrink-0 border ${
-                                isCurrent
-                                  ? 'bg-amber-400 text-[#052219] border-amber-200'
-                                  : unlocked
-                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-                                    : 'bg-white/5 text-slate-400 border-white/10'
-                              }`}
-                            >
-                              {isCurrent ? (
-                                <Crown className="w-3.5 h-3.5" />
-                              ) : unlocked ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                roman
-                              )}
-                            </div>
-
+                            <RankCrest tierIndex={idx} size="sm" />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span
@@ -1832,13 +1968,19 @@ export function App() {
                                   {tier.title}
                                 </span>
                                 {isCurrent && (
-                                  <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-md bg-amber-400 text-[#052219] font-black uppercase">
+                                  <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-black uppercase">
                                     Cari
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-emerald-200/60">
-                                Səviyyə {roman}
+                              <div className="text-[10px] text-emerald-200/65">
+                                {isCurrent
+                                  ? myRank.nextTier
+                                    ? `Növbəti səviyyəyə ${myRank.pointsToNext} ELO`
+                                    : 'Ən yüksək liqa'
+                                  : unlocked
+                                    ? 'Tamamlanıb'
+                                    : `${tier.minRating} ELO tələb olunur`}
                               </div>
                             </div>
                           </div>
@@ -1847,21 +1989,22 @@ export function App() {
                             <span className="text-[11px] font-extrabold text-emerald-100/85 tabular-nums">
                               {tier.maxRating
                                 ? `${tier.minRating}–${tier.maxRating}`
-                                : `${tier.minRating}+`}{' '}
-                              ELO
+                                : `${tier.minRating}+`}
                             </span>
-                            {!unlocked && !isCurrent && (
-                              <Lock className="w-3 h-3 text-slate-400" />
-                            )}
+                            {unlocked ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : !isCurrent ? (
+                              <Lock className="w-3.5 h-3.5 text-slate-400" />
+                            ) : null}
                           </div>
                         </div>
                       )
                     })}
                   </div>
                 )}
-              </div>
-            </motion.div>
-          )}
+              </motion.div>
+            )
+          })()}
 
           {screen === 'settings' && (
             <motion.div
