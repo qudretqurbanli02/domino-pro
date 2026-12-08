@@ -162,6 +162,9 @@ const TILE_THEMES: { id: TileThemeId; name: string }[] = [
   { id: 'walnut-wood', name: 'Qoz Ağacı' },
   { id: 'white-marble', name: 'Ağ Mərmər' },
   { id: 'cyber-neon', name: 'Neon Kiber' },
+  { id: 'ruby-crystal', name: 'Yaqut Kristal' },
+  { id: 'emerald-diamond', name: 'Zümrüd Brilyant' },
+  { id: 'platinum-diamond', name: 'Platin Almaz' },
 ]
 
 const TABLE_THEMES: {
@@ -205,6 +208,24 @@ const TABLE_THEMES: {
     name: 'Qara Obsidian',
     gradient: 'from-[#1e2028] via-[#13151a] to-[#090a0d]',
     border: 'border-amber-400/50',
+  },
+  {
+    id: 'gold-empire',
+    name: 'Qızıl İmperiya',
+    gradient: 'from-amber-800 via-yellow-900 to-stone-950',
+    border: 'border-amber-400/60',
+  },
+  {
+    id: 'turquoise-palace',
+    name: 'Firuzə Saray',
+    gradient: 'from-cyan-900 via-teal-950 to-slate-950',
+    border: 'border-cyan-400/60',
+  },
+  {
+    id: 'diamond-vip',
+    name: 'Almaz VIP',
+    gradient: 'from-indigo-950 via-slate-900 to-zinc-950',
+    border: 'border-sky-300/70',
   },
 ]
 
@@ -1814,8 +1835,73 @@ export function App() {
           {screen === 'customize' && (() => {
             const hasRewards = getHasClaimableRewards()
 
+            const TABLE_PRICES = [0, 0, 600, 1100, 1750, 2600, 3800, 5200, 7500]
+            const TILE_PRICES = [0, 0, 500, 950, 1500, 2200, 3200, 4500, 6000, 8500]
+
+            const getTablePrice = (idx: number) =>
+              TABLE_PRICES[idx] ?? 7500 + (idx - 8) * 2500
+            const getTilePrice = (idx: number) =>
+              TILE_PRICES[idx] ?? 8500 + (idx - 9) * 2500
+
+            const getTierInfo = (price: number, isNew: boolean) => {
+              if (price === 0) {
+                return {
+                  label: 'Standart',
+                  badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35',
+                  isNew,
+                }
+              }
+              if (price < 1500) {
+                return {
+                  label: 'Klassik+',
+                  badge: 'bg-sky-500/20 text-sky-300 border-sky-400/35',
+                  isNew,
+                }
+              }
+              if (price < 3500) {
+                return {
+                  label: 'Premium',
+                  badge: 'bg-purple-500/20 text-purple-300 border-purple-400/35',
+                  isNew,
+                }
+              }
+              if (price < 6000) {
+                return {
+                  label: 'VIP',
+                  badge: 'bg-amber-400/20 text-amber-300 border-amber-400/45',
+                  isNew,
+                }
+              }
+              return {
+                label: 'Əfsanəvi',
+                badge: 'bg-rose-500/25 text-rose-200 border-rose-400/50',
+                isNew,
+              }
+            }
+
             const getTableSurfaceStyle = (id: string, idx: number) => {
               const key = id.toLowerCase()
+              if (key.includes('gold-empire') || idx === 6) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #b45309 0%, #78350f 62%, #291003 100%)',
+                  rail: '#fde047',
+                  accent: '#fef08a',
+                }
+              }
+              if (key.includes('turquoise') || idx === 7) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #0e7490 0%, #115e59 64%, #042f2e 100%)',
+                  rail: '#67e8f9',
+                  accent: '#a5f3fc',
+                }
+              }
+              if (key.includes('diamond') || idx === 8) {
+                return {
+                  felt: 'radial-gradient(circle at 50% 35%, #312e81 0%, #1e1b4b 64%, #090a1a 100%)',
+                  rail: '#e0f2fe',
+                  accent: '#7dd3fc',
+                }
+              }
               if (key.includes('emerald') || key.includes('green') || idx === 0) {
                 return {
                   felt: 'radial-gradient(circle at 50% 35%, #16805d 0%, #0a4d38 65%, #04291e 100%)',
@@ -1830,11 +1916,11 @@ export function App() {
                   accent: '#38bdf8',
                 }
               }
-              if (key.includes('royal') || key.includes('velvet') || key.includes('purple') || idx === 2) {
+              if (key.includes('royal') || key.includes('blue') || idx === 2) {
                 return {
-                  felt: 'radial-gradient(circle at 50% 35%, #6d28d9 0%, #3b0764 68%, #1e0338 100%)',
+                  felt: 'radial-gradient(circle at 50% 35%, #1d4ed8 0%, #1e3a8a 68%, #0c1944 100%)',
                   rail: '#fbbf24',
-                  accent: '#c084fc',
+                  accent: '#93c5fd',
                 }
               }
               if (key.includes('crimson') || key.includes('red') || idx === 3) {
@@ -1863,7 +1949,7 @@ export function App() {
               TABLE_THEMES.findIndex((x) => x.id === (previewTableId ?? tableTheme))
             )
             const stageTableObj = TABLE_THEMES[stageTableIdx] ?? TABLE_THEMES[0]
-            const stageTablePrice = stageTableIdx <= 1 ? 0 : stageTableIdx * 150
+            const stageTablePrice = getTablePrice(stageTableIdx)
             const stageTableUnlocked =
               stageTablePrice === 0 || economy.unlockedTables.includes(stageTableObj.id)
             const stageTableStyle = getTableSurfaceStyle(stageTableObj.id, stageTableIdx)
@@ -1873,7 +1959,7 @@ export function App() {
               TILE_THEMES.findIndex((x) => x.id === (previewTileId ?? tileTheme))
             )
             const stageTileObj = TILE_THEMES[stageTileIdx] ?? TILE_THEMES[0]
-            const stageTilePrice = stageTileIdx <= 1 ? 0 : stageTileIdx * 120
+            const stageTilePrice = getTilePrice(stageTileIdx)
             const stageTileUnlocked =
               stageTilePrice === 0 || economy.unlockedTiles.includes(stageTileObj.id)
 
@@ -1884,10 +1970,10 @@ export function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="space-y-4"
+                className="space-y-3.5"
               >
                 {/* Mağaza Üst Balans Paneli */}
-                <div className="rounded-3xl bg-gradient-to-r from-[#115a45] via-[#09382a] to-[#041d15] border border-amber-400/40 p-4 flex items-center justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)]">
+                <div className="rounded-3xl bg-gradient-to-r from-[#115a45] via-[#09382a] to-[#041d15] border border-amber-400/40 p-3.5 flex items-center justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)]">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-300 to-amber-500 text-[#041d15] flex items-center justify-center shadow-md shrink-0">
                       <Coins className="w-6 h-6 stroke-[2.3]" />
@@ -1915,55 +2001,51 @@ export function App() {
                   </button>
                 </div>
 
-                {/* Canlı Masa & Daş Səhnəsi (Live Interactive Preview) */}
-                <div className="rounded-3xl bg-[#07261d] border border-white/15 p-3.5 shadow-xl space-y-3">
+                {/* Sticky Canlı Masa & Daş Səhnəsi */}
+                <div className="sticky top-0 z-20 rounded-3xl bg-[#052018]/95 backdrop-blur-md border border-amber-400/35 p-3 shadow-[0_14px_30px_rgba(0,0,0,0.65)] space-y-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Canlı Səhnə Önizləməsi</span>
+                      <span>Canlı Səhnə Önİzləməsi</span>
                     </span>
-                    <span className="text-[11px] font-bold text-emerald-200/80 truncate max-w-[55%]">
+                    <span className="text-[11px] font-extrabold text-emerald-100 truncate max-w-[56%]">
                       {stageTableObj.name} • {stageTileObj.name}
                     </span>
                   </div>
 
                   <div
-                    className="relative h-36 rounded-2xl p-2 shadow-inner overflow-hidden flex items-center justify-center"
+                    className="relative h-32 rounded-2xl p-2 shadow-inner overflow-hidden flex items-center justify-center"
                     style={{
                       background: stageTableStyle.felt,
                       border: `2.5px solid ${stageTableStyle.rail}`,
                     }}
                   >
-                    {/* Inner Felt Line */}
                     <div
-                      className="absolute inset-2 rounded-xl pointer-events-none opacity-45"
+                      className="absolute inset-2 rounded-xl pointer-events-none opacity-50"
                       style={{ border: `1px dashed ${stageTableStyle.accent}` }}
                     />
 
-                    {/* Live Domino Pair on Felt */}
-                    <div className="relative z-10 flex items-center gap-2.5 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]">
-                      <div className="-rotate-6 scale-95">
+                    <div className="relative z-10 flex items-center gap-2.5 drop-shadow-[0_12px_20px_rgba(0,0,0,0.68)]">
+                      <div className="-rotate-6 scale-90">
                         <DominoTile top={6} bottom={6} theme={stageTileObj.id} size="md" />
                       </div>
-                      <div className="rotate-6 scale-95">
+                      <div className="rotate-6 scale-90">
                         <DominoTile top={6} bottom={5} theme={stageTileObj.id} size="md" />
                       </div>
                     </div>
 
-                    {/* Preview Lock Pill if either item is locked */}
                     {(!stageTableUnlocked || !stageTileUnlocked) && (
-                      <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/70 border border-amber-400/50 text-[10px] font-black text-amber-300 flex items-center gap-1">
+                      <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-black/75 border border-amber-400/50 text-[10px] font-black text-amber-300 flex items-center gap-1">
                         <Lock className="w-3 h-3" />
                         <span>Sınaq Baxışı</span>
                       </div>
                     )}
                   </div>
 
-                  {/* Quick Unlock CTA when previewing a locked item */}
                   {!stageTableUnlocked && (
-                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-black/40 border border-amber-400/35">
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl bg-black/45 border border-amber-400/35">
                       <div className="text-xs font-extrabold text-white truncate">
-                        {stageTableObj.name} ({stageTablePrice} Qəpik)
+                        {stageTableObj.name} ({stageTablePrice.toLocaleString()} Qəpik)
                       </div>
                       <button
                         type="button"
@@ -1975,7 +2057,7 @@ export function App() {
                             setPreviewTableId(null)
                           } else {
                             setShopNotice(
-                              `"${stageTableObj.name}" üçün ${stageTablePrice} Qəpik lazımdır!`
+                              `"${stageTableObj.name}" üçün ${stageTablePrice.toLocaleString()} Qəpik lazımdır!`
                             )
                           }
                         }}
@@ -1987,9 +2069,9 @@ export function App() {
                   )}
 
                   {!stageTileUnlocked && (
-                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-black/40 border border-amber-400/35">
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl bg-black/45 border border-amber-400/35">
                       <div className="text-xs font-extrabold text-white truncate">
-                        {stageTileObj.name} ({stageTilePrice} Qəpik)
+                        {stageTileObj.name} ({stageTilePrice.toLocaleString()} Qəpik)
                       </div>
                       <button
                         type="button"
@@ -2001,7 +2083,7 @@ export function App() {
                             setPreviewTileId(null)
                           } else {
                             setShopNotice(
-                              `"${stageTileObj.name}" üçün ${stageTilePrice} Qəpik lazımdır!`
+                              `"${stageTileObj.name}" üçün ${stageTilePrice.toLocaleString()} Qəpik lazımdır!`
                             )
                           }
                         }}
@@ -2013,8 +2095,8 @@ export function App() {
                   )}
 
                   {shopNotice && (
-                    <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-rose-200">
-                      <span>{shopNotice}</span>
+                    <div className="rounded-2xl bg-rose-500/15 border border-rose-400/45 px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-rose-200">
+                      <span className="truncate">{shopNotice}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -2033,8 +2115,8 @@ export function App() {
                 <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-white/10">
                   {[
                     { id: 'all' as const, label: 'Hamısı' },
-                    { id: 'tables' as const, label: 'Oyun Masaları' },
-                    { id: 'tiles' as const, label: 'Domino Daşları' },
+                    { id: 'tables' as const, label: `Masalar (${TABLE_THEMES.length})` },
+                    { id: 'tiles' as const, label: `Daşlar (${TILE_THEMES.length})` },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -2051,7 +2133,7 @@ export function App() {
                   ))}
                 </div>
 
-                {/* Oyun Masaları (TABLE_THEMES) */}
+                {/* Oyun Masaları (9 Masa) */}
                 {(shopFilter === 'all' || shopFilter === 'tables') && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between px-0.5">
@@ -2059,17 +2141,19 @@ export function App() {
                         Oyun Masaları
                       </h3>
                       <span className="text-[11px] text-emerald-200/65 font-bold">
-                        Toxunaraq sınayın və ya açın
+                        Toxunaraq canlı sınayın
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TABLE_THEMES.map((tbl, idx) => {
-                        const price = idx <= 1 ? 0 : idx * 150
+                        const price = getTablePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
                         const selected = tableTheme === tbl.id
                         const isPreviewing = previewTableId === tbl.id
                         const surf = getTableSurfaceStyle(tbl.id, idx)
+                        const isNewItem = ['gold-empire', 'turquoise-palace', 'diamond-vip'].includes(tbl.id)
+                        const tier = getTierInfo(price, isNewItem)
 
                         return (
                           <div
@@ -2087,13 +2171,12 @@ export function App() {
                               selected
                                 ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
                                 : isPreviewing
-                                  ? 'bg-[#0b3e2f] border-sky-400/70'
+                                  ? 'bg-[#0b3e2f] border-sky-400/80 shadow-[0_6px_18px_rgba(56,189,248,0.2)]'
                                   : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
                             }`}
                           >
-                            {/* Miniature Felt Table Surface */}
                             <div
-                              className="w-full h-16 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner"
+                              className="w-full h-18 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner"
                               style={{
                                 background: surf.felt,
                                 border: `2px solid ${surf.rail}`,
@@ -2104,13 +2187,34 @@ export function App() {
                                 style={{ border: `1px dashed ${surf.accent}` }}
                               />
 
-                              <div className="flex items-center gap-1 opacity-90">
-                                <span className="w-3.5 h-5 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow" />
-                                <span className="w-3.5 h-5 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow" />
+                              <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md border text-[8px] font-black backdrop-blur-sm ${tier.badge}`}
+                                >
+                                  {tier.label}
+                                </span>
+                                {tier.isNew && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[8px] font-black">
+                                    YENİ
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 mt-2">
+                                <div className="w-4 h-6 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow flex flex-col justify-between p-0.5">
+                                  <span className="w-1 h-1 rounded-full bg-rose-600 self-end" />
+                                  <span className="h-[1px] bg-stone-300 w-full" />
+                                  <span className="w-1 h-1 rounded-full bg-stone-800 self-start" />
+                                </div>
+                                <div className="w-4 h-6 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow flex flex-col justify-between p-0.5">
+                                  <span className="w-1 h-1 rounded-full bg-stone-800 self-center" />
+                                  <span className="h-[1px] bg-stone-300 w-full" />
+                                  <span className="w-1 h-1 rounded-full bg-rose-600 self-center" />
+                                </div>
                               </div>
 
                               {!unlocked && (
-                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 border border-amber-400/50 flex items-center justify-center">
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 border border-amber-400/50 flex items-center justify-center">
                                   <Lock className="w-3 h-3 text-amber-300" />
                                 </div>
                               )}
@@ -2134,8 +2238,8 @@ export function App() {
                                 ) : (
                                   <>
                                     <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                      <Coins className="w-3 h-3" />
-                                      {price} Qəpik
+                                      <Coins className="w-3 h-3 shrink-0" />
+                                      {price.toLocaleString()}
                                     </span>
                                     <button
                                       type="button"
@@ -2149,7 +2253,7 @@ export function App() {
                                         } else {
                                           setPreviewTableId(tbl.id)
                                           setShopNotice(
-                                            `"${tbl.name}" üçün ${price} Qəpik lazımdır!`
+                                            `"${tbl.name}" üçün ${price.toLocaleString()} Qəpik lazımdır!`
                                           )
                                         }
                                       }}
@@ -2168,7 +2272,7 @@ export function App() {
                   </div>
                 )}
 
-                {/* Domino Daşları (TILE_THEMES) */}
+                {/* Domino Daşları (10 Daş) */}
                 {(shopFilter === 'all' || shopFilter === 'tiles') && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between px-0.5">
@@ -2182,10 +2286,12 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TILE_THEMES.map((th, idx) => {
-                        const price = idx <= 1 ? 0 : idx * 120
+                        const price = getTilePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
                         const selected = tileTheme === th.id
                         const isPreviewing = previewTileId === th.id
+                        const isNewItem = ['ruby-crystal', 'emerald-diamond', 'platinum-diamond'].includes(th.id)
+                        const tier = getTierInfo(price, isNewItem)
 
                         return (
                           <div
@@ -2199,11 +2305,11 @@ export function App() {
                                 setPreviewTileId(th.id)
                               }
                             }}
-                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex items-center gap-3 ${
+                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex items-center gap-2.5 ${
                               selected
                                 ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
                                 : isPreviewing
-                                  ? 'bg-[#0b3e2f] border-sky-400/70'
+                                  ? 'bg-[#0b3e2f] border-sky-400/80 shadow-[0_6px_18px_rgba(56,189,248,0.2)]'
                                   : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
                             }`}
                           >
@@ -2216,14 +2322,28 @@ export function App() {
                               )}
                             </div>
 
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md border text-[8px] font-black ${tier.badge}`}
+                                >
+                                  {tier.label}
+                                </span>
+                                {tier.isNew && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[8px] font-black">
+                                    YENİ
+                                  </span>
+                                )}
+                              </div>
+
                               <div className="text-xs font-black text-white truncate">
                                 {th.name}
                               </div>
-                              <div className="mt-1.5 flex items-center justify-between gap-1">
+
+                              <div className="pt-0.5 flex items-center justify-between gap-1">
                                 {selected && unlocked ? (
                                   <span className="inline-block px-2 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[10px] font-black">
-                                    Seçilib
+                                    Seçilib ✓
                                   </span>
                                 ) : unlocked ? (
                                   <span className="text-[11px] font-extrabold text-emerald-300">
@@ -2232,8 +2352,8 @@ export function App() {
                                 ) : (
                                   <>
                                     <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                      <Coins className="w-3 h-3" />
-                                      {price}
+                                      <Coins className="w-3 h-3 shrink-0" />
+                                      {price.toLocaleString()}
                                     </span>
                                     <button
                                       type="button"
@@ -2247,7 +2367,7 @@ export function App() {
                                         } else {
                                           setPreviewTileId(th.id)
                                           setShopNotice(
-                                            `"${th.name}" üçün ${price} Qəpik lazımdır!`
+                                            `"${th.name}" üçün ${price.toLocaleString()} Qəpik lazımdır!`
                                           )
                                         }
                                       }}

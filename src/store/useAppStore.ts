@@ -76,7 +76,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'İstənilən rejimdə 1 oyun tamamla',
       target: 1,
       progress: 0,
-      rewardCoins: 30,
+      rewardCoins: 15,
       claimed: false,
     },
     {
@@ -86,7 +86,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'Gün ərzində 2 oyun qazan',
       target: 2,
       progress: 0,
-      rewardCoins: 60,
+      rewardCoins: 35,
       claimed: false,
     },
     {
@@ -96,7 +96,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: '2 fərqli domino növündə oyna',
       target: 2,
       progress: 0,
-      rewardCoins: 45,
+      rewardCoins: 25,
       claimed: false,
     },
     {
@@ -106,7 +106,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'Çətin/Çox Çətin bota və ya onlayn rəqibə qalib gəl',
       target: 1,
       progress: 0,
-      rewardCoins: 90,
+      rewardCoins: 50,
       claimed: false,
     },
     {
@@ -116,7 +116,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'Həftə ərzində 15 qələbə qazan',
       target: 15,
       progress: 0,
-      rewardCoins: 400,
+      rewardCoins: 220,
       claimed: false,
     },
     {
@@ -126,7 +126,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'Onlayn otaqda 5 qələbə qazan',
       target: 5,
       progress: 0,
-      rewardCoins: 500,
+      rewardCoins: 300,
       claimed: false,
     },
     {
@@ -136,7 +136,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: '3 fərqli domino növündə qələbə qazan',
       target: 3,
       progress: 0,
-      rewardCoins: 350,
+      rewardCoins: 180,
       claimed: false,
     },
     {
@@ -146,7 +146,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
       desc: 'Ardıcıl 4 qələbə seriyası yığ',
       target: 4,
       progress: 0,
-      rewardCoins: 450,
+      rewardCoins: 250,
       claimed: false,
     },
   ]
@@ -154,7 +154,7 @@ function buildDefaultQuests(): QuestProgressItem[] {
 
 function createInitialEconomy(): EconomyState {
   return {
-    coins: 250,
+    coins: 150,
     doubleCoinsActive: false,
     spinTickets: 0,
     lastFreeSpinAt: 0,
@@ -191,7 +191,7 @@ function loadEconomyStorage(userId?: string): EconomyState {
       if (dq.period === 'weekly' && parsed.weeklyKey !== week) return dq
       return {
         ...dq,
-        progress: saved.progress ?? 0,
+        progress: Math.min(dq.target, saved.progress ?? 0),
         claimed: Boolean(saved.claimed),
       }
     })
@@ -536,7 +536,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const econ = get().economy
     const today = getTodayDateKey()
     if (econ.lastDailyClaimDate === today) return { ok: false, reward: 0 }
-    const table = [30, 50, 80, 120, 180, 250, 500]
+    const table = [15, 25, 40, 60, 90, 130, 250]
     const reward = table[econ.dailyStreakDay - 1] ?? 30
     const nextDay = econ.dailyStreakDay >= 7 ? 1 : econ.dailyStreakDay + 1
     const nextEcon: EconomyState = {
@@ -556,7 +556,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (now - econ.lastFreeChestAt < 4 * 60 * 60 * 1000) {
       return { ok: false, reward: 0 }
     }
-    const reward = 25
+    const reward = 15
     const nextEcon: EconomyState = {
       ...econ,
       coins: econ.coins + reward,
@@ -593,7 +593,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!allDone || econ.dailyBonusClaimed) {
       return { ok: false, reward: 0 }
     }
-    const reward = 100
+    const reward = 60
     const nextEcon: EconomyState = {
       ...econ,
       coins: econ.coins + reward,
@@ -614,14 +614,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     const sectors = [
-      { label: '+25', coins: 25, weight: 24, boost: false },
-      { label: '+100', coins: 100, weight: 12, boost: false },
-      { label: '+50', coins: 50, weight: 22, boost: false },
-      { label: '2X', coins: 40, weight: 10, boost: true },
-      { label: '+75', coins: 75, weight: 14, boost: false },
-      { label: '+250', coins: 250, weight: 5, boost: false },
-      { label: '+40', coins: 40, weight: 11, boost: false },
-      { label: '+500', coins: 500, weight: 2, boost: false },
+      { label: '+15', coins: 15, weight: 25, boost: false },
+      { label: '+60', coins: 60, weight: 12, boost: false },
+      { label: '+30', coins: 30, weight: 22, boost: false },
+      { label: '2X', coins: 25, weight: 10, boost: true },
+      { label: '+45', coins: 45, weight: 14, boost: false },
+      { label: '+150', coins: 150, weight: 5, boost: false },
+      { label: '+20', coins: 20, weight: 10, boost: false },
+      { label: '+300', coins: 300, weight: 2, boost: false },
     ]
     const totalW = sectors.reduce((s, x) => s + x.weight, 0)
     let roll = Math.random() * totalW

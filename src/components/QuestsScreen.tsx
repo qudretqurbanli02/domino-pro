@@ -19,24 +19,24 @@ import {
 import { useAppStore } from '../store/useAppStore'
 
 const WHEEL_SECTORS = [
-  { label: '+25', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
-  { label: '+100', sub: 'Qəpik', fill: '#d97706', text: '#ffffff' },
-  { label: '+50', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
+  { label: '+15', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
+  { label: '+60', sub: 'Qəpik', fill: '#d97706', text: '#ffffff' },
+  { label: '+30', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
   { label: '2X', sub: 'BONUS', fill: '#0284c7', text: '#ffffff' },
-  { label: '+75', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
-  { label: '+250', sub: 'SUPER', fill: '#7e22ce', text: '#ffffff' },
-  { label: '+40', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
-  { label: '+500', sub: 'JACKPOT', fill: '#f59e0b', text: '#041d15' },
+  { label: '+45', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
+  { label: '+150', sub: 'SUPER', fill: '#7e22ce', text: '#ffffff' },
+  { label: '+20', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
+  { label: '+300', sub: 'JACKPOT', fill: '#f59e0b', text: '#041d15' },
 ]
 
 const DAILY_STREAK_REWARDS = [
-  { day: 1, coins: 30, vip: false },
-  { day: 2, coins: 50, vip: false },
-  { day: 3, coins: 80, vip: false },
-  { day: 4, coins: 120, vip: false },
-  { day: 5, coins: 180, vip: false },
-  { day: 6, coins: 250, vip: false },
-  { day: 7, coins: 500, vip: true },
+  { day: 1, coins: 15, vip: false },
+  { day: 2, coins: 25, vip: false },
+  { day: 3, coins: 40, vip: false },
+  { day: 4, coins: 60, vip: false },
+  { day: 5, coins: 90, vip: false },
+  { day: 6, coins: 130, vip: false },
+  { day: 7, coins: 250, vip: true },
 ]
 
 const LED_ANGLES = Array.from({ length: 16 }, (_, i) => i * 22.5)
@@ -172,7 +172,7 @@ export function QuestsScreen({
     window.setTimeout(() => {
       setIsSpinning(false)
       setRewardPopup({
-        title: result.label === '+500' ? 'JACKPOT UDUŞU!' : 'Bəxt Çarxı Mükafatı!',
+        title: result.label === '+300' ? 'JACKPOT UDUŞU!' : 'Bəxt Çarxı Mükafatı!',
         subtitle: result.isDoubleBoost
           ? 'Qəpik balansınıza əlavə olundu və növbəti qələbə üçün 2X Qəpik aktivləşdi!'
           : 'Mükafat balansınıza dərhal əlavə edildi.',
@@ -292,7 +292,7 @@ export function QuestsScreen({
                 <Clock className="w-3 h-3 text-amber-300 shrink-0" />
                 <span>
                   {freeChestReady
-                    ? 'Pulsuz +25 Qəpik götürməyə hazırdır!'
+                    ? 'Pulsuz +15 Qəpik götürməyə hazırdır!'
                     : `Növbəti sandıq: ${formatDuration(chestRemainingMs)}`}
                 </span>
               </div>
@@ -309,7 +309,7 @@ export function QuestsScreen({
                 : 'bg-white/10 text-emerald-200/45 cursor-not-allowed'
             }`}
           >
-            {freeChestReady ? '+25 Götür' : 'Gözlə'}
+            {freeChestReady ? '+15 Götür' : 'Gözlə'}
           </button>
         </div>
       </div>
@@ -323,7 +323,7 @@ export function QuestsScreen({
               <span>Bəxt Çarxı</span>
             </div>
             <div className="text-[11px] text-emerald-200/75">
-              Hər gün 1 pulsuz fırlatma • Jackpot +500 Qəpik
+              Hər gün 1 pulsuz fırlatma • Jackpot +300 Qəpik
             </div>
           </div>
 
@@ -467,7 +467,7 @@ export function QuestsScreen({
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/80 leading-relaxed">
-                Çarxı fırladıb <span className="text-amber-300 font-black">+500 Qəpik Jackpot</span>, <span className="text-purple-300 font-black">+250 Super</span> və ya <span className="text-sky-300 font-black">2X Qəpik</span> kartı qazanın!
+                Çarxı fırladıb <span className="text-amber-300 font-black">+300 Qəpik Jackpot</span>, <span className="text-purple-300 font-black">+150 Super</span> və ya <span className="text-sky-300 font-black">2X Qəpik</span> kartı qazanın!
               </p>
             </div>
 
@@ -560,7 +560,7 @@ export function QuestsScreen({
           }`}
         >
           {dailyLoginReady
-            ? `Bugünkü Mükafatı Götür (+${DAILY_STREAK_REWARDS[economy.dailyStreakDay - 1]?.coins ?? 30} Qəpik)`
+            ? `Bugünkü Mükafatı Götür (+${DAILY_STREAK_REWARDS[economy.dailyStreakDay - 1]?.coins ?? 15} Qəpik)`
             : 'Bugünkü Giriş Mükafatı Götürülüb ✓'}
         </button>
       </div>
@@ -606,7 +606,7 @@ export function QuestsScreen({
                   4/4 Gündəlik Tamamlama Bonusu
                 </div>
                 <div className="text-[11px] text-emerald-100/80 mt-0.5 truncate">
-                  +100 Qəpik və +1 Bəxt Çarxı Bileti
+                  +60 Qəpik və +1 Bəxt Çarxı Bileti
                 </div>
               </div>
             </div>
@@ -669,7 +669,7 @@ export function QuestsScreen({
                           {vis.badge}
                         </span>
                       </div>
-                      <p className="text-[11px] text-emerald-200/75 mt-0.5 truncate">
+                      <p className="text-[11px] text-emerald-200/75 mt-0.5 leading-snug">
                         {q.desc}
                       </p>
                     </div>

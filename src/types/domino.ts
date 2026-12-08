@@ -21,7 +21,8 @@ export type TileThemeId =
   | 'royal-gold'
   | 'walnut-wood'
   | 'white-marble'
-  | 'cyber-neon'
+  | 'cyber-neon' | 'ruby-crystal' | 'emerald-diamond' | 'platinum-diamond'
+
 
 export type TableThemeId =
   | 'emerald'
@@ -29,7 +30,8 @@ export type TableThemeId =
   | 'royal-blue'
   | 'crimson'
   | 'wood-table'
-  | 'obsidian'
+  | 'obsidian' | 'gold-empire' | 'turquoise-palace' | 'diamond-vip'
+
 
 export type BotDifficultyId = 'easy' | 'medium' | 'hard' | 'very-hard'
 

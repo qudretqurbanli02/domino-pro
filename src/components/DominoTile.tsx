@@ -88,6 +88,33 @@ const THEME_STYLES: Record<
     sixPip: 'bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,0.9)]',
     back: 'bg-gradient-to-br from-indigo-950 to-fuchsia-950 border-cyan-400',
   },
+  'ruby-crystal': {
+    face: 'bg-gradient-to-br from-rose-700 via-red-800 to-rose-950',
+    border: 'border-amber-300/85',
+    divider: 'bg-amber-300/75',
+    pin: 'bg-amber-300 shadow-[0_0_4px_rgba(252,211,77,0.9)]',
+    pip: 'bg-amber-100 shadow-[0_0_4px_rgba(254,243,199,0.85)]',
+    sixPip: 'bg-amber-300 shadow-[0_0_5px_rgba(252,211,77,0.95)]',
+    back: 'bg-gradient-to-br from-rose-900 to-red-950 border-amber-300/60',
+  },
+  'emerald-diamond': {
+    face: 'bg-gradient-to-br from-emerald-700 via-teal-800 to-emerald-950',
+    border: 'border-emerald-300/85',
+    divider: 'bg-amber-300/75',
+    pin: 'bg-emerald-200 shadow-[0_0_4px_rgba(167,243,208,0.9)]',
+    pip: 'bg-amber-200 shadow-[0_0_4px_rgba(253,230,138,0.85)]',
+    sixPip: 'bg-white shadow-[0_0_5px_rgba(255,255,255,0.95)]',
+    back: 'bg-gradient-to-br from-emerald-900 to-teal-950 border-emerald-300/60',
+  },
+  'platinum-diamond': {
+    face: 'bg-gradient-to-br from-slate-100 via-zinc-200 to-slate-300',
+    border: 'border-sky-400',
+    divider: 'bg-sky-600/75',
+    pin: 'bg-sky-500 shadow-[0_0_4px_rgba(14,165,233,0.85)]',
+    pip: 'bg-sky-700 shadow-[0_0_3px_rgba(3,105,161,0.6)]',
+    sixPip: 'bg-indigo-700 shadow-[0_0_4px_rgba(67,56,202,0.75)]',
+    back: 'bg-gradient-to-br from-slate-700 to-slate-900 border-sky-400/70',
+  },
 }
 
 // 3x3 grid coordinates (0 to 8) for vertical tiles
