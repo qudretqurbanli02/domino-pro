@@ -55,6 +55,9 @@ interface AppState {
   setDominoVariant: (variant: DominoVariantId) => void
   toggleSound: () => void
   recordMatchResult: (won: boolean) => Promise<void>
+  updateUsername: (newUsername: string) => Promise<AuthResult>
+  updateEmail: (newEmail: string) => Promise<{ error: string | null; message?: string }>
+  updatePassword: (currentPassword: string, newPassword: string) => Promise<AuthResult>
 }
 
 function mapAuthError(rawMessage: string): string {
@@ -67,6 +70,12 @@ function mapAuthError(rawMessage: string): string {
   }
   if (msg.includes('user already registered')) {
     return 'Bu e-poçt ünvanı artıq qeydiyyatdan keçib.'
+  }
+  if (msg.includes('rate limit')) {
+    return 'Çox sayda cəhd edildi. Bir neçə dəqiqə sonra yenidən yoxlayın.'
+  }
+  if (msg.includes('different from the old password')) {
+    return 'Yeni şifrə əvvəlki şifrədən fərqli olmalıdır.'
   }
   if (msg.includes('password should be at least')) {
     return 'Şifrə ən azı 6 simvoldan ibarət olmalıdır.'
@@ -361,7 +370,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           metaUsername ??
           session.user.email?.split('@')[0] ??
           'Oyunçu',
-        email: profile?.email ?? session.user.email ?? undefined,
+        email: session.user.email ?? profile?.email ?? undefined,
         isGuest: false,
         rating: profile?.rating ?? 1000,
         wins: profile?.wins ?? 0,
@@ -556,6 +565,157 @@ export const useAppStore = create<AppState>((set, get) => ({
   setDominoVariant: (dominoVariant) => set({ dominoVariant }),
 
   toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
+
+  updateUsername: async (newUsername) => {
+    const current = get().user
+    if (!current) return { error: 'Aktiv hesab tapılmadı.' }
+
+    const clean = newUsername.trim()
+    if (clean.length < 3) {
+      return { error: 'İstifadəçi adı ən azı 3 simvol olmalıdır.' }
+    }
+    if (clean.length > 24) {
+      return { error: 'İstifadəçi adı maksimum 24 simvol ola bilər.' }
+    }
+    if (!/^[a-zA-Z0-9_.-]+$/.test(clean)) {
+      return { error: 'Yalnız hərf, rəqəm və _ . - simvolları istifadə edin.' }
+    }
+    if (clean === current.username) {
+      return { error: 'Yeni istifadəçi adı hazırkı ilə eynidir.' }
+    }
+
+    if (current.isGuest) {
+      const updatedGuest: UserProfile = { ...current, username: clean }
+      saveGuestUserStorage(updatedGuest)
+      set({ user: updatedGuest })
+      return { error: null }
+    }
+
+    if (!supabase || !current.id) {
+      return { error: 'Supabase bağlantısı tapılmadı.' }
+    }
+
+    const { data: taken } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', clean)
+      .neq('id', current.id)
+      .maybeSingle()
+
+    if (taken) {
+      return { error: 'Bu istifadəçi adı artıq başqa oyunçu tərəfindən tutulub.' }
+    }
+
+    const { error: profileErr } = await supabase
+      .from('profiles')
+      .update({
+        username: clean,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', current.id)
+
+    if (profileErr) {
+      return { error: mapAuthError(profileErr.message) }
+    }
+
+    await supabase.auth.updateUser({
+      data: { username: clean },
+    })
+
+    set({
+      user: {
+        ...current,
+        username: clean,
+      },
+    })
+
+    return { error: null }
+  },
+
+  updateEmail: async (newEmail) => {
+    const current = get().user
+    if (!current || current.isGuest || !current.id) {
+      return { error: 'Qonaq hesabında Gmail dəyişdirilə bilməz.' }
+    }
+    if (!supabase) {
+      return { error: 'Supabase bağlantısı tapılmadı.' }
+    }
+
+    const clean = newEmail.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      return { error: 'Düzgün Gmail / e-poçt ünvanı daxil edin.' }
+    }
+    if (clean === current.email?.toLowerCase()) {
+      return { error: 'Yeni e-poçt ünvanı hazırkı ilə eynidir.' }
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      email: clean,
+    })
+
+    if (error) {
+      return { error: mapAuthError(error.message) }
+    }
+
+    if (data.user?.email?.toLowerCase() === clean) {
+      await syncProfileFields(current.id, { email: clean })
+      set({
+        user: {
+          ...current,
+          email: clean,
+        },
+      })
+      return {
+        error: null,
+        message: 'Gmail / e-poçt ünvanı uğurla yeniləndi!',
+      }
+    }
+
+    return {
+      error: null,
+      message:
+        'Yeni Gmail ünvanınıza təsdiq linki göndərildi. Təsdiqlədikdən sonra yenilənəcək.',
+    }
+  },
+
+  updatePassword: async (currentPassword, newPassword) => {
+    const current = get().user
+    if (!current || current.isGuest) {
+      return { error: 'Qonaq hesabında şifrə təyin edilə bilməz.' }
+    }
+    if (!supabase) {
+      return { error: 'Supabase bağlantısı tapılmadı.' }
+    }
+    if (!currentPassword) {
+      return { error: 'Cari şifrəni daxil edin.' }
+    }
+    if (newPassword.length < 6) {
+      return { error: 'Yeni şifrə ən azı 6 simvoldan ibarət olmalıdır.' }
+    }
+    if (currentPassword === newPassword) {
+      return { error: 'Yeni şifrə köhnə şifrə ilə eyni ola bilməz.' }
+    }
+
+    if (current.email) {
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: current.email,
+        password: currentPassword,
+      })
+      if (verifyErr) {
+        return { error: 'Cari şifrə yanlışdır.' }
+      }
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    })
+
+    if (error) {
+      return { error: mapAuthError(error.message) }
+    }
+
+    return { error: null }
+  },
 
   recordMatchResult: async (won) => {
     const current = get().user
