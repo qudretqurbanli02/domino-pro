@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Layers, X } from 'lucide-react'
 import { DominoTile } from './DominoTile'
@@ -12,6 +12,7 @@ interface BazaarModalProps {
   leftEnd: number | null
   rightEnd: number | null
   hintMessage?: string | null
+  handContainerRef?: RefObject<HTMLDivElement | null>
   onPickTile: (index: number) => void
   onClose: () => void
 }
@@ -27,6 +28,48 @@ interface FlightState {
   targetY: number
 }
 
+function computeHandEmptySlotTarget(
+  handEl: HTMLDivElement | null | undefined,
+): { targetX: number; targetY: number } {
+  const tileW = 44
+  const tileH = 88
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 640
+  const gap = isDesktop ? 10 : 8
+
+  if (!handEl) {
+    return {
+      targetX: Math.round(window.innerWidth / 2 - tileW / 2),
+      targetY: Math.round(window.innerHeight - tileH - 8),
+    }
+  }
+
+  if (handEl.scrollWidth > handEl.clientWidth) {
+    handEl.scrollTo({ left: handEl.scrollWidth, behavior: 'smooth' })
+  }
+
+  const handRect = handEl.getBoundingClientRect()
+  const targetY = Math.round(handRect.bottom - 4 - tileH)
+  const children = Array.from(handEl.children) as HTMLElement[]
+
+  if (children.length === 0) {
+    return {
+      targetX: Math.round(handRect.left + handRect.width / 2 - tileW / 2),
+      targetY,
+    }
+  }
+
+  const lastRect = children[children.length - 1].getBoundingClientRect()
+  const rawNextLeft = isDesktop
+    ? lastRect.right + gap - (tileW + gap) / 2
+    : lastRect.right + gap
+
+  const minLeft = Math.round(handRect.left + 8)
+  const maxLeft = Math.round(handRect.right - tileW - 8)
+  const targetX = Math.max(minLeft, Math.min(Math.round(rawNextLeft), maxLeft))
+
+  return { targetX, targetY }
+}
+
 export function BazaarModal({
   isOpen,
   tiles,
@@ -34,6 +77,7 @@ export function BazaarModal({
   leftEnd,
   rightEnd,
   hintMessage,
+  handContainerRef,
   onPickTile,
   onClose,
 }: BazaarModalProps) {
@@ -69,16 +113,19 @@ export function BazaarModal({
     const picked = tiles[idx]
     const matched = canPlayTile(picked, leftEnd, rightEnd)
     const rect = e.currentTarget.getBoundingClientRect()
-    const targetX = Math.round(window.innerWidth / 2 - 22)
-    const targetY = Math.round(window.innerHeight - 78)
+    const startX = Math.round(rect.left + rect.width / 2 - 22)
+    const startY = Math.round(rect.top + rect.height / 2 - 44)
+    const { targetX, targetY } = computeHandEmptySlotTarget(
+      handContainerRef?.current,
+    )
 
     setFlight({
       phase: 'flipping',
       idx,
       tile: picked,
       matched,
-      startX: rect.left,
-      startY: rect.top,
+      startX,
+      startY,
       targetX,
       targetY,
     })
@@ -86,13 +133,13 @@ export function BazaarModal({
     flipTimerRef.current = window.setTimeout(() => {
       flipTimerRef.current = null
       setFlight((prev) => (prev ? { ...prev, phase: 'flying' } : null))
-    }, 560)
+    }, 520)
 
     landTimerRef.current = window.setTimeout(() => {
       landTimerRef.current = null
       setFlight(null)
       onPickTile(idx)
-    }, 1000)
+    }, 960)
   }
 
   const isFlyingMatched = flight?.phase === 'flying' && flight.matched
@@ -105,7 +152,7 @@ export function BazaarModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: isFlyingMatched ? 0 : 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.26 }}
+            transition={{ duration: 0.24 }}
             className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
           >
             <motion.div
@@ -208,7 +255,7 @@ export function BazaarModal({
                           isFlippingHere
                             ? {
                                 rotateY: [90, 0],
-                                scale: [1.05, 1.22, 1.16],
+                                scale: [1.05, 1.2, 1.15],
                                 y: -4,
                               }
                             : {
@@ -217,7 +264,7 @@ export function BazaarModal({
                                 y: 0,
                               }
                         }
-                        transition={{ duration: 0.28, ease: 'easeOut' }}
+                        transition={{ duration: 0.26, ease: 'easeOut' }}
                         onClick={(e) => handleTileClick(idx, e)}
                         className={`relative group focus:outline-none rounded-lg ${
                           isFlyingAway
@@ -253,24 +300,24 @@ export function BazaarModal({
             </motion.div>
           </motion.div>
 
-          {/* Çevrilmiş daşın bazardan aşağıya — oyunçunun əlinə uçuş animasiyası */}
+          {/* Çevrilmiş daşın bazardan birbaşa əldəki boş yerə səliqəli uçuşu */}
           {flight?.phase === 'flying' && (
             <div className="fixed inset-0 z-50 pointer-events-none">
               <motion.div
                 initial={{
                   x: flight.startX,
                   y: flight.startY,
-                  scale: 0.92,
+                  scale: 0.94,
                   opacity: 1,
                 }}
                 animate={{
                   x: flight.targetX,
                   y: flight.targetY,
                   scale: 1,
-                  opacity: 1,
+                  opacity: flight.matched ? 1 : [1, 1, 0.25],
                 }}
                 transition={{
-                  duration: 0.44,
+                  duration: 0.42,
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 className={`inline-block rounded-xl ${

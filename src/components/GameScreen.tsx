@@ -229,6 +229,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   const [isBazaarOpen, setIsBazaarOpen] = useState(false)
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
+  const [justDrawnTileId, setJustDrawnTileId] = useState<string | null>(null)
+  const handRowRef = useRef<HTMLDivElement | null>(null)
 
   const [botReaction, setBotReaction] = useState<{
     id: ReactionEmojiId
@@ -879,6 +881,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     const rest = bazaar.filter((_, idx) => idx !== index)
     setBazaar(rest)
     setPlayerHand((prev) => [...prev, drawn])
+    setJustDrawnTileId(drawn.id)
+    window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
 
     if (canPlayTile(drawn, leftEnd, rightEnd)) {
       setSelectedTileId(drawn.id)
@@ -1603,7 +1607,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div className="flex items-end justify-start sm:justify-center gap-1.5 sm:gap-2 px-2 pb-1 pt-3 overflow-x-auto min-h-[104px] w-full">
+        <div ref={handRowRef} className="flex items-end justify-start sm:justify-center gap-2 sm:gap-2.5 px-2 pb-1 pt-5 overflow-x-auto min-h-[112px] w-full">
           {playerHand.map((tile) => {
             const playable =
               dealPhase === 'ready' &&
@@ -1612,14 +1616,17 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               undoFlight === null &&
               canPlayTile(tile, leftEnd, rightEnd)
             const isReturning = returningTileId === tile.id
+            const isJustDrawn = justDrawnTileId === tile.id
 
             return (
               <motion.div
                 key={tile.id}
                 layout
                 initial={
-                  isReturning
-                    ? { opacity: 1, y: -14, scale: 1.08 }
+                  isJustDrawn
+                    ? { opacity: 1, y: 0, scale: 1 }
+                    : isReturning
+                      ? { opacity: 1, y: -14, scale: 1.08 }
                     : dealPhase === 'ready'
                       ? { opacity: 1, scale: 1.04 }
                       : { opacity: 0, y: -32, scale: 0.78 }
@@ -1655,6 +1662,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         leftEnd={leftEnd}
         rightEnd={rightEnd}
         hintMessage={lastDrawnHint}
+        handContainerRef={handRowRef}
         onPickTile={handlePickBazaarTile}
         onClose={() => setIsBazaarOpen(false)}
       />
