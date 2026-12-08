@@ -4,12 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
+  Award,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   Cpu,
   Crown,
   DoorOpen,
+  Flame,
   Globe,
   Home,
   LayoutGrid,
@@ -21,7 +25,9 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Shield,
   Sparkles,
+  TrendingUp,
   Trophy,
   User,
   UserCheck,
@@ -30,6 +36,11 @@ import {
   X,
 } from 'lucide-react'
 import { useAppStore } from './store/useAppStore'
+import {
+  getExtraPlayerStats,
+  getPlayerRankInfo,
+  PLAYER_RANKS,
+} from './utils/playerRanks'
 import { DominoTile } from './components/DominoTile'
 import { GameScreen } from './components/GameScreen'
 import { OnlineGameScreen } from './components/OnlineGameScreen'
@@ -297,6 +308,12 @@ export function App() {
   const [lobbyError, setLobbyError] = useState<string | null>(null)
   const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [showAllRanks, setShowAllRanks] = useState(false)
+  const myRank = getPlayerRankInfo(user?.rating)
+  const myExtraStats = getExtraPlayerStats(
+    user?.id ?? user?.username,
+    user?.streak ?? 0,
+  )
 
   useEffect(() => {
     void initAuth()
@@ -706,9 +723,13 @@ export function App() {
                   </span>
                 )}
               </div>
-              <div className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-bold leading-tight">
+              <div className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-bold leading-tight max-w-full">
                 <Trophy className="w-3 h-3 shrink-0" />
                 <span className="whitespace-nowrap">{user?.rating} ELO</span>
+                <span className="text-white/30">•</span>
+                <span className={`truncate ${myRank.textClass}`}>
+                  {myRank.title}
+                </span>
               </div>
             </div>
           </button>
@@ -792,6 +813,37 @@ export function App() {
                   </button>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setScreen('profile')}
+                className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-amber-400/25 p-3.5 transition cursor-pointer space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-extrabold shrink-0 ${myRank.badgeClass}`}
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      {myRank.title}
+                    </span>
+                    <span className="text-xs font-black text-amber-300 tabular-nums">
+                      {user?.rating ?? 1000} ELO
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-200/80 whitespace-nowrap">
+                    {myRank.nextTier
+                      ? `+${myRank.pointsToNext} ELO → ${myRank.nextTier.title}`
+                      : 'Maksimum rütbə'}
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#041a13] overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} transition-all duration-500`}
+                    style={{ width: `${myRank.progressPercent}%` }}
+                  />
+                </div>
+              </button>
 
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -1235,6 +1287,7 @@ export function App() {
                   {leaderboardList.map((row, idx) => {
                     const isMe = row.id === user?.id
                     const rank = idx + 1
+                    const playerTier = getPlayerRankInfo(row.rating)
                     return (
                       <div
                         key={row.id}
@@ -1267,8 +1320,14 @@ export function App() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-emerald-200/70">
-                              {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
+                            <div className="text-[11px] text-emerald-200/70 flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span className={`font-bold ${playerTier.textClass}`}>
+                                {playerTier.title}
+                              </span>
+                              <span>•</span>
+                              <span>
+                                {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -1544,25 +1603,138 @@ export function App() {
                   {user?.isGuest ? t('guest_player') : user?.email}
                 </p>
 
-                <div className="grid grid-cols-4 gap-2 mt-5">
-                  <div className="p-2.5 rounded-2xl bg-[#052219]">
-                    <div className="text-base font-black text-white">
+                <div className="mt-2.5 flex items-center justify-center gap-2 flex-wrap">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold ${myRank.badgeClass}`}
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    {myRank.title}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#052219] border border-amber-400/30 text-xs font-black text-amber-300 tabular-nums">
+                    <Trophy className="w-3.5 h-3.5" />
+                    {user?.rating ?? 1000} ELO
+                  </span>
+                </div>
+
+                {/* Rütbə irəliləyiş zolağı */}
+                <div className="mt-4 p-3.5 rounded-2xl bg-[#052219] border border-emerald-500/20 text-left space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-emerald-200 flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5 text-amber-300" />
+                      Rütbə irəliləyişi
+                    </span>
+                    <span className="font-extrabold text-amber-300">
+                      {myRank.nextTier
+                        ? `${myRank.nextTier.title} üçün ${myRank.pointsToNext} ELO`
+                        : 'Maksimum Rütbə!'}
+                    </span>
+                  </div>
+
+                  <div className="w-full h-2.5 rounded-full bg-black/50 overflow-hidden border border-white/10">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} transition-all duration-500`}
+                      style={{ width: `${myRank.progressPercent}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-emerald-200/65">
+                    <span>{myRank.minRating} ELO</span>
+                    <span>
+                      {myRank.nextTier
+                        ? `${myRank.nextTier.minRating} ELO (${myRank.progressPercent}%)`
+                        : '2000+ ELO'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRanks((prev) => !prev)}
+                    className="w-full pt-1.5 mt-1 border-t border-white/10 flex items-center justify-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                  >
+                    <span>Bütün rütbələrə bax (7 səviyyə)</span>
+                    {showAllRanks ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {showAllRanks && (
+                    <div className="pt-2 space-y-1.5">
+                      {PLAYER_RANKS.map((tier, idx) => {
+                        const unlocked = idx <= myRank.tierIndex
+                        const isCurrent = idx === myRank.tierIndex
+                        return (
+                          <div
+                            key={tier.id}
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                              isCurrent
+                                ? 'bg-amber-400/15 border-amber-400/55'
+                                : unlocked
+                                  ? 'bg-emerald-500/10 border-emerald-400/25'
+                                  : 'bg-black/30 border-white/10 opacity-65'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Shield
+                                className={`w-3.5 h-3.5 ${
+                                  isCurrent
+                                    ? 'text-amber-300'
+                                    : unlocked
+                                      ? 'text-emerald-300'
+                                      : 'text-slate-400'
+                                }`}
+                              />
+                              <span className="font-bold text-white">
+                                {tier.title}
+                              </span>
+                              {isCurrent && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-black">
+                                  Cari
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-bold text-emerald-200/80 tabular-nums">
+                              {tier.maxRating
+                                ? `${tier.minRating}–${tier.maxRating}`
+                                : `${tier.minRating}+`}{' '}
+                              ELO
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 6 Göstəricili Ətraflı Statistika */}
+                <div className="grid grid-cols-3 gap-2 mt-4">
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-white tabular-nums">
                       {(user?.wins ?? 0) + (user?.losses ?? 0)}
                     </div>
                     <div className="text-[10px] text-emerald-200/70">
                       {t('stats_games')}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-2xl bg-[#052219]">
-                    <div className="text-base font-black text-emerald-400">
-                      {user?.wins}
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-emerald-400 tabular-nums">
+                      {user?.wins ?? 0}
                     </div>
                     <div className="text-[10px] text-emerald-200/70">
                       {t('stats_wins')}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-2xl bg-[#052219]">
-                    <div className="text-base font-black text-amber-300">
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-rose-400 tabular-nums">
+                      {user?.losses ?? 0}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      Məğlubiyyət
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-amber-300 tabular-nums">
                       {user && user.wins + user.losses > 0
                         ? Math.round(
                             (user.wins / (user.wins + user.losses)) * 100,
@@ -1574,12 +1746,21 @@ export function App() {
                       {t('stats_winrate')}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-2xl bg-[#052219]">
-                    <div className="text-base font-black text-sky-300">
-                      {user?.streak}
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-sky-300 tabular-nums">
+                      {user?.streak ?? 0}
                     </div>
                     <div className="text-[10px] text-emerald-200/70">
-                      {t('stats_streak')}
+                      Cari seriya
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-[#052219] border border-white/5">
+                    <div className="text-base font-black text-orange-300 tabular-nums inline-flex items-center justify-center gap-1">
+                      <Flame className="w-3.5 h-3.5 text-orange-400" />
+                      {myExtraStats.bestStreak}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/70">
+                      Ən yaxşı seriya
                     </div>
                   </div>
                 </div>

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import i18n from 'i18next'
 import { supabase } from '../lib/supabase'
+import { updateExtraPlayerStats } from '../utils/playerRanks'
 import type {
   BotDifficultyId,
   DominoVariantId,
@@ -567,17 +568,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? current.rating + 18
       : Math.max(800, current.rating - 12)
 
-    set({
-      user: {
-        ...current,
-        wins: nextWins,
-        losses: nextLosses,
-        streak: nextStreak,
-        rating: nextRating,
-      },
-    })
+    const updatedUser: UserProfile = {
+      ...current,
+      wins: nextWins,
+      losses: nextLosses,
+      streak: nextStreak,
+      rating: nextRating,
+    }
 
-    if (!current.isGuest && current.id) {
+    set({ user: updatedUser })
+    updateExtraPlayerStats(current.id ?? current.username, won, nextStreak)
+
+    if (current.isGuest) {
+      saveGuestUserStorage(updatedUser)
+    } else if (current.id) {
       await syncProfileFields(current.id, {
         wins: nextWins,
         losses: nextLosses,
