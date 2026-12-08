@@ -883,11 +883,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     setPlayerHand((prev) => [...prev, drawn])
     setJustDrawnTileId(drawn.id)
     window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
+    window.requestAnimationFrame(() => {
+      if (handRowRef.current) {
+        handRowRef.current.scrollTo({ left: handRowRef.current.scrollWidth, behavior: 'smooth' })
+      }
+    })
 
     if (canPlayTile(drawn, leftEnd, rightEnd)) {
-      setSelectedTileId(drawn.id)
       setLastDrawnHint(null)
       setIsBazaarOpen(false)
+      window.setTimeout(() => {
+        setSelectedTileId(drawn.id)
+      }, 240)
     } else if (rest.length > 0) {
       setLastDrawnHint(
         `Seçilən daş (${drawn.a}|${drawn.b}) uyğun gəlmədi — başqa daş seçin`,
@@ -1607,7 +1614,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div ref={handRowRef} className="flex items-end justify-start sm:justify-center gap-2 sm:gap-2.5 px-2 pb-1 pt-5 overflow-x-auto min-h-[112px] w-full">
+        <div ref={handRowRef} className={`flex items-end ${playerHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto min-h-[114px] w-full`}>
           {playerHand.map((tile) => {
             const playable =
               dealPhase === 'ready' &&
@@ -1624,19 +1631,19 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 layout
                 initial={
                   isJustDrawn
-                    ? { opacity: 1, y: 0, scale: 1 }
+                    ? { opacity: 0.9, x: 14, y: -6, scale: 1 }
                     : isReturning
                       ? { opacity: 1, y: -14, scale: 1.08 }
                     : dealPhase === 'ready'
                       ? { opacity: 1, scale: 1.04 }
                       : { opacity: 0, y: -32, scale: 0.78 }
                 }
-                animate={{ opacity: 1, y: 0, scale: 1 }}
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 26 }}
                 className={
                   isReturning
-                    ? 'rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
-                    : ''
+                    ? 'shrink-0 rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                    : 'shrink-0'
                 }
               >
                 <DominoTile

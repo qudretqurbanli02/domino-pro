@@ -26,11 +26,12 @@ interface FlightState {
   startY: number
   targetX: number
   targetY: number
+  fadeOnLand: boolean
 }
 
 function computeHandEmptySlotTarget(
   handEl: HTMLDivElement | null | undefined,
-): { targetX: number; targetY: number } {
+): { targetX: number; targetY: number; fadeOnLand: boolean } {
   const tileW = 44
   const tileH = 88
   const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 640
@@ -40,34 +41,44 @@ function computeHandEmptySlotTarget(
     return {
       targetX: Math.round(window.innerWidth / 2 - tileW / 2),
       targetY: Math.round(window.innerHeight - tileH - 8),
+      fadeOnLand: true,
     }
   }
 
-  if (handEl.scrollWidth > handEl.clientWidth) {
-    handEl.scrollTo({ left: handEl.scrollWidth, behavior: 'smooth' })
+  const children = Array.from(handEl.children) as HTMLElement[]
+  const isOverflowing = handEl.scrollWidth > handEl.clientWidth + 2
+
+  if (isOverflowing) {
+    handEl.scrollLeft = handEl.scrollWidth
   }
 
   const handRect = handEl.getBoundingClientRect()
   const targetY = Math.round(handRect.bottom - 4 - tileH)
-  const children = Array.from(handEl.children) as HTMLElement[]
 
   if (children.length === 0) {
     return {
       targetX: Math.round(handRect.left + handRect.width / 2 - tileW / 2),
       targetY,
+      fadeOnLand: false,
     }
   }
 
   const lastRect = children[children.length - 1].getBoundingClientRect()
-  const rawNextLeft = isDesktop
+  const isCenteredDesktop = isDesktop && !isOverflowing && children.length <= 7
+  const rawNextLeft = isCenteredDesktop
     ? lastRect.right + gap - (tileW + gap) / 2
     : lastRect.right + gap
 
-  const minLeft = Math.round(handRect.left + 8)
   const maxLeft = Math.round(handRect.right - tileW - 8)
-  const targetX = Math.max(minLeft, Math.min(Math.round(rawNextLeft), maxLeft))
+  const minLeft = Math.round(handRect.left + 8)
+  const clampedX = Math.max(minLeft, Math.min(Math.round(rawNextLeft), maxLeft))
+  const overlapsExisting = rawNextLeft > maxLeft + 4
 
-  return { targetX, targetY }
+  return {
+    targetX: clampedX,
+    targetY,
+    fadeOnLand: overlapsExisting,
+  }
 }
 
 export function BazaarModal({
@@ -115,7 +126,7 @@ export function BazaarModal({
     const rect = e.currentTarget.getBoundingClientRect()
     const startX = Math.round(rect.left + rect.width / 2 - 22)
     const startY = Math.round(rect.top + rect.height / 2 - 44)
-    const { targetX, targetY } = computeHandEmptySlotTarget(
+    const { targetX, targetY, fadeOnLand } = computeHandEmptySlotTarget(
       handContainerRef?.current,
     )
 
@@ -128,18 +139,19 @@ export function BazaarModal({
       startY,
       targetX,
       targetY,
+      fadeOnLand,
     })
 
     flipTimerRef.current = window.setTimeout(() => {
       flipTimerRef.current = null
       setFlight((prev) => (prev ? { ...prev, phase: 'flying' } : null))
-    }, 520)
+    }, 500)
 
     landTimerRef.current = window.setTimeout(() => {
       landTimerRef.current = null
       setFlight(null)
       onPickTile(idx)
-    }, 960)
+    }, 920)
   }
 
   const isFlyingMatched = flight?.phase === 'flying' && flight.matched
@@ -152,7 +164,7 @@ export function BazaarModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: isFlyingMatched ? 0 : 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.24 }}
+            transition={{ duration: 0.22 }}
             className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
           >
             <motion.div
@@ -264,7 +276,7 @@ export function BazaarModal({
                                 y: 0,
                               }
                         }
-                        transition={{ duration: 0.26, ease: 'easeOut' }}
+                        transition={{ duration: 0.25, ease: 'easeOut' }}
                         onClick={(e) => handleTileClick(idx, e)}
                         className={`relative group focus:outline-none rounded-lg ${
                           isFlyingAway
@@ -300,7 +312,7 @@ export function BazaarModal({
             </motion.div>
           </motion.div>
 
-          {/* Çevrilmiş daşın bazardan birbaşa əldəki boş yerə səliqəli uçuşu */}
+          {/* Çevrilmiş daşın bazardan əldəki boş sıraya uçuşu */}
           {flight?.phase === 'flying' && (
             <div className="fixed inset-0 z-50 pointer-events-none">
               <motion.div
@@ -314,10 +326,10 @@ export function BazaarModal({
                   x: flight.targetX,
                   y: flight.targetY,
                   scale: 1,
-                  opacity: flight.matched ? 1 : [1, 1, 0.25],
+                  opacity: flight.matched && !flight.fadeOnLand ? 1 : [1, 0.95, 0],
                 }}
                 transition={{
-                  duration: 0.42,
+                  duration: 0.4,
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 className={`inline-block rounded-xl ${
