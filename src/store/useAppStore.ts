@@ -225,6 +225,8 @@ function saveEconomyStorage(econ: EconomyState, userId?: string): void {
 
 interface AppState {
   economy: EconomyState
+  gamePrefs: GamePreferences
+  updateGamePrefs: (patch: Partial<GamePreferences>) => void
   getHasClaimableRewards: () => boolean
   claimDailyLogin: () => { ok: boolean; reward: number }
   claimFreeChest: () => { ok: boolean; reward: number }
@@ -510,8 +512,74 @@ function clearBotMatchStorage() {
   }
 }
 
+
+export interface GamePreferences {
+  soundEnabled: boolean
+  hapticsEnabled: boolean
+  showHints: boolean
+  autoDrawPass: boolean
+  gameSpeed: 'relaxed' | 'normal' | 'turbo'
+  handScale: 'compact' | 'normal' | 'large'
+  boardFeltTexture: 'classic' | 'luxury-stitch' | 'clean'
+}
+
+const GAME_PREFS_STORAGE_KEY = 'domino_pro_game_prefs_v1'
+
+export const DEFAULT_GAME_PREFS: GamePreferences = {
+  soundEnabled: true,
+  hapticsEnabled: true,
+  showHints: true,
+  autoDrawPass: false,
+  gameSpeed: 'normal',
+  handScale: 'normal',
+  boardFeltTexture: 'luxury-stitch',
+}
+
+function loadGamePrefsStorage(): GamePreferences {
+  try {
+    const raw = window.localStorage.getItem(GAME_PREFS_STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_GAME_PREFS }
+    const parsed = JSON.parse(raw) as Partial<GamePreferences>
+    return {
+      soundEnabled: parsed.soundEnabled ?? DEFAULT_GAME_PREFS.soundEnabled,
+      hapticsEnabled: parsed.hapticsEnabled ?? DEFAULT_GAME_PREFS.hapticsEnabled,
+      showHints: parsed.showHints ?? DEFAULT_GAME_PREFS.showHints,
+      autoDrawPass: parsed.autoDrawPass ?? DEFAULT_GAME_PREFS.autoDrawPass,
+      gameSpeed:
+        parsed.gameSpeed === 'relaxed' || parsed.gameSpeed === 'turbo'
+          ? parsed.gameSpeed
+          : 'normal',
+      handScale:
+        parsed.handScale === 'compact' || parsed.handScale === 'large'
+          ? parsed.handScale
+          : 'normal',
+      boardFeltTexture:
+        parsed.boardFeltTexture === 'classic' || parsed.boardFeltTexture === 'clean'
+          ? parsed.boardFeltTexture
+          : 'luxury-stitch',
+    }
+  } catch {
+    return { ...DEFAULT_GAME_PREFS }
+  }
+}
+
+function saveGamePrefsStorage(prefs: GamePreferences) {
+  try {
+    window.localStorage.setItem(GAME_PREFS_STORAGE_KEY, JSON.stringify(prefs))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
+  gamePrefs: loadGamePrefsStorage(),
+  updateGamePrefs: (patch) =>
+    set((state) => {
+      const next: GamePreferences = { ...state.gamePrefs, ...patch }
+      saveGamePrefsStorage(next)
+      return { gamePrefs: next }
+    }),
 
   getHasClaimableRewards: () => {
     const econ = get().economy

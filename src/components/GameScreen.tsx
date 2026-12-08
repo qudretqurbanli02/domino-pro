@@ -1,7 +1,24 @@
+import type { TableThemeId, TileThemeId } from '../types/domino'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Bot, Layers, RotateCcw, SkipForward, Sparkles, Trophy, Undo2, Volume2, VolumeX } from 'lucide-react'
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  Layers,
+  Lock,
+  Palette,
+  RotateCcw,
+  SkipForward,
+  SlidersHorizontal,
+  Sparkles,
+  Trophy,
+  Undo2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
@@ -168,7 +185,144 @@ function clearSavedBotMatch() {
   }
 }
 
+
+const GAME_TABLE_CATALOG: Array<{
+  id: TableThemeId
+  name: string
+  price: number
+  felt: string
+  rail: string
+  accent: string
+}> = [
+  {
+    id: 'emerald',
+    name: "Zümrüd Yaşıl",
+    price: 0,
+    felt: 'radial-gradient(circle at 50% 35%, #16805d 0%, #0a4d38 65%, #04291e 100%)',
+    rail: '#d97706',
+    accent: '#34d399',
+  },
+  {
+    id: 'dark-green',
+    name: "Tünd Kazino",
+    price: 0,
+    felt: 'radial-gradient(circle at 50% 35%, #16805d 0%, #0a4d38 65%, #04291e 100%)',
+    rail: '#d97706',
+    accent: '#34d399',
+  },
+  {
+    id: 'royal-blue',
+    name: "Kral Mavisi",
+    price: 600,
+    felt: 'radial-gradient(circle at 50% 35%, #1d4ed8 0%, #1e3a8a 68%, #0c1944 100%)',
+    rail: '#fbbf24',
+    accent: '#93c5fd',
+  },
+  {
+    id: 'crimson',
+    name: "Tünd Qırmızı",
+    price: 1100,
+    felt: 'radial-gradient(circle at 50% 35%, #b91c1c 0%, #7f1d1d 68%, #3b0707 100%)',
+    rail: '#f59e0b',
+    accent: '#fca5a5',
+  },
+  {
+    id: 'wood-table',
+    name: "Klassik Taxta",
+    price: 1750,
+    felt: 'radial-gradient(circle at 50% 35%, #92400e 0%, #5c2808 68%, #2e1203 100%)',
+    rail: '#fcd34d',
+    accent: '#fdba74',
+  },
+  {
+    id: 'obsidian',
+    name: "Qara Obsidian",
+    price: 2600,
+    felt: 'radial-gradient(circle at 50% 35%, #27272a 0%, #18181b 68%, #09090b 100%)',
+    rail: '#fbbf24',
+    accent: '#fde68a',
+  },
+  {
+    id: 'gold-empire',
+    name: "Qızıl İmperiya",
+    price: 3800,
+    felt: 'radial-gradient(circle at 50% 35%, #b45309 0%, #78350f 62%, #291003 100%)',
+    rail: '#fde047',
+    accent: '#fef08a',
+  },
+  {
+    id: 'turquoise-palace',
+    name: "Firuzə Saray",
+    price: 5200,
+    felt: 'radial-gradient(circle at 50% 35%, #0e7490 0%, #115e59 64%, #042f2e 100%)',
+    rail: '#67e8f9',
+    accent: '#a5f3fc',
+  },
+  {
+    id: 'diamond-vip',
+    name: "Almaz VIP",
+    price: 7500,
+    felt: 'radial-gradient(circle at 50% 35%, #312e81 0%, #1e1b4b 64%, #090a1a 100%)',
+    rail: '#e0f2fe',
+    accent: '#7dd3fc',
+  },
+]
+
+const GAME_TILE_CATALOG: Array<{
+  id: TileThemeId
+  name: string
+  price: number
+}> = [
+  { id: 'ivory', name: "Fil Sümüyü", price: 0 },
+  { id: 'classic-white', name: "Klassik Ağ", price: 0 },
+  { id: 'black-premium', name: "Qara Premium", price: 500 },
+  { id: 'royal-gold', name: "Qızılı Kral", price: 950 },
+  { id: 'walnut-wood', name: "Qoz Ağacı", price: 1500 },
+  { id: 'white-marble', name: "Ağ Mərmər", price: 2200 },
+  { id: 'cyber-neon', name: "Neon Kiber", price: 3200 },
+  { id: 'ruby-crystal', name: "Yaqut Kristal", price: 4500 },
+  { id: 'emerald-diamond', name: "Zümrüd Brilyant", price: 6000 },
+  { id: 'platinum-diamond', name: "Platin Almaz", price: 8500 },
+]
+
+function triggerDominoClack() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(520, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.045)
+    gain.gain.setValueAtTime(0.08, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.055)
+    window.setTimeout(() => ctx.close().catch(() => {}), 90)
+  } catch {
+    // ignore audio block
+  }
+}
+
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
+  const _customStore = useAppStore()
+  const _activeTableTheme = _customStore.tableTheme
+  const _activeTileTheme = _customStore.tileTheme
+  const _setActiveTableTheme = _customStore.setTableTheme
+  const _setActiveTileTheme = _customStore.setTileTheme
+  const _gamePrefs = _customStore.gamePrefs
+  const _updateGamePrefs = _customStore.updateGamePrefs
+  const _economy = _customStore.economy
+  const [_customDrawerOpen, _setCustomDrawerOpen] = useState(false)
+  const _activeTableObj =
+    GAME_TABLE_CATALOG.find((tItem) => tItem.id === _activeTableTheme) ??
+    GAME_TABLE_CATALOG[0]
+
   const { t } = useTranslation()
   const {
     user,
@@ -1293,7 +1447,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               <DominoTile
                 top={tile.a}
                 bottom={tile.b}
-                theme={tileTheme}
+                theme={_activeTileTheme}
                 size="sm"
                 faceDown={!roundSummary}
               />
@@ -1404,7 +1558,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                         <DominoTile
                           top={0}
                           bottom={0}
-                          theme={tileTheme}
+                          theme={_activeTileTheme}
                           size="sm"
                           faceDown
                         />
@@ -1451,7 +1605,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                           <DominoTile
                             top={0}
                             bottom={0}
-                            theme={tileTheme}
+                            theme={_activeTileTheme}
                             size="sm"
                             faceDown
                           />
@@ -1476,7 +1630,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                     <DominoTile
                       top={0}
                       bottom={0}
-                      theme={tileTheme}
+                      theme={_activeTileTheme}
                       size="sm"
                       faceDown
                     />
@@ -1512,7 +1666,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               <DominoTile
                 top={undoFlight.botTile.a}
                 bottom={undoFlight.botTile.b}
-                theme={tileTheme}
+                theme={_activeTileTheme}
                 size="sm"
                 faceDown
               />
@@ -1539,7 +1693,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             <DominoTile
               top={undoFlight.playerTile.a}
               bottom={undoFlight.playerTile.b}
-              theme={tileTheme}
+              theme={_activeTileTheme}
               size="md"
             />
           </motion.div>
@@ -1689,11 +1843,11 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                     ? 'shrink-0 rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
                     : 'shrink-0'
                 }
-              >
+               style={{ background: _activeTableObj.felt }} data-hand-scale={_gamePrefs.handScale} data-show-hints={_gamePrefs.showHints ? '1' : '0'} onClickCapture={() => { if (_gamePrefs.soundEnabled) triggerDominoClack(); if (_gamePrefs.hapticsEnabled && typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(12); }}>
                 <DominoTile
                   top={tile.a}
                   bottom={tile.b}
-                  theme={tileTheme}
+                  theme={_activeTileTheme}
                   size="md"
                   playable={playable}
                   selected={selectedTileId === tile.id}
@@ -1743,7 +1897,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 {oppLeftTiles.length > 0 ? (
                   oppLeftTiles.map((tile, idx) => (
                     <div key={`blk-scr-opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
-                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                      <DominoTile top={tile.a} bottom={tile.b} theme={_activeTileTheme} size="sm" />
                       <span className="text-[10px] font-bold text-rose-200/85">{tile.a + tile.b}</span>
                     </div>
                   ))
@@ -1764,7 +1918,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 {playerLeftTiles.length > 0 ? (
                   playerLeftTiles.map((tile, idx) => (
                     <div key={`blk-scr-plr-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
-                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                      <DominoTile top={tile.a} bottom={tile.b} theme={_activeTileTheme} size="sm" />
                       <span className="text-[10px] font-bold text-emerald-200/85">{tile.a + tile.b}</span>
                     </div>
                   ))
@@ -1825,7 +1979,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                       <DominoTile
                         top={tile.a}
                         bottom={tile.b}
-                        theme={tileTheme}
+                        theme={_activeTileTheme}
                         size="sm"
                       />
                       <span className="text-[10px] font-bold text-emerald-200/80">
@@ -1858,7 +2012,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                           <DominoTile
                             top={tile.a}
                             bottom={tile.b}
-                            theme={tileTheme}
+                            theme={_activeTileTheme}
                             size="sm"
                           />
                           <span className="text-[10px] font-bold text-rose-200/80">
@@ -1884,7 +2038,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                           <DominoTile
                             top={tile.a}
                             bottom={tile.b}
-                            theme={tileTheme}
+                            theme={_activeTileTheme}
                             size="sm"
                           />
                           <span className="text-[10px] font-bold text-emerald-200/80">
@@ -1988,6 +2142,347 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </motion.div>
         </div>
       )}
-    </div>
+    
+      {/* Dynamic Hand Scale & Hint Preferences Style */}
+      <style>{`
+        [data-hand-scale="large"] button:has([data-domino-tile]),
+        [data-hand-scale="large"] [data-player-hand] {
+          transform: scale(1.08);
+        }
+        [data-hand-scale="compact"] button:has([data-domino-tile]),
+        [data-hand-scale="compact"] [data-player-hand] {
+          transform: scale(0.92);
+        }
+        [data-show-hints="0"] .ring-amber-400,
+        [data-show-hints="0"] .ring-emerald-400 {
+          box-shadow: none !important;
+        }
+      `}</style>
+
+      {/* Luxury Table Felt Stitching Overlay */}
+      {_gamePrefs.boardFeltTexture === 'luxury-stitch' && (
+        <div
+          className="pointer-events-none fixed inset-2 rounded-3xl z-0 opacity-30"
+          style={{ border: `1.5px dashed ${_activeTableObj.accent}` }}
+        />
+      )}
+
+      {/* Floating In-Game Customize Button */}
+      <button
+        type="button"
+        onClick={() => _setCustomDrawerOpen(true)}
+        title="Oyunu Fərdiləşdir"
+        className="fixed top-3 right-3 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 hover:bg-black/80 backdrop-blur-md border border-amber-400/55 text-amber-300 text-[11px] font-black shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition active:scale-95 cursor-pointer"
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+        <span>Fərdiləşdir</span>
+      </button>
+
+      {/* Live In-Game Personalization Modal */}
+      {_customDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => _setCustomDrawerOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[86vh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#0c4232] to-[#041b14] border border-amber-400/50 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.85)] space-y-4"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-400/45 text-amber-300 flex items-center justify-center">
+                  <Palette className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">Oyunu Fərdiləşdir</h3>
+                  <p className="text-[11px] text-emerald-200/75">
+                    Dəyişikliklər dərhal oyuna tətbiq olunur
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => _setCustomDrawerOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 1. Canlı Masa Seçimi */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                  Oyun Masası
+                </span>
+                <span className="text-[11px] text-emerald-200/75 font-bold">
+                  {_activeTableObj.name}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {GAME_TABLE_CATALOG.map((tbl) => {
+                  const unlocked =
+                    tbl.price === 0 || _economy.unlockedTables.includes(tbl.id)
+                  const active = _activeTableTheme === tbl.id
+                  return (
+                    <button
+                      key={tbl.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => unlocked && _setActiveTableTheme(tbl.id)}
+                      className={`p-2 rounded-2xl border text-left transition relative overflow-hidden ${
+                        active
+                          ? 'border-amber-400 bg-amber-400/15 shadow'
+                          : unlocked
+                            ? 'border-white/15 bg-black/30 hover:border-white/35 cursor-pointer'
+                            : 'border-white/10 bg-black/45 opacity-55 cursor-not-allowed'
+                      }`}
+                    >
+                      <div
+                        className="h-8 w-full rounded-xl mb-1.5 flex items-center justify-center"
+                        style={{
+                          background: tbl.felt,
+                          border: `1.5px solid ${tbl.rail}`,
+                        }}
+                      >
+                        {active && (
+                          <span className="w-4 h-4 rounded-full bg-amber-400 text-[#041d15] flex items-center justify-center">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                        {!unlocked && <Lock className="w-3 h-3 text-amber-300" />}
+                      </div>
+                      <div className="text-[10px] font-black text-white truncate">
+                        {tbl.name}
+                      </div>
+                      <div className="text-[9px] font-bold text-emerald-200/70">
+                        {unlocked ? 'Açıqdır' : `${tbl.price.toLocaleString()} Qəpik`}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* 2. Canlı Domino Daşı Seçimi */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                  Domino Daşları
+                </span>
+                <span className="text-[11px] text-emerald-200/75 font-bold">
+                  {GAME_TILE_CATALOG.find((x) => x.id === _activeTileTheme)?.name}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {GAME_TILE_CATALOG.map((tl) => {
+                  const unlocked =
+                    tl.price === 0 || _economy.unlockedTiles.includes(tl.id)
+                  const active = _activeTileTheme === tl.id
+                  return (
+                    <button
+                      key={tl.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => unlocked && _setActiveTileTheme(tl.id)}
+                      className={`p-2 rounded-2xl border flex items-center gap-2 text-left transition ${
+                        active
+                          ? 'border-amber-400 bg-amber-400/15'
+                          : unlocked
+                            ? 'border-white/15 bg-black/30 hover:border-white/35 cursor-pointer'
+                            : 'border-white/10 bg-black/45 opacity-55 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="shrink-0 scale-75 origin-left -mr-2 pointer-events-none">
+                        <DominoTile top={6} bottom={6} theme={tl.id} size="sm" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-black text-white truncate">
+                          {tl.name}
+                        </div>
+                        <div className="text-[9px] font-bold text-amber-300">
+                          {active
+                            ? 'Seçilib ✓'
+                            : unlocked
+                              ? 'İstifadə et'
+                              : `${tl.price.toLocaleString()} Qəpik`}
+                        </div>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* 3. Oyun Mexanikası və Rahatlıq Seçimləri */}
+            <div className="space-y-2.5 pt-1 border-t border-white/10">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Oyun Rejimi və Rahatlıq</span>
+              </span>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold text-emerald-100/85">
+                  Masa Çərçivə Üslubu
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'luxury-stitch' as const, label: 'Lüks Tikiş' },
+                    { id: 'classic' as const, label: 'Klassik' },
+                    { id: 'clean' as const, label: 'Minimal' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => _updateGamePrefs({ boardFeltTexture: opt.id })}
+                      className={`py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
+                        _gamePrefs.boardFeltTexture === opt.id
+                          ? 'bg-amber-400 text-[#041d15] border-amber-300'
+                          : 'bg-black/35 text-emerald-100 border-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold text-emerald-100/85">
+                  Əldəki Daşların Ölçüsü
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'compact' as const, label: 'Kompakt' },
+                    { id: 'normal' as const, label: 'Normal' },
+                    { id: 'large' as const, label: 'Böyük' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => _updateGamePrefs({ handScale: opt.id })}
+                      className={`py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
+                        _gamePrefs.handScale === opt.id
+                          ? 'bg-amber-400 text-[#041d15] border-amber-300'
+                          : 'bg-black/35 text-emerald-100 border-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold text-emerald-100/85">
+                  Oyun Tempi
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'relaxed' as const, label: 'Sakit' },
+                    { id: 'normal' as const, label: 'Normal' },
+                    { id: 'turbo' as const, label: 'Turbo' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => _updateGamePrefs({ gameSpeed: opt.id })}
+                      className={`py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
+                        _gamePrefs.gameSpeed === opt.id
+                          ? 'bg-amber-400 text-[#041d15] border-amber-300'
+                          : 'bg-black/35 text-emerald-100 border-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    _updateGamePrefs({ soundEnabled: !_gamePrefs.soundEnabled })
+                  }
+                  className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    _gamePrefs.soundEnabled
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-black/35 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    {_gamePrefs.soundEnabled ? (
+                      <Volume2 className="w-4 h-4" />
+                    ) : (
+                      <VolumeX className="w-4 h-4" />
+                    )}
+                    <span>Daş Səsi</span>
+                  </span>
+                  <span>{_gamePrefs.soundEnabled ? 'Açıq' : 'Bağlı'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    _updateGamePrefs({ hapticsEnabled: !_gamePrefs.hapticsEnabled })
+                  }
+                  className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    _gamePrefs.hapticsEnabled
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-black/35 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span>Vibrasiya</span>
+                  <span>{_gamePrefs.hapticsEnabled ? 'Açıq' : 'Bağlı'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    _updateGamePrefs({ showHints: !_gamePrefs.showHints })
+                  }
+                  className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    _gamePrefs.showHints
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-black/35 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span>Gediş İpucu</span>
+                  <span>{_gamePrefs.showHints ? 'Açıq' : 'Bağlı'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    _updateGamePrefs({ autoDrawPass: !_gamePrefs.autoDrawPass })
+                  }
+                  className={`p-2.5 rounded-2xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    _gamePrefs.autoDrawPass
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-black/35 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span>Avto Bazar</span>
+                  <span>{_gamePrefs.autoDrawPass ? 'Açıq' : 'Bağlı'}</span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => _setCustomDrawerOpen(false)}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#041d15] font-black text-xs shadow-lg cursor-pointer"
+            >
+              Yadda Saxla və Oyuna Qayıt
+            </button>
+          </div>
+        </div>
+      )}
+</div>
   )
 }
