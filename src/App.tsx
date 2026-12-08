@@ -19,6 +19,7 @@ import {
   Globe,
   Home,
   KeyRound,
+  Layers,
   LayoutGrid,
   Loader2,
   Lock,
@@ -207,79 +208,145 @@ const TABLE_THEMES: {
 const DOMINO_VARIANTS: {
   id: DominoVariantId
   title: string
+  shortTitle: string
   set: string
+  tilesCount: string
   players: string
   tag: string
+  category: 'classic' | 'points' | 'large'
+  desc: string
+  pipTop: number
+  pipBottom: number
 }[] = [
-  {
-    id: 'classic-draw',
-    title: 'Classic Draw Dominoes',
-    set: 'Double-6 (28 daş)',
-    players: '2–4',
-    tag: 'Populyar',
-  },
   {
     id: 'azerbaijani',
     title: 'Azərbaycan Domino (101)',
+    shortTitle: 'Azərbaycan 101',
     set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
     players: '2–4',
     tag: 'Milli',
+    category: 'classic',
+    desc: '101 xala qədər klassik milli qaydalar və taktiki gedışlər',
+    pipTop: 6,
+    pipBottom: 6,
+  },
+  {
+    id: 'classic-draw',
+    title: 'Classic Draw Dominoes',
+    shortTitle: 'Classic Draw',
+    set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
+    players: '2–4',
+    tag: 'Populyar',
+    category: 'classic',
+    desc: 'Gedış olmadıqda bazardan daş çəkməklə ən populyar rejim',
+    pipTop: 6,
+    pipBottom: 5,
   },
   {
     id: 'block',
     title: 'Block Dominoes (Bağlı)',
+    shortTitle: 'Blok (Bağlı)',
     set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
     players: '2–4',
     tag: 'Klassik',
+    category: 'classic',
+    desc: 'Bazar yoxdur — gedış olmayanda növbə rəqibə keçir',
+    pipTop: 4,
+    pipBottom: 4,
   },
   {
     id: 'all-fives',
     title: 'All Fives (Muggins)',
+    shortTitle: 'All Fives (5-lik)',
     set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
     players: '2–4',
     tag: 'Xallı',
+    category: 'points',
+    desc: 'Açıq ucların cəmi 5-in misli olduqda dərhal xal qazan',
+    pipTop: 5,
+    pipBottom: 5,
   },
   {
     id: 'russian',
     title: 'Russian Dominoes (Kozel)',
+    shortTitle: 'Kozel (Rus)',
     set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
     players: '2–4',
     tag: 'Regional',
+    category: 'classic',
+    desc: 'Sərt bloklama və xal hesabı ilə ənənəvi Kozel qaydaları',
+    pipTop: 1,
+    pipBottom: 1,
   },
   {
     id: 'all-threes',
     title: 'All Threes',
+    shortTitle: 'All Threes (3-lük)',
     set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
     players: '2–4',
     tag: 'Xallı',
-  },
-  {
-    id: 'mexican-train',
-    title: 'Mexican Train',
-    set: 'Double-12 (91 daş)',
-    players: '2–8',
-    tag: 'Böyük dəst',
-  },
-  {
-    id: 'chicken-foot',
-    title: 'Chicken Foot',
-    set: 'Double-9 (55 daş)',
-    players: '2–6',
-    tag: 'Böyük dəst',
+    category: 'points',
+    desc: 'Ucların cəmi 3-mə bölündükdə xal qazandıran sürətli rejim',
+    pipTop: 3,
+    pipBottom: 3,
   },
   {
     id: 'double-9',
     title: 'Double-9 Standard',
+    shortTitle: 'Double-9',
     set: 'Double-9 (55 daş)',
+    tilesCount: '55 daş',
     players: '2–4',
     tag: 'Geniş',
+    category: 'large',
+    desc: '0-dan 9-a qədər 55 daşla daha uzun və dərin strategiya',
+    pipTop: 6,
+    pipBottom: 3,
+  },
+  {
+    id: 'chicken-foot',
+    title: 'Chicken Foot',
+    shortTitle: 'Chicken Foot',
+    set: 'Double-9 (55 daş)',
+    tilesCount: '55 daş',
+    players: '2–6',
+    tag: 'Böyük dəst',
+    category: 'large',
+    desc: 'Qoşa daşlar üzərində 3 istiqamətli budaqlanan oyun',
+    pipTop: 5,
+    pipBottom: 4,
+  },
+  {
+    id: 'mexican-train',
+    title: 'Mexican Train',
+    shortTitle: 'Mexican Train',
+    set: 'Double-12 (91 daş)',
+    tilesCount: '91 daş',
+    players: '2–8',
+    tag: 'Böyük dəst',
+    category: 'large',
+    desc: '91 daşlı böyük dəstdə şəxsi və ortaq qatar xətləri',
+    pipTop: 6,
+    pipBottom: 4,
   },
   {
     id: 'double-12',
     title: 'Double-12 Pro',
+    shortTitle: 'Double-12 Pro',
     set: 'Double-12 (91 daş)',
+    tilesCount: '91 daş',
     players: '2–6',
     tag: 'Pro',
+    category: 'large',
+    desc: 'Peşəkarlar üçün 91 daşlı maksimum miqyaslı marafon',
+    pipTop: 6,
+    pipBottom: 2,
   },
 ]
 
@@ -413,6 +480,7 @@ export function App() {
     })
   }
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
+  const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all')
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
     user?.id ?? user?.username,
@@ -979,7 +1047,10 @@ export function App() {
             ]
             const currentBotTier =
               botTiers.find((b) => b.id === botDifficulty) ?? botTiers[1]
-            const cleanName = (user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '')
+            const cleanName = (user?.username ?? '').replace(
+              /[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g,
+              '',
+            )
 
             return (
               <motion.div
@@ -989,24 +1060,29 @@ export function App() {
                 exit={{ opacity: 0, y: -10 }}
                 className="space-y-3.5"
               >
-                {/* 1. AAA Arena Vitrin Kartı */}
+                {/* 1. VIP Arena Hero Kartı */}
                 <div
-                  className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${activeTable.gradient} border ${activeTable.border} p-4 sm:p-5 shadow-[0_18px_40px_rgba(0,0,0,0.42)]`}
+                  className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${activeTable.gradient} border ${activeTable.border} p-4 sm:p-5 shadow-[0_18px_40px_rgba(0,0,0,0.45)]`}
                 >
                   <div className="pointer-events-none absolute -top-20 -right-14 w-52 h-52 rounded-full bg-amber-400/15 blur-2xl" />
                   <div className="pointer-events-none absolute -bottom-24 -left-14 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl" />
 
                   <div className="relative flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => setScreen('domino-types')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 hover:bg-black/60 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold transition cursor-pointer max-w-full"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{activeVariantObj.title}</span>
-                        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                      </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold max-w-full">
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{activeVariantObj.title}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setScreen('domino-types')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400 hover:text-[#052219] border border-amber-400/50 text-amber-200 text-[10px] font-black transition cursor-pointer shrink-0"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>Növü Dəyiş</span>
+                        </button>
+                      </div>
 
                       <div>
                         <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug">
@@ -1023,7 +1099,12 @@ export function App() {
                     {/* Aktiv Daş Dizaynı Canlı Önizləmə */}
                     <div className="relative shrink-0 w-20 h-20 flex items-center justify-center pointer-events-none select-none">
                       <div className="-rotate-12 -translate-x-2.5 translate-y-0.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.55)]">
-                        <DominoTile top={6} bottom={6} theme={tileTheme} size="sm" />
+                        <DominoTile
+                          top={activeVariantObj.pipTop}
+                          bottom={activeVariantObj.pipBottom}
+                          theme={tileTheme}
+                          size="sm"
+                        />
                       </div>
                       <div className="rotate-12 translate-x-2.5 -translate-y-0.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.6)]">
                         <DominoTile top={5} bottom={3} theme={tileTheme} size="sm" />
@@ -1048,18 +1129,102 @@ export function App() {
                       type="button"
                       onClick={() => setScreen('customize')}
                       title={t('customize_shop')}
-                      className="p-3.5 rounded-2xl bg-black/40 hover:bg-black/60 border border-white/15 text-amber-300 transition active:scale-95 cursor-pointer shrink-0"
+                      className="p-3.5 rounded-2xl bg-black/45 hover:bg-black/65 border border-white/15 text-amber-300 transition active:scale-95 cursor-pointer shrink-0"
                     >
                       <Palette className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
 
-                {/* 2. Rütbə Gerbi və ELO İrəliləyiş Zolağı */}
+                {/* 2. Aydın Görünən Domino Növü Seçim Paneli */}
+                <div className="rounded-3xl bg-[#093629]/95 border border-amber-400/30 p-3.5 shadow-lg space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-xl bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                        <Layers className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white leading-tight">
+                          Domino Növünü Seç
+                        </div>
+                        <div className="text-[10px] text-emerald-200/70 truncate">
+                          Aktiv: <span className="text-amber-300 font-bold">{activeVariantObj.shortTitle}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVariantFilter('all')
+                        setScreen('domino-types')
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400 hover:text-[#052219] border border-amber-400/40 text-amber-300 text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <span>Hamısına bax (10)</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Sürətli Sürüşdürmə (Horizontal Snap Carousel) */}
+                  <div className="flex gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
+                    {DOMINO_VARIANTS.map((variant) => {
+                      const active = dominoVariant === variant.id
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => setDominoVariant(variant.id)}
+                          className={`snap-start shrink-0 w-[134px] p-2.5 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between gap-2 ${
+                            active
+                              ? 'bg-gradient-to-br from-amber-400/25 via-amber-400/10 to-[#041d15] border-amber-400 shadow-[0_6px_16px_rgba(251,191,36,0.22)]'
+                              : 'bg-[#041d15] hover:bg-[#06261c] border-white/10 hover:border-emerald-400/35'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${
+                                active
+                                  ? 'bg-amber-400 text-[#052219]'
+                                  : 'bg-emerald-500/15 text-emerald-200/85'
+                              }`}
+                            >
+                              {variant.tag}
+                            </span>
+                            {active ? (
+                              <span className="w-4 h-4 rounded-full bg-amber-400 text-[#052219] flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </span>
+                            ) : (
+                              <span className="text-[9px] font-bold text-emerald-200/50">
+                                {variant.tilesCount}
+                              </span>
+                            )}
+                          </div>
+
+                          <div>
+                            <div
+                              className={`text-xs font-black leading-tight truncate ${
+                                active ? 'text-white' : 'text-emerald-50'
+                              }`}
+                            >
+                              {variant.shortTitle}
+                            </div>
+                            <div className="text-[10px] text-emerald-200/65 mt-0.5 truncate">
+                              {variant.set}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Rütbə Gerbi və ELO İrəliləyiş Zolağı */}
                 <button
                   type="button"
                   onClick={() => setScreen('profile')}
-                  className="w-full text-left rounded-2xl bg-[#093629]/90 hover:bg-[#0c4434] border border-amber-400/25 p-3.5 shadow-md transition cursor-pointer space-y-2"
+                  className="w-full text-left rounded-2xl bg-[#093629]/90 hover:bg-[#0c4434] border border-emerald-500/25 p-3.5 shadow-md transition cursor-pointer space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1095,23 +1260,18 @@ export function App() {
                   </div>
                 </button>
 
-                {/* 3. Oyun Rejimləri */}
+                {/* 4. Oyun Rejimləri */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <h3 className="text-xs font-black uppercase tracking-wider text-amber-300/95">
                       {t('game_modes')}
                     </h3>
-                    <button
-                      type="button"
-                      onClick={() => setScreen('domino-types')}
-                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-200 hover:text-amber-300 transition cursor-pointer"
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-amber-300" />
-                      <span>{t('domino_types')} (10)</span>
-                    </button>
+                    <span className="text-[11px] font-bold text-emerald-200/65">
+                      Tək və ya Onlayn
+                    </span>
                   </div>
 
-                  {/* Seçilmiş Kart: Botla Oyun (AI Arena) */}
+                  {/* Botla Oyun (AI Arena) */}
                   <div className="rounded-3xl bg-gradient-to-br from-[#0c4635] to-[#072c21] border border-amber-400/30 p-4 shadow-lg space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -1386,61 +1546,132 @@ export function App() {
             </motion.div>
           )}
 
-          {screen === 'domino-types' && (
-            <motion.div
-              key="domino-types"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-4"
-            >
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setScreen('home')}
-                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 text-amber-300" />
-                </button>
-                <h2 className="text-lg font-extrabold text-amber-300">
-                  {t('select_variant')}
-                </h2>
-              </div>
+          {screen === 'domino-types' && (() => {
+            const filteredVariants =
+              variantFilter === 'all'
+                ? DOMINO_VARIANTS
+                : DOMINO_VARIANTS.filter((v) => v.category === variantFilter)
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {DOMINO_VARIANTS.map((variant) => {
-                  const active = dominoVariant === variant.id
-                  return (
+            return (
+              <motion.div
+                key="domino-types"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
-                      key={variant.id}
                       type="button"
-                      onClick={() => {
-                        setDominoVariant(variant.id)
-                        setScreen('home')
-                      }}
-                      className={`text-left p-4 rounded-2xl border transition cursor-pointer ${
-                        active
-                          ? 'bg-amber-400/15 border-amber-400 shadow-lg'
-                          : 'bg-[#0b3f30]/80 border-emerald-500/20 hover:border-emerald-400/50'
+                      onClick={() => setScreen('home')}
+                      className="w-9 h-9 rounded-xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div>
+                      <h2 className="text-lg font-black text-white leading-tight">
+                        Domino Növünü Seç
+                      </h2>
+                      <p className="text-[11px] text-emerald-200/65">
+                        10 fərqli domino qaydası və daş dəsti
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Kateqoriya Filtrləri */}
+                <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-emerald-500/20">
+                  {[
+                    { id: 'all' as const, label: 'Hamısı (10)' },
+                    { id: 'classic' as const, label: 'Klassik' },
+                    { id: 'points' as const, label: 'Xallı' },
+                    { id: 'large' as const, label: '55–91 Daş' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setVariantFilter(tab.id)}
+                      className={`py-2 px-1 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
+                        variantFilter === tab.id
+                          ? 'bg-amber-400 text-[#052219] shadow'
+                          : 'text-emerald-200/75 hover:text-white'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-200">
-                          {variant.tag}
-                        </span>
-                        {active && <Check className="w-4 h-4 text-amber-400" />}
-                      </div>
-                      <div className="font-bold text-white text-sm mt-1">
-                        {variant.title}
-                      </div>
-                      <div className="text-xs text-emerald-200/70 mt-1">
-                        {variant.set} • {variant.players} oyunçu
-                      </div>
+                      {tab.label}
                     </button>
-                  )
-                })}
-              </div>
-            </motion.div>
-          )}
+                  ))}
+                </div>
+
+                {/* Domino Növləri Kartları */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredVariants.map((variant) => {
+                    const active = dominoVariant === variant.id
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => {
+                          setDominoVariant(variant.id)
+                          setScreen('home')
+                        }}
+                        className={`text-left p-3.5 rounded-3xl border transition active:scale-[0.99] cursor-pointer flex items-center gap-3.5 ${
+                          active
+                            ? 'bg-gradient-to-br from-amber-400/20 via-amber-400/10 to-[#06241b] border-amber-400 shadow-[0_8px_24px_rgba(251,191,36,0.2)]'
+                            : 'bg-[#093629]/85 hover:bg-[#0c4434] border-emerald-500/25'
+                        }`}
+                      >
+                        <div className="shrink-0 pointer-events-none">
+                          <DominoTile
+                            top={variant.pipTop}
+                            bottom={variant.pipBottom}
+                            theme={tileTheme}
+                            size="sm"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                                active
+                                  ? 'bg-amber-400 text-[#052219]'
+                                  : 'bg-emerald-500/20 text-emerald-200'
+                              }`}
+                            >
+                              {variant.tag}
+                            </span>
+
+                            {active ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300">
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                Seçilib
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-extrabold text-emerald-200/65">
+                                Seç →
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="font-black text-white text-sm leading-snug truncate">
+                            {variant.title}
+                          </div>
+
+                          <p className="text-[11px] text-emerald-100/75 leading-snug line-clamp-2">
+                            {variant.desc}
+                          </p>
+
+                          <div className="text-[10px] font-bold text-amber-300/85 pt-0.5">
+                            {variant.set} • {variant.players} oyunçu
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </motion.div>
+            )
+          })()}
 
           {screen === 'customize' && (
             <motion.div
