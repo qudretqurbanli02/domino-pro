@@ -1,26 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import {
-  ArrowLeft,
-  Check,
-  Clock,
-  Copy,
-  Layers,
-  Link2,
-  Loader2,
-  MessageCircle,
-  Send,
-  RotateCcw,
-  Share2,
-  SkipForward,
-  Trophy,
-  Undo2,
-  User,
-  Volume2,
-  VolumeX,
-  X,
-} from 'lucide-react'
+import { ArrowLeft, Check, Copy, Layers, Link2, Loader2, MessageCircle, Send, RotateCcw, Share2, SkipForward, Trophy, Undo2, User, Volume2, VolumeX, X } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { supabase } from '../lib/supabase'
 import {
@@ -1691,62 +1672,86 @@ export function OnlineGameScreen({
     <div
       className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
-      <div className="flex items-center justify-between gap-2 max-w-4xl w-full mx-auto h-11 shrink-0">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0">
         <button
           type="button"
           onClick={requestLeaveMatch}
-          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
+          className="justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
           <span>Çıx</span>
         </button>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 px-3 py-1.5 rounded-2xl bg-black/45 border border-amber-400/30">
-          <div className="text-center">
-            <div className="text-[10px] text-emerald-300 font-bold">SİZ</div>
-            <div className="text-sm font-black text-white">{myScore}</div>
+        <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
+          <div className="text-center min-w-[34px]">
+            <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
+            <div className="text-sm font-black text-white tabular-nums leading-tight">{myScore}</div>
           </div>
 
-          <div className="px-2.5 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-center">
-            <div className="text-[10px] font-extrabold text-amber-300">
-              {t('round_num')} {gs.roundNumber} • #{room.room_code}
+          <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+            <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+              <circle
+                cx="24"
+                cy="24"
+                r="20"
+                fill="rgba(0, 0, 0, 0.35)"
+                stroke="rgba(255, 255, 255, 0.14)"
+                strokeWidth="3"
+              />
+              <circle
+                cx="24"
+                cy="24"
+                r="20"
+                fill="none"
+                stroke={
+                  isLowTime
+                    ? '#f43f5e'
+                    : isMyTurn
+                      ? '#34d399'
+                      : '#fbbf24'
+                }
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray={125.66}
+                strokeDashoffset={
+                  125.66 *
+                  (1 -
+                    (dealPhase === 'ready' && !gs.roundSummary
+                      ? Math.max(0, Math.min(1, secondsLeft / 30))
+                      : 1))
+                }
+                className="transition-[stroke-dashoffset,stroke] duration-500 ease-linear"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center leading-none pointer-events-none">
+              <span className="text-[8.5px] font-extrabold text-amber-200/90 tracking-tight">
+                {t('round_num')}
+              </span>
+              <span className="text-xs font-black text-white tabular-nums mt-0.5">
+                {gs.roundNumber}
+              </span>
             </div>
           </div>
 
-          <div className="text-center">
-            <div className="text-[10px] text-rose-300 font-bold">
+          <div className="text-center min-w-[34px]">
+            <div className="text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[56px]">
               {oppName.slice(0, 8)}
             </div>
-            <div className="text-sm font-black text-white">{oppScore}</div>
+            <div className="text-sm font-black text-white tabular-nums leading-tight">{oppScore}</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {dealPhase === 'ready' && !gs.roundSummary && (
-            <div
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap ${
-                isLowTime
-                  ? 'bg-rose-600 text-white animate-pulse'
-                  : isMyTurn
-                    ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-                    : 'bg-black/45 border border-white/15 text-amber-200'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>{secondsLeft}s</span>
-            </div>
-          )}
-
+        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={toggleSound}
             className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
           >
-          {soundEnabled ? (
-            <Volume2 className="w-4 h-4" />
-          ) : (
-            <VolumeX className="w-4 h-4" />
-          )}
+            {soundEnabled ? (
+              <Volume2 className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
           </button>
         </div>
       </div>
