@@ -5,12 +5,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   Award,
+  BookOpen,
   Check,
   ChevronRight,
   Clock,
   Cpu,
   Crown,
   DoorOpen,
+  FileText,
   Flame,
   Globe,
   Home,
@@ -25,6 +27,8 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
+  Smartphone,
   Sparkles,
   Target,
   TrendingUp,
@@ -33,6 +37,8 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react'
@@ -363,6 +369,27 @@ export function App() {
   const [lobbyError, setLobbyError] = useState<string | null>(null)
   const [legalModalTab, setLegalModalTab] = useState<LegalTabId | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    return window.localStorage.getItem('domino_haptics_enabled') !== 'false'
+  })
+
+  const toggleHaptics = () => {
+    setHapticsEnabled((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('domino_haptics_enabled', String(next))
+        if (next && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          try {
+            navigator.vibrate(25)
+          } catch {
+            // ignore unsupported vibrate
+          }
+        }
+      }
+      return next
+    })
+  }
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
@@ -2011,106 +2038,347 @@ export function App() {
               key="settings"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="space-y-4"
+              className="space-y-3.5"
             >
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setScreen('home')}
-                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 text-amber-300" />
-                </button>
-                <h2 className="text-lg font-extrabold text-amber-300">
-                  {t('settings')}
-                </h2>
-              </div>
-
-              <div className="rounded-2xl bg-[#0b3f30]/80 border border-emerald-500/20 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">{t('sound_fx')}</span>
+              {/* Başlıq zolağı */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={toggleSound}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                      soundEnabled
-                        ? 'bg-emerald-500 text-[#052219]'
-                        : 'bg-slate-700 text-slate-300'
-                    }`}
+                    onClick={() => setScreen('home')}
+                    className="w-9 h-9 rounded-xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"
                   >
-                    {soundEnabled ? 'ON' : 'OFF'}
+                    <ArrowLeft className="w-4 h-4" />
                   </button>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">{t('language')}</span>
-                  <div className="flex gap-1">
-                    {LANGUAGES.map((lng) => (
-                      <button
-                        key={lng.code}
-                        type="button"
-                        onClick={() => setLanguage(lng.code)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                          language === lng.code
-                            ? 'bg-amber-400 text-[#052219]'
-                            : 'bg-[#052219] text-emerald-200'
-                        }`}
-                      >
-                        {lng.label}
-                      </button>
-                    ))}
+                  <div>
+                    <h2 className="text-lg font-black text-white leading-tight">
+                      {t('settings')}
+                    </h2>
+                    <p className="text-[11px] text-emerald-200/65">
+                      Oyun təcrübəsi və hesab tənzimləmələri
+                    </p>
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[#0b3f30]/80 border border-emerald-500/20 p-4 space-y-2">
-                <div className="text-xs font-extrabold text-amber-300 mb-1">
-                  Qaydalar və Hüquqi Məlumatlar
+              {/* 1. Səs və Toxunuş Hissiyyatı */}
+              <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-3">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
+                  Səs və Toxunuş Hissiyyatı
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+
+                {/* Səs effektləri switch */}
+                <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#041d15] border border-white/10">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
+                        soundEnabled
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="w-4 h-4" />
+                      ) : (
+                        <VolumeX className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-white">
+                        {t('sound_fx')}
+                      </div>
+                      <div className="text-[11px] text-emerald-200/65 truncate">
+                        Daş səsi, gediş və qələbə effektləri
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setLegalModalTab('rules')}
-                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
+                    role="switch"
+                    aria-checked={soundEnabled}
+                    onClick={toggleSound}
+                    className={`relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 cursor-pointer border ${
+                      soundEnabled
+                        ? 'bg-emerald-500 border-emerald-300/60'
+                        : 'bg-slate-700/80 border-white/15'
+                    }`}
                   >
-                    Oyun Qaydaları
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                        soundEnabled ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
                   </button>
+                </div>
+
+                {/* Vibrasiya (Haptic) switch */}
+                <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#041d15] border border-white/10">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
+                        hapticsEnabled
+                          ? 'bg-amber-400/20 border-amber-400/40 text-amber-300'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-white">
+                        Vibrasiya (Haptic)
+                      </div>
+                      <div className="text-[11px] text-emerald-200/65 truncate">
+                        Daş qoyulanda və növbə keçəndə titrəmə
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setLegalModalTab('privacy')}
-                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
+                    role="switch"
+                    aria-checked={hapticsEnabled}
+                    onClick={toggleHaptics}
+                    className={`relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 cursor-pointer border ${
+                      hapticsEnabled
+                        ? 'bg-amber-400 border-amber-200/70'
+                        : 'bg-slate-700/80 border-white/15'
+                    }`}
                   >
-                    Məxfilik
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegalModalTab('terms')}
-                    className="py-2.5 px-2 rounded-xl bg-[#052219] hover:bg-emerald-900/50 border border-emerald-500/20 text-xs font-bold text-emerald-100 cursor-pointer"
-                  >
-                    Şərtlər
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                        hapticsEnabled ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
                   </button>
                 </div>
               </div>
 
-              {isAdminUser(user) && (
+              {/* 2. İnterfeys Dili və Masa Üslubu */}
+              <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5" />
+                    {t('language')}
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-200/65">
+                    4 dil dəstəyi
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { code: 'az' as LanguageCode, native: 'Azərbaycan', tag: 'AZ' },
+                    { code: 'en' as LanguageCode, native: 'English', tag: 'EN' },
+                    { code: 'ru' as LanguageCode, native: 'Русский', tag: 'RU' },
+                    { code: 'tr' as LanguageCode, native: 'Türkçe', tag: 'TR' },
+                  ].map((item) => {
+                    const active = language === item.code
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => setLanguage(item.code)}
+                        className={`p-2.5 rounded-2xl border flex items-center justify-between transition cursor-pointer ${
+                          active
+                            ? 'bg-amber-400/15 border-amber-400 shadow-[0_4px_14px_rgba(251,191,36,0.16)]'
+                            : 'bg-[#041d15] border-white/10 hover:border-emerald-400/35'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg text-[10px] font-black flex items-center justify-center shrink-0 ${
+                              active
+                                ? 'bg-amber-400 text-[#052219]'
+                                : 'bg-white/10 text-emerald-200'
+                            }`}
+                          >
+                            {item.tag}
+                          </span>
+                          <span
+                            className={`text-xs font-extrabold truncate ${
+                              active ? 'text-white' : 'text-emerald-100/80'
+                            }`}
+                          >
+                            {item.native}
+                          </span>
+                        </div>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Aktiv Masa & Daş Qısa Keçidi */}
                 <button
                   type="button"
-                  onClick={() => setAdminOpen(true)}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 text-[#052219] font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => setScreen('customize')}
+                  className="w-full p-3 rounded-2xl bg-[#041d15] hover:bg-[#06261c] border border-white/10 flex items-center justify-between transition cursor-pointer"
                 >
-                  <Crown className="w-4 h-4" />
-                  Şəxsi Admin Paneli Aç
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div className="text-left min-w-0">
+                      <div className="text-xs font-extrabold text-white">
+                        Masa və Daş Görünüşü
+                      </div>
+                      <div className="text-[11px] text-emerald-200/65 truncate">
+                        {activeTable.name} •{' '}
+                        {TILE_THEMES.find((x) => x.id === tileTheme)?.name ?? 'Fil Sümüyü'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-300 shrink-0">
+                    Dəyiş
+                    <ChevronRight className="w-4 h-4" />
+                  </span>
                 </button>
-              )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="w-full py-3.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                {t('logout')}
-              </button>
+              {/* 3. Qaydalar və Hüquqi Məlumatlar */}
+              <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
+                  Qaydalar və Hüquqi Məlumatlar
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('rules')}
+                    className="w-full p-3 rounded-2xl bg-[#041d15] hover:bg-[#06261c] border border-white/10 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                      <div className="text-left min-w-0">
+                        <div className="text-xs font-extrabold text-white">
+                          Oyun Qaydaları
+                        </div>
+                        <div className="text-[10px] text-emerald-200/65 truncate">
+                          Klassik, 101 və bütün domino rejimlərinin izahı
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-emerald-200/60 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('privacy')}
+                    className="w-full p-3 rounded-2xl bg-[#041d15] hover:bg-[#06261c] border border-white/10 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                        <ShieldCheck className="w-4 h-4" />
+                      </div>
+                      <div className="text-left min-w-0">
+                        <div className="text-xs font-extrabold text-white">
+                          Məxfilik Siyasəti
+                        </div>
+                        <div className="text-[10px] text-emerald-200/65 truncate">
+                          Oyunçu məlumatlarının qorunması
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-emerald-200/60 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('terms')}
+                    className="w-full p-3 rounded-2xl bg-[#041d15] hover:bg-[#06261c] border border-white/10 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-purple-400/15 border border-purple-400/30 text-purple-300 flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="text-left min-w-0">
+                        <div className="text-xs font-extrabold text-white">
+                          İstifadə Şərtləri
+                        </div>
+                        <div className="text-[10px] text-emerald-200/65 truncate">
+                          Ədalətli oyun və platforma qaydaları
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-emerald-200/60 shrink-0" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Hesab və Təhlükəsizlik */}
+              <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
+                  Hesab və İdarəetmə
+                </div>
+
+                <div className="p-3 rounded-2xl bg-[#041d15] border border-white/10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                      <UserCheck className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {user?.username}
+                      </div>
+                      <div className="text-[10px] text-emerald-200/65 truncate">
+                        {user?.isGuest
+                          ? 'Qonaq sessiyası (yerli yaddaş)'
+                          : 'Təsdiqlənmiş onlayn hesab'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-lg border ${
+                      user?.isGuest
+                        ? 'bg-amber-400/15 border-amber-400/35 text-amber-300'
+                        : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    }`}
+                  >
+                    {user?.isGuest ? 'Qonaq' : 'Aktiv'}
+                  </span>
+                </div>
+
+                {isAdminUser(user) && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminOpen(true)}
+                    className="w-full p-3 rounded-2xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-amber-400 text-[#052219] flex items-center justify-center shrink-0">
+                        <Crown className="w-4 h-4" />
+                      </div>
+                      <div className="text-left">
+                        <div className="text-xs font-extrabold text-amber-200">
+                          Şəxsi Admin Panel
+                        </div>
+                        <div className="text-[10px] text-amber-300/75">
+                          Oyunçular və otaqlar üzərində nəzarət
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="w-full py-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  {t('logout')}
+                </button>
+              </div>
+
+              <div className="text-center text-[10px] font-bold text-emerald-200/45 pt-1">
+                DOMINO PRO • Baku Edition • v2.4
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
