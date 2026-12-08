@@ -381,6 +381,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       shuffleTimerRef.current = window.setTimeout(() => {
         setDealPhase('dealing')
+        // safe-ready-fallback
+        window.setTimeout(() => { setDealPhase((p) => (p === 'dealing' ? 'ready' : p)) }, 4200)
         let step = 0
 
         dealIntervalRef.current = window.setInterval(() => {
@@ -389,30 +391,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               window.clearInterval(dealIntervalRef.current)
               dealIntervalRef.current = null
             }
+            setPlayerHand(dealt.playerHand)
+            setOpponentHand(dealt.opponentHand)
             setUndealtCount(0)
             setFlyingTarget(null)
             setBazaar(dealt.bazaar)
             setBazaarSlots(dealt.bazaar)
-
-            // Oyunçulara paylanma bitəndən sonra qalan 14 daş yarım dairə düzülüşündən üstdən aşağı bazara yığılır
-            let bStep = 0
-            setVisibleBazaarCount(0)
-            dealIntervalRef.current = window.setInterval(() => {
-              if (bStep >= bazaarTotal) {
-                if (dealIntervalRef.current) {
-                  window.clearInterval(dealIntervalRef.current)
-                  dealIntervalRef.current = null
-                }
-                setVisibleBazaarCount(bazaarTotal)
-                setFlyingTarget(null)
-                setDealPhase('ready')
-                return
-              }
-              playDrawSound(soundEnabled)
-              bStep += 1
-              setVisibleBazaarCount(bStep)
-              setFlyingTarget({ id: 500 + bStep, to: 'bazaar' })
-            }, 95)
+            setVisibleBazaarCount(bazaarTotal)
+            setDealPhase('ready')
             return
           }
 

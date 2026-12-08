@@ -676,6 +676,8 @@ export function OnlineGameScreen({
 
     shuffleTimerRef.current = window.setTimeout(() => {
       setDealPhase('dealing')
+        // safe-ready-fallback
+        window.setTimeout(() => { setDealPhase((p) => (p === 'dealing' ? 'ready' : p)) }, 4200)
       let step = 0
       let curMy = 0
       let curOpp = 0
