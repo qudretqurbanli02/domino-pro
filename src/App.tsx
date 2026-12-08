@@ -766,9 +766,13 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setScreen('settings')}
+              onClick={() => setScreen(screen === 'settings' ? 'home' : 'settings')}
               title={t('settings')}
-              className="p-2 rounded-xl bg-[#0b3f30] hover:bg-[#0f4f3c] border border-emerald-500/25 text-emerald-100 hover:text-amber-300 transition cursor-pointer"
+              className={`p-2 rounded-xl border transition cursor-pointer ${
+                screen === 'settings'
+                  ? 'bg-amber-400 border-amber-300 text-[#052219] shadow-md'
+                  : 'bg-[#0b3f30] hover:bg-[#0f4f3c] border-emerald-500/25 text-emerald-100 hover:text-amber-300'
+              }`}
             >
               <Settings className="w-4 h-4 shrink-0" />
             </button>
@@ -1585,7 +1589,7 @@ export function App() {
             </motion.div>
           )}
 
-          {(screen === 'profile' || screen === 'settings') && (
+          {screen === 'profile' && (
             <motion.div
               key="profile"
               initial={{ opacity: 0, y: 10 }}
@@ -1764,6 +1768,29 @@ export function App() {
                     </div>
                   </div>
                 </div>
+              </div>
+
+            </motion.div>
+          )}
+
+          {screen === 'settings' && (
+            <motion.div
+              key="settings"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-4"
+            >
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setScreen('home')}
+                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 text-amber-300" />
+                </button>
+                <h2 className="text-lg font-extrabold text-amber-300">
+                  {t('settings')}
+                </h2>
               </div>
 
               <div className="rounded-2xl bg-[#0b3f30]/80 border border-emerald-500/20 p-4 space-y-3">
