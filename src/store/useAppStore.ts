@@ -26,7 +26,222 @@ interface AuthResult {
   error: string | null
 }
 
+export interface QuestProgressItem {
+  id: string
+  period: 'daily' | 'weekly'
+  title: string
+  desc: string
+  target: number
+  progress: number
+  rewardCoins: number
+  claimed: boolean
+}
+
+export interface EconomyState {
+  coins: number
+  doubleCoinsActive: boolean
+  spinTickets: number
+  lastFreeSpinAt: number
+  lastFreeChestAt: number
+  dailyStreakDay: number
+  lastDailyClaimDate: string
+  dailyDateKey: string
+  weeklyKey: string
+  dailyBonusClaimed: boolean
+  dailyVariantsPlayed: string[]
+  weeklyVariantsWon: string[]
+  quests: QuestProgressItem[]
+  unlockedTables: string[]
+  unlockedTiles: string[]
+}
+
+function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function getCurrentWeekKey(): string {
+  const now = new Date()
+  const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1))
+  const days = Math.floor((now.getTime() - start.getTime()) / 86400000)
+  const week = Math.ceil((days + start.getUTCDay() + 1) / 7)
+  return `${now.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
+function buildDefaultQuests(): QuestProgressItem[] {
+  return [
+    {
+      id: 'daily-play-1',
+      period: 'daily',
+      title: 'İlk İsinmə',
+      desc: 'İstənilən rejimdə 1 oyun tamamla',
+      target: 1,
+      progress: 0,
+      rewardCoins: 30,
+      claimed: false,
+    },
+    {
+      id: 'daily-win-2',
+      period: 'daily',
+      title: 'Qələbə Dadı',
+      desc: 'Gün ərzində 2 oyun qazan',
+      target: 2,
+      progress: 0,
+      rewardCoins: 60,
+      claimed: false,
+    },
+    {
+      id: 'daily-variants-2',
+      period: 'daily',
+      title: 'Növ Kəşfiyyatı',
+      desc: '2 fərqli domino növündə oyna',
+      target: 2,
+      progress: 0,
+      rewardCoins: 45,
+      claimed: false,
+    },
+    {
+      id: 'daily-hard-win',
+      period: 'daily',
+      title: 'Ağıllı Rəqib',
+      desc: 'Çətin/Çox Çətin bota və ya onlayn rəqibə qalib gəl',
+      target: 1,
+      progress: 0,
+      rewardCoins: 90,
+      claimed: false,
+    },
+    {
+      id: 'weekly-wins-15',
+      period: 'weekly',
+      title: 'Həftənin Çempionu',
+      desc: 'Həftə ərzində 15 qələbə qazan',
+      target: 15,
+      progress: 0,
+      rewardCoins: 400,
+      claimed: false,
+    },
+    {
+      id: 'weekly-online-5',
+      period: 'weekly',
+      title: 'Canlı Arena',
+      desc: 'Onlayn otaqda 5 qələbə qazan',
+      target: 5,
+      progress: 0,
+      rewardCoins: 500,
+      claimed: false,
+    },
+    {
+      id: 'weekly-variants-3',
+      period: 'weekly',
+      title: 'Növ Ustası',
+      desc: '3 fərqli domino növündə qələbə qazan',
+      target: 3,
+      progress: 0,
+      rewardCoins: 350,
+      claimed: false,
+    },
+    {
+      id: 'weekly-streak-4',
+      period: 'weekly',
+      title: 'Seriya Rekordu',
+      desc: 'Ardıcıl 4 qələbə seriyası yığ',
+      target: 4,
+      progress: 0,
+      rewardCoins: 450,
+      claimed: false,
+    },
+  ]
+}
+
+function createInitialEconomy(): EconomyState {
+  return {
+    coins: 250,
+    doubleCoinsActive: false,
+    spinTickets: 0,
+    lastFreeSpinAt: 0,
+    lastFreeChestAt: 0,
+    dailyStreakDay: 1,
+    lastDailyClaimDate: '',
+    dailyDateKey: getTodayDateKey(),
+    weeklyKey: getCurrentWeekKey(),
+    dailyBonusClaimed: false,
+    dailyVariantsPlayed: [],
+    weeklyVariantsWon: [],
+    quests: buildDefaultQuests(),
+    unlockedTables: [],
+    unlockedTiles: [],
+  }
+}
+
+function loadEconomyStorage(userId?: string): EconomyState {
+  const base = createInitialEconomy()
+  if (typeof window === 'undefined') return base
+  const key = `domino_economy_v1_${userId || 'guest'}`
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return base
+    const parsed = JSON.parse(raw) as Partial<EconomyState>
+    const today = getTodayDateKey()
+    const week = getCurrentWeekKey()
+    const defaultQuests = buildDefaultQuests()
+
+    const mergedQuests = defaultQuests.map((dq) => {
+      const saved = parsed.quests?.find((sq) => sq.id === dq.id)
+      if (!saved) return dq
+      if (dq.period === 'daily' && parsed.dailyDateKey !== today) return dq
+      if (dq.period === 'weekly' && parsed.weeklyKey !== week) return dq
+      return {
+        ...dq,
+        progress: saved.progress ?? 0,
+        claimed: Boolean(saved.claimed),
+      }
+    })
+
+    return {
+      ...base,
+      ...parsed,
+      dailyDateKey: today,
+      weeklyKey: week,
+      dailyBonusClaimed: parsed.dailyDateKey === today ? Boolean(parsed.dailyBonusClaimed) : false,
+      dailyVariantsPlayed: parsed.dailyDateKey === today ? (parsed.dailyVariantsPlayed ?? []) : [],
+      weeklyVariantsWon: parsed.weeklyKey === week ? (parsed.weeklyVariantsWon ?? []) : [],
+      quests: mergedQuests,
+      unlockedTables: Array.isArray(parsed.unlockedTables) ? parsed.unlockedTables : [],
+      unlockedTiles: Array.isArray(parsed.unlockedTiles) ? parsed.unlockedTiles : [],
+    }
+  } catch {
+    return base
+  }
+}
+
+function saveEconomyStorage(econ: EconomyState, userId?: string): void {
+  if (typeof window === 'undefined') return
+  const key = `domino_economy_v1_${userId || 'guest'}`
+  try {
+    window.localStorage.setItem(key, JSON.stringify(econ))
+  } catch {
+    // ignore storage quota error
+  }
+}
+
 interface AppState {
+  economy: EconomyState
+  getHasClaimableRewards: () => boolean
+  claimDailyLogin: () => { ok: boolean; reward: number }
+  claimFreeChest: () => { ok: boolean; reward: number }
+  claimQuestReward: (questId: string) => { ok: boolean; reward: number }
+  claimDailyMasterBonus: () => { ok: boolean; reward: number }
+  spinLuckyWheel: () => {
+    ok: boolean
+    sectorIndex: number
+    label: string
+    rewardCoins: number
+    isDoubleBoost?: boolean
+  }
+  unlockShopItem: (
+    kind: 'table' | 'tile',
+    itemId: string,
+    price: number
+  ) => { ok: boolean; error?: string }
   screen: ScreenId
   language: LanguageCode
   user: UserProfile | null
@@ -296,6 +511,168 @@ function clearBotMatchStorage() {
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
+  economy: loadEconomyStorage(),
+
+  getHasClaimableRewards: () => {
+    const econ = get().economy
+    const now = Date.now()
+    const today = getTodayDateKey()
+    if (econ.lastDailyClaimDate !== today) return true
+    if (now - econ.lastFreeChestAt >= 4 * 60 * 60 * 1000) return true
+    if (now - econ.lastFreeSpinAt >= 24 * 60 * 60 * 1000 || econ.spinTickets > 0) return true
+    if (econ.quests.some((q) => q.progress >= q.target && !q.claimed)) return true
+    const dailyQuests = econ.quests.filter((q) => q.period === 'daily')
+    if (
+      dailyQuests.length > 0 &&
+      dailyQuests.every((q) => q.progress >= q.target) &&
+      !econ.dailyBonusClaimed
+    ) {
+      return true
+    }
+    return false
+  },
+
+  claimDailyLogin: () => {
+    const econ = get().economy
+    const today = getTodayDateKey()
+    if (econ.lastDailyClaimDate === today) return { ok: false, reward: 0 }
+    const table = [30, 50, 80, 120, 180, 250, 500]
+    const reward = table[econ.dailyStreakDay - 1] ?? 30
+    const nextDay = econ.dailyStreakDay >= 7 ? 1 : econ.dailyStreakDay + 1
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + reward,
+      dailyStreakDay: nextDay,
+      lastDailyClaimDate: today,
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return { ok: true, reward }
+  },
+
+  claimFreeChest: () => {
+    const econ = get().economy
+    const now = Date.now()
+    if (now - econ.lastFreeChestAt < 4 * 60 * 60 * 1000) {
+      return { ok: false, reward: 0 }
+    }
+    const reward = 25
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + reward,
+      lastFreeChestAt: now,
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return { ok: true, reward }
+  },
+
+  claimQuestReward: (questId) => {
+    const econ = get().economy
+    const targetQuest = econ.quests.find((q) => q.id === questId)
+    if (!targetQuest || targetQuest.claimed || targetQuest.progress < targetQuest.target) {
+      return { ok: false, reward: 0 }
+    }
+    const nextQuests = econ.quests.map((q) =>
+      q.id === questId ? { ...q, claimed: true } : q
+    )
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + targetQuest.rewardCoins,
+      quests: nextQuests,
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return { ok: true, reward: targetQuest.rewardCoins }
+  },
+
+  claimDailyMasterBonus: () => {
+    const econ = get().economy
+    const dailyQuests = econ.quests.filter((q) => q.period === 'daily')
+    const allDone = dailyQuests.length > 0 && dailyQuests.every((q) => q.progress >= q.target)
+    if (!allDone || econ.dailyBonusClaimed) {
+      return { ok: false, reward: 0 }
+    }
+    const reward = 100
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + reward,
+      spinTickets: econ.spinTickets + 1,
+      dailyBonusClaimed: true,
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return { ok: true, reward }
+  },
+
+  spinLuckyWheel: () => {
+    const econ = get().economy
+    const now = Date.now()
+    const freeReady = now - econ.lastFreeSpinAt >= 24 * 60 * 60 * 1000
+    if (!freeReady && econ.spinTickets <= 0) {
+      return { ok: false, sectorIndex: 0, label: '+25', rewardCoins: 0 }
+    }
+
+    const sectors = [
+      { label: '+25', coins: 25, weight: 24, boost: false },
+      { label: '+100', coins: 100, weight: 12, boost: false },
+      { label: '+50', coins: 50, weight: 22, boost: false },
+      { label: '2X', coins: 40, weight: 10, boost: true },
+      { label: '+75', coins: 75, weight: 14, boost: false },
+      { label: '+250', coins: 250, weight: 5, boost: false },
+      { label: '+40', coins: 40, weight: 11, boost: false },
+      { label: '+500', coins: 500, weight: 2, boost: false },
+    ]
+    const totalW = sectors.reduce((s, x) => s + x.weight, 0)
+    let roll = Math.random() * totalW
+    let chosenIdx = 0
+    for (let i = 0; i < sectors.length; i++) {
+      roll -= sectors[i].weight
+      if (roll <= 0) {
+        chosenIdx = i
+        break
+      }
+    }
+    const chosen = sectors[chosenIdx]
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + chosen.coins,
+      doubleCoinsActive: chosen.boost ? true : econ.doubleCoinsActive,
+      lastFreeSpinAt: freeReady ? now : econ.lastFreeSpinAt,
+      spinTickets: freeReady ? econ.spinTickets : Math.max(0, econ.spinTickets - 1),
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return {
+      ok: true,
+      sectorIndex: chosenIdx,
+      label: chosen.label,
+      rewardCoins: chosen.coins,
+      isDoubleBoost: chosen.boost,
+    }
+  },
+
+  unlockShopItem: (kind, itemId, price) => {
+    const econ = get().economy
+    const list = kind === 'table' ? econ.unlockedTables : econ.unlockedTiles
+    if (list.includes(itemId)) {
+      return { ok: true }
+    }
+    if (econ.coins < price) {
+      return { ok: false, error: 'Kifayət qədər Qəpik yoxdur!' }
+    }
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins - price,
+      unlockedTables:
+        kind === 'table' ? [...econ.unlockedTables, itemId] : econ.unlockedTables,
+      unlockedTiles:
+        kind === 'tile' ? [...econ.unlockedTiles, itemId] : econ.unlockedTiles,
+    }
+    saveEconomyStorage(nextEcon, get().user?.id)
+    set({ economy: nextEcon })
+    return { ok: true }
+  },
   screen: 'splash',
   language: 'az',
   user: null,
@@ -310,7 +687,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!supabase) {
       const savedGuest = readGuestUserStorage()
       if (savedGuest) {
-        set({ user: savedGuest, screen: 'home' })
+        set({ user: savedGuest, economy: loadEconomyStorage(savedGuest?.id), screen: 'home' })
       }
       return
     }
@@ -412,9 +789,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       streak: 0,
     }
     saveGuestUserStorage(guestUser)
-    set({
-      user: guestUser,
-      screen: 'home',
+    set({ user: guestUser, economy: loadEconomyStorage(guestUser?.id), screen: 'home',
     })
   },
 

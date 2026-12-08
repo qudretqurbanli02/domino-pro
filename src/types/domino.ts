@@ -3,7 +3,7 @@
 export type ScreenId =
   | 'splash'
   | 'auth'
-  | 'home'
+  | 'home' | 'quests'
   | 'domino-types'
   | 'customize'
   | 'table-preview'
