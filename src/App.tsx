@@ -964,178 +964,285 @@ export function App() {
 
       <main className="flex-1 max-w-3xl w-full mx-auto p-4 space-y-5">
         <AnimatePresence mode="wait">
-          {screen === 'home' && (
-            <motion.div
-              key="home"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="space-y-5"
-            >
-              <div
-                className={`rounded-3xl bg-gradient-to-r ${activeTable.gradient} border ${activeTable.border} p-5 sm:p-6 shadow-xl relative overflow-hidden`}
+          {screen === 'home' && (() => {
+            const activeVariantObj =
+              DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]
+            const botTiers: {
+              id: BotDifficultyId
+              label: string
+              eloHint: string
+            }[] = [
+              { id: 'easy', label: 'Asan', eloHint: '+2 ELO' },
+              { id: 'medium', label: 'Orta', eloHint: '+4 ELO' },
+              { id: 'hard', label: 'Çətin', eloHint: '+7 ELO' },
+              { id: 'very-hard', label: 'Çox Çətin', eloHint: '+10 ELO' },
+            ]
+            const currentBotTier =
+              botTiers.find((b) => b.id === botDifficulty) ?? botTiers[1]
+            const cleanName = (user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '')
+
+            return (
+              <motion.div
+                key="home"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="space-y-3.5"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-xs font-bold mb-2">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {DOMINO_VARIANTS.find((v) => v.id === dominoVariant)?.title}
-                    </span>
-                    <h2 className="text-2xl font-black text-white">
-                      {t('welcome_back')}, {user?.username}!
-                    </h2>
-                    <p className="text-xs text-emerald-100/80 mt-1">
-                      {t('tagline')}
-                    </p>
+                {/* 1. AAA Arena Vitrin Kartı */}
+                <div
+                  className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${activeTable.gradient} border ${activeTable.border} p-4 sm:p-5 shadow-[0_18px_40px_rgba(0,0,0,0.42)]`}
+                >
+                  <div className="pointer-events-none absolute -top-20 -right-14 w-52 h-52 rounded-full bg-amber-400/15 blur-2xl" />
+                  <div className="pointer-events-none absolute -bottom-24 -left-14 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl" />
+
+                  <div className="relative flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setScreen('domino-types')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 hover:bg-black/60 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold transition cursor-pointer max-w-full"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{activeVariantObj.title}</span>
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      </button>
+
+                      <div>
+                        <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug">
+                          {cleanName.length >= 2
+                            ? `Xoş gəldin, ${user?.username}!`
+                            : 'DOMINO PRO ARENA'}
+                        </h2>
+                        <p className="text-xs text-emerald-100/80 mt-0.5 leading-relaxed">
+                          {activeVariantObj.set} • {activeTable.name} masası hazırdır
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Aktiv Daş Dizaynı Canlı Önizləmə */}
+                    <div className="relative shrink-0 w-20 h-20 flex items-center justify-center pointer-events-none select-none">
+                      <div className="-rotate-12 -translate-x-2.5 translate-y-0.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.55)]">
+                        <DominoTile top={6} bottom={6} theme={tileTheme} size="sm" />
+                      </div>
+                      <div className="rotate-12 translate-x-2.5 -translate-y-0.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.6)]">
+                        <DominoTile top={5} bottom={3} theme={tileTheme} size="sm" />
+                      </div>
+                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setScreen('table-preview')}
-                    className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    {t('preview_table')}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setScreen('profile')}
-                className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-amber-400/25 p-3.5 transition cursor-pointer space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-extrabold shrink-0 ${myRank.badgeClass}`}
+                  <div className="relative mt-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScreen('table-preview')}
+                      className="flex-1 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-sm shadow-[0_10px_24px_rgba(245,158,11,0.35)] flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
                     >
-                      <Award className="w-3.5 h-3.5" />
-                      {myRank.title}
-                    </span>
-                    <span className="text-xs font-black text-amber-300 tabular-nums">
-                      {user?.rating ?? 1000} ELO
+                      <Play className="w-4 h-4 fill-current shrink-0" />
+                      <span>Oyuna Başla</span>
+                      <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-[#052219]/15">
+                        {currentBotTier.label}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setScreen('customize')}
+                      title={t('customize_shop')}
+                      className="p-3.5 rounded-2xl bg-black/40 hover:bg-black/60 border border-white/15 text-amber-300 transition active:scale-95 cursor-pointer shrink-0"
+                    >
+                      <Palette className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Rütbə Gerbi və ELO İrəliləyiş Zolağı */}
+                <button
+                  type="button"
+                  onClick={() => setScreen('profile')}
+                  className="w-full text-left rounded-2xl bg-[#093629]/90 hover:bg-[#0c4434] border border-amber-400/25 p-3.5 shadow-md transition cursor-pointer space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <RankCrest tierIndex={myRank.tierIndex} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-xs font-black truncate ${myRank.textClass}`}>
+                            {myRank.title}
+                          </span>
+                          <span className="text-white/25">•</span>
+                          <span className="text-xs font-black text-amber-300 whitespace-nowrap tabular-nums">
+                            {user?.rating ?? 1000} ELO
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-semibold text-emerald-200/70 truncate">
+                          {myRank.nextTier
+                            ? `Növbəti: ${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)`
+                            : 'Maksimum liqa zirvəsi'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span className="shrink-0 text-[11px] font-black text-amber-300 bg-black/35 border border-amber-400/25 px-2.5 py-1 rounded-xl tabular-nums">
+                      {myRank.progressPercent}%
                     </span>
                   </div>
-                  <span className="text-[11px] font-bold text-emerald-200/80 whitespace-nowrap">
-                    {myRank.nextTier
-                      ? `+${myRank.pointsToNext} ELO → ${myRank.nextTier.title}`
-                      : 'Maksimum rütbə'}
-                  </span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#041a13] overflow-hidden border border-white/10">
-                  <div
-                    className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} transition-all duration-500`}
-                    style={{ width: `${myRank.progressPercent}%` }}
-                  />
-                </div>
-              </button>
 
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-base font-extrabold text-amber-300">
-                    {t('game_modes')}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setScreen('domino-types')}
-                    className="text-xs font-bold text-emerald-300 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    {t('domino_types')}
-                  </button>
-                </div>
+                  <div className="w-full h-2 rounded-full bg-[#03150f] overflow-hidden border border-white/10">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_10px_rgba(251,191,36,0.4)] transition-all duration-500`}
+                      style={{ width: `${myRank.progressPercent}%` }}
+                    />
+                  </div>
+                </button>
 
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-[#0b3f30]/85 border border-emerald-500/25 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
+                {/* 3. Oyun Rejimləri */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-amber-300/95">
+                      {t('game_modes')}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setScreen('domino-types')}
+                      className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-200 hover:text-amber-300 transition cursor-pointer"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{t('domino_types')} (10)</span>
+                    </button>
+                  </div>
+
+                  {/* Seçilmiş Kart: Botla Oyun (AI Arena) */}
+                  <div className="rounded-3xl bg-gradient-to-br from-[#0c4635] to-[#072c21] border border-amber-400/30 p-4 shadow-lg space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
                           <Cpu className="w-6 h-6" />
                         </div>
-                        <div>
-                          <div className="font-bold text-white">{t('mode_bot')}</div>
-                          <div className="text-xs text-emerald-200/75">
-                            {t('mode_bot_desc')}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-black text-white truncate">
+                              {t('mode_bot')}
+                            </span>
+                            <span className="shrink-0 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
+                              AI Arena
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-emerald-200/75 truncate">
+                            4 səviyyəli süni intellektlə reytinq oyunu
                           </div>
                         </div>
                       </div>
+
                       <button
                         type="button"
                         onClick={() => setScreen('table-preview')}
-                        className="p-2.5 rounded-xl bg-amber-400 text-[#052219] font-bold cursor-pointer"
+                        className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] font-black text-xs flex items-center gap-1 shadow-md transition active:scale-95 shrink-0 cursor-pointer"
                       >
-                        <ChevronRight className="w-5 h-5" />
+                        <span>Oyna</span>
+                        <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1.5 pt-1">
-                      {(
-                        ['easy', 'medium', 'hard', 'very-hard'] as BotDifficultyId[]
-                      ).map((diff) => (
-                        <button
-                          key={diff}
-                          type="button"
-                          onClick={() => setBotDifficulty(diff)}
-                          className={`py-2 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
-                            botDifficulty === diff
-                              ? 'bg-amber-400 text-[#052219] shadow'
-                              : 'bg-[#052219] text-emerald-200/80 border border-emerald-500/20 hover:border-amber-400/40'
-                          }`}
-                        >
-                          {t(`diff_${diff}`)}
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {botTiers.map((tier) => {
+                        const active = botDifficulty === tier.id
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => setBotDifficulty(tier.id)}
+                            className={`py-2 px-1 rounded-xl border text-center transition cursor-pointer ${
+                              active
+                                ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200 text-[#052219] shadow-[0_4px_12px_rgba(251,191,36,0.28)]'
+                                : 'bg-[#041b14] border-white/10 text-emerald-100/85 hover:border-amber-400/40'
+                            }`}
+                          >
+                            <div className="text-[11px] font-black leading-tight truncate">
+                              {tier.label}
+                            </div>
+                            <div
+                              className={`text-[9px] font-extrabold mt-0.5 tabular-nums ${
+                                active ? 'text-[#052219]/80' : 'text-amber-300/80'
+                              }`}
+                            >
+                              {tier.eloHint}
+                            </div>
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLobbyError(null)
-                      setScreen('online-lobby')
-                    }}
-                    className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-emerald-500/25 p-4 flex items-center justify-between transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
-                        <Globe className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-white">{t('mode_online')}</div>
-                        <div className="text-xs text-emerald-200/75">
-                          {t('mode_online_desc')}
+                  {/* 2 Sütunlu Canlı Multiplayer Grid */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLobbyError(null)
+                        setScreen('online-lobby')
+                      }}
+                      className="group text-left rounded-3xl bg-gradient-to-br from-[#0c4635] to-[#06271d] hover:from-[#0f523e] hover:to-[#083024] border border-emerald-400/30 p-3.5 shadow-lg flex flex-col justify-between gap-3 transition active:scale-[0.99] cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-10 h-10 rounded-2xl bg-emerald-400/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
+                          <Globe className="w-5 h-5" />
                         </div>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
+                          +12 ELO
+                        </span>
                       </div>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-amber-300" />
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLobbyError(null)
-                      setScreen('online-lobby')
-                    }}
-                    className="w-full text-left rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0d4a38] border border-emerald-500/25 p-4 flex items-center justify-between transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
-                        <UserPlus className="w-6 h-6" />
-                      </div>
                       <div>
-                        <div className="font-bold text-white">{t('mode_friend')}</div>
-                        <div className="text-xs text-emerald-200/75">
-                          {t('mode_friend_desc')}
+                        <div className="text-sm font-black text-white leading-snug">
+                          Canlı Rəqib
+                        </div>
+                        <div className="text-[11px] text-emerald-200/70 mt-0.5 leading-tight">
+                          Real oyunçularla onlayn yarış
                         </div>
                       </div>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-amber-300" />
-                  </button>
+
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-extrabold text-amber-300">
+                        <span>Rəqib Tap</span>
+                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLobbyError(null)
+                        setScreen('online-lobby')
+                      }}
+                      className="group text-left rounded-3xl bg-gradient-to-br from-[#0c3f46] to-[#062227] hover:from-[#0f4c54] hover:to-[#082b31] border border-sky-400/30 p-3.5 shadow-lg flex flex-col justify-between gap-3 transition active:scale-[0.99] cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-10 h-10 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center text-sky-300">
+                          <UserPlus className="w-5 h-5" />
+                        </div>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-400/15 border border-sky-400/30 text-sky-200">
+                          Özəl Kod
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-sm font-black text-white leading-snug">
+                          Dostla Otaq
+                        </div>
+                        <div className="text-[11px] text-sky-100/70 mt-0.5 leading-tight">
+                          Kod və ya linklə dostunu dəvət et
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-extrabold text-sky-300">
+                        <span>Otaq Qur</span>
+                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </motion.div>
-          )}
+              </motion.div>
+            )
+          })()}
 
           {screen === 'online-lobby' && (
             <motion.div
