@@ -1192,33 +1192,37 @@ export function App() {
   ])
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#06281e] via-[#083427] to-[#041913] text-slate-100 flex flex-col pb-20">
-      <header className="sticky top-0 z-30 bg-[#041a13]/95 backdrop-blur-xl border-b border-amber-400/20 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
-        <div className="max-w-3xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#0a3b2d_0%,#051e17_48%,#020f0b_100%)] text-slate-100 flex flex-col pb-24">
+      <header className="sticky top-0 z-30 bg-[#031711]/92 backdrop-blur-2xl border-b border-amber-400/20 shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
+        <div className="max-w-3xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+          {/* Sol: Profil Avatar + Ad + Liqa + ELO Proqres */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setScreen('profile')}
-              className="relative shrink-0 cursor-pointer transition active:scale-95"
+              className="relative shrink-0 cursor-pointer transition-transform active:scale-95 group"
               title="Profil"
             >
-              <PlayerAvatar
-                username={user?.username ?? 'Oyunçu'}
-                avatarId={user?.avatarId}
-                avatarUrl={user?.avatarUrl}
-                frameId={user?.frameId}
-                size="sm"
-              />
+              <div className="absolute -inset-0.5 rounded-full bg-gradient-to-tr from-amber-400/50 to-emerald-400/30 blur-[2px] opacity-80 group-hover:opacity-100 transition" />
+              <div className="relative">
+                <PlayerAvatar
+                  username={user?.username ?? 'Oyunçu'}
+                  avatarId={user?.avatarId}
+                  avatarUrl={user?.avatarUrl}
+                  frameId={user?.frameId}
+                  size="sm"
+                />
+              </div>
             </button>
 
-            <div className="min-w-0 flex-1 max-w-[245px]">
+            <div className="min-w-0 flex-1 max-w-[215px]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => setScreen('profile')}
                   className="text-xs sm:text-sm font-black text-white truncate hover:text-amber-300 transition cursor-pointer"
                 >
-                  {((user?.username ?? '').replace(/[^a-zA-Z0-9\u0259\u018f\u0131\u0130\u00f6\u00d6\u00fc\u00dc\u00e7\u00c7\u015f\u015e\u011f\u011e_-]/g, '').length >= 2 ? user?.username : 'Oyunçu')}
+                  {((user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '').length >= 2 ? user?.username : 'Oyunçu')}
                 </button>
                 <span
                   onClick={() => setScreen('profile')}
@@ -1228,29 +1232,17 @@ export function App() {
                 </span>
               </div>
 
-              <div className="mt-1 flex items-center gap-2 text-[11px] font-extrabold leading-none">
+              <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-extrabold leading-none">
                 <button
                   type="button"
-                  onClick={() => setScreen('profile')}
-                  className="inline-flex items-center gap-1 text-amber-300 whitespace-nowrap tabular-nums cursor-pointer"
+                  onClick={() => setScreen('leaderboard')}
+                  className="inline-flex items-center gap-1 text-amber-300 whitespace-nowrap tabular-nums cursor-pointer hover:text-amber-200"
                 >
                   <Trophy className="w-3 h-3 shrink-0" />
-                  <span>{user?.rating ?? 1000}</span>
+                  <span>{user?.rating ?? 1000} ELO</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setScreen('quests')}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-[10px] font-black tabular-nums cursor-pointer transition"
-                >
-                  <Coins className="w-2.5 h-2.5 text-amber-300" />
-                  <span>{economy.coins}</span>
-                  {getHasClaimableRewards() && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
-                  )}
-                </button>
-
-                <span className="text-[9px] font-extrabold text-emerald-200/70 tabular-nums ml-auto">
+                <span className="text-[9px] font-extrabold text-emerald-200/70 tabular-nums">
                   {myRank.progressPercent}%
                 </span>
               </div>
@@ -1258,17 +1250,34 @@ export function App() {
               <div
                 onClick={() => setScreen('profile')}
                 title={myRank.nextTier ? `Növbəti: ${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)` : 'Maksimum liqa zirvəsi'}
-                className="mt-1.5 w-full h-1.5 rounded-full bg-black/55 overflow-hidden border border-white/10 cursor-pointer"
+                className="mt-1.5 w-full h-1.5 rounded-full bg-black/60 overflow-hidden border border-white/10 cursor-pointer"
               >
                 <div
-                  className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} transition-all duration-500`}
+                  className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_8px_rgba(251,191,36,0.45)] transition-all duration-500`}
                   style={{ width: `${myRank.progressPercent}%` }}
                 />
               </div>
             </div>
           </div>
 
+          {/* Sağ: Qəpik Cüzdanı + Bildirişlər + Admin + Ayarlar */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setScreen('quests')}
+              title="Qəpik Balansı və Tapşırıqlar"
+              className="relative inline-flex items-center gap-1.5 pl-2.5 pr-2 py-1.5 rounded-xl bg-gradient-to-b from-amber-400/20 to-amber-500/10 hover:from-amber-400/30 hover:to-amber-500/20 border border-amber-400/45 text-amber-200 text-xs font-black tabular-nums shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] cursor-pointer transition active:scale-95"
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>{economy.coins.toLocaleString()}</span>
+              <span className="w-4 h-4 rounded-md bg-amber-400 text-[#041d15] flex items-center justify-center text-[11px] font-black leading-none">
+                +
+              </span>
+              {getHasClaimableRewards() && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-300 ring-2 ring-[#031711] animate-ping" />
+              )}
+            </button>
+
             {(() => {
               const unreadMsgsCount = Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
               const unreadNotifsCount = notifications.filter((n) => !n.is_read).length
@@ -1279,11 +1288,11 @@ export function App() {
                   type="button"
                   onClick={() => setNotificationsOpen(true)}
                   title="Bildirişlər"
-                  className="relative p-2 rounded-xl bg-[#0b3f30]/90 hover:bg-[#0f4f3c] border border-emerald-500/25 text-emerald-100 hover:text-amber-300 transition cursor-pointer"
+                  className="relative w-9 h-9 rounded-xl bg-[#0a382b]/90 hover:bg-[#0f4b3a] border border-emerald-400/20 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
                 >
                   <Bell className="w-4 h-4 shrink-0" />
                   {totalAlerts > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow ring-2 ring-[#041812]">
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow ring-2 ring-[#031711]">
                       {totalAlerts > 99 ? '99+' : totalAlerts}
                     </span>
                   )}
@@ -1295,30 +1304,41 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setAdminOpen(true)}
-                className="p-2 sm:px-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-black text-xs shadow-md flex items-center gap-1 cursor-pointer"
+                className="w-9 h-9 sm:w-auto sm:px-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-[#052219] font-black text-xs shadow-[0_4px_14px_rgba(251,191,36,0.35)] flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
                 title="Admin Panel"
               >
-                <Crown className="w-3.5 h-3.5 shrink-0" />
+                <Crown className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">Admin</span>
               </button>
             )}
+
             <button
               type="button"
               onClick={() => setScreen(screen === 'settings' ? 'home' : 'settings')}
               title={t('settings')}
-              className={`p-2 rounded-xl border transition cursor-pointer ${
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center transition active:scale-95 cursor-pointer ${
                 screen === 'settings'
                   ? 'bg-amber-400 border-amber-300 text-[#052219] shadow-md'
-                  : 'bg-[#0b3f30]/90 hover:bg-[#0f4f3c] border-emerald-500/25 text-emerald-100 hover:text-amber-300'
+                  : 'bg-[#0a382b]/90 hover:bg-[#0f4b3a] border-emerald-400/20 text-emerald-100 hover:text-amber-300'
               }`}
             >
               <Settings className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
+
+        {/* Qlobal Admin Elan Lentası */}
+        {adminPrivileges.globalAnnouncement && (
+          <div className="bg-gradient-to-r from-amber-500/20 via-amber-400/25 to-amber-500/20 border-t border-amber-400/35 px-3.5 py-1.5">
+            <div className="max-w-3xl mx-auto flex items-center justify-center gap-2 text-[11px] font-extrabold text-amber-200 text-center">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">{adminPrivileges.globalAnnouncement}</span>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto p-3.5 space-y-3">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-3.5 pt-3.5 pb-6 space-y-4">
         <AnimatePresence mode="wait">
           {screen === 'home' && (() => {
             const activeVariantObj =
@@ -1335,41 +1355,80 @@ export function App() {
             ]
             const currentBotTier =
               botTiers.find((b) => b.id === botDifficulty) ?? botTiers[1]
+            const totalGames = (user?.wins ?? 0) + (user?.losses ?? 0)
+            const winRate =
+              totalGames > 0 ? Math.round(((user?.wins ?? 0) / totalGames) * 100) : 0
 
             return (
               <motion.div
                 key="home"
-                initial={{ opacity: 0, y: 6 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-                className="space-y-3"
+                transition={{ duration: 0.16 }}
+                className="space-y-4"
               >
-                {/* 1. VIP Arena Hero Kartı */}
+                {/* 1. VIP MASA SƏHNƏSİ (Hero Stage) */}
                 <div
-                  className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${activeTable.gradient} border ${activeTable.border} p-4 shadow-[0_18px_40px_rgba(0,0,0,0.45)]`}
+                  className={`relative overflow-hidden rounded-[28px] bg-gradient-to-br ${activeTable.gradient} border ${activeTable.border} p-4 sm:p-5 shadow-[0_22px_50px_rgba(0,0,0,0.55)] ring-1 ring-inset ring-white/15`}
                 >
-                  <div className="pointer-events-none absolute -top-20 -right-14 w-52 h-52 rounded-full bg-amber-400/20 blur-2xl" />
-                  <div className="pointer-events-none absolute -bottom-24 -left-14 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl" />
+                  {/* Atmosferik işıq və VIP masa parıltısı */}
+                  <div className="pointer-events-none absolute -top-24 -right-16 w-64 h-64 rounded-full bg-amber-300/20 blur-3xl" />
+                  <div className="pointer-events-none absolute -bottom-24 -left-16 w-56 h-56 rounded-full bg-emerald-400/15 blur-3xl" />
+                  <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
 
-                  <div className="relative flex items-center justify-between gap-3">
+                  {/* Üst Məlumat Sətri: Seçilmiş Masa + Oyunçu Seriyası */}
+                  <div className="relative flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScreen('customize')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 border border-amber-400/35 text-[11px] font-extrabold text-amber-200 backdrop-blur-md transition cursor-pointer"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                      <span>{activeTable.name}</span>
+                      <ChevronRight className="w-3 h-3 text-amber-300/80" />
+                    </button>
+
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/40 border border-white/10 text-[10px] font-extrabold text-emerald-100/90 backdrop-blur-md">
+                      <span className="inline-flex items-center gap-1 text-amber-300">
+                        <Flame className="w-3 h-3" />
+                        <span>{user?.streak ?? 0} seriya</span>
+                      </span>
+                      <span className="text-white/25">•</span>
+                      <span>{winRate}% qələbə</span>
+                    </div>
+                  </div>
+
+                  {/* Mərkəzi Səhnə: Aktiv Oyun Növü & 3D Domino Daşları */}
+                  <div className="relative mt-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/40 border border-amber-400/30 text-[10px] font-extrabold text-amber-300">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        <span>{activeTable.name}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/35 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                          {activeVariantObj.tag}
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-100/75">
+                          {activeVariantObj.players} oyunçu
+                        </span>
                       </div>
 
-                      <h2 className="mt-1.5 text-xl sm:text-2xl font-black text-white tracking-tight leading-tight truncate">
+                      <h2 className="mt-1.5 text-2xl sm:text-[28px] font-black text-white tracking-tight leading-none drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
                         {activeVariantObj.shortTitle}
                       </h2>
 
-                      <p className="text-xs font-semibold text-emerald-100/75 mt-0.5 truncate">
-                        {activeVariantObj.set} • {activeVariantObj.tag}
+                      <p className="mt-1.5 text-xs font-medium text-emerald-100/80 line-clamp-1">
+                        {activeVariantObj.set} • {activeVariantObj.desc}
                       </p>
                     </div>
 
-                    <div className="relative shrink-0 w-20 h-16 flex items-center justify-center pointer-events-none select-none">
-                      <div className="-rotate-12 -translate-x-2.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.6)]">
+                    {/* İnteraktiv 3D Domino Vitrin Cütlüyü */}
+                    <button
+                      type="button"
+                      onClick={() => setScreen('customize')}
+                      title="Daş və Masa Dizaynını Dəyiş"
+                      className="relative shrink-0 w-24 h-20 flex items-center justify-center group cursor-pointer"
+                    >
+                      <div className="absolute inset-1 rounded-full bg-amber-400/15 blur-xl group-hover:bg-amber-400/25 transition" />
+                      <div className="relative -rotate-12 -translate-x-3 transition-transform duration-300 group-hover:-rotate-16 group-hover:-translate-x-3.5 drop-shadow-[0_12px_18px_rgba(0,0,0,0.65)]">
                         <DominoTile
                           top={activeVariantObj.pipTop}
                           bottom={activeVariantObj.pipBottom}
@@ -1377,21 +1436,22 @@ export function App() {
                           size="sm"
                         />
                       </div>
-                      <div className="rotate-12 translate-x-2.5 drop-shadow-[0_10px_16px_rgba(0,0,0,0.65)]">
-                        <DominoTile top={5} bottom={3} theme={tileTheme} size="sm" />
+                      <div className="relative rotate-12 translate-x-3 transition-transform duration-300 group-hover:rotate-16 group-hover:translate-x-3.5 drop-shadow-[0_14px_20px_rgba(0,0,0,0.75)]">
+                        <DominoTile top={6} bottom={6} theme={tileTheme} size="sm" />
                       </div>
-                    </div>
+                    </button>
                   </div>
 
-                  <div className="relative mt-3.5 flex items-center gap-2">
+                  {/* Əsas Hərəkət Paneli (Primary 3D Bevel CTA) */}
+                  <div className="relative mt-4 flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => setScreen('table-preview')}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-sm shadow-[0_10px_24px_rgba(245,158,11,0.35)] flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
+                      className="flex-1 py-3.5 px-5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:brightness-105 text-[#041d15] font-black text-sm sm:text-base tracking-wide border-b-[3px] border-amber-600/85 shadow-[0_12px_28px_rgba(245,158,11,0.4),inset_0_1px_0_rgba(255,255,255,0.75)] flex items-center justify-center gap-2.5 transition-all active:translate-y-[1px] active:border-b-[1px] cursor-pointer"
                     >
                       <Play className="w-4 h-4 fill-current shrink-0" />
-                      <span>Oyuna Başla</span>
-                      <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-[#052219]/15">
+                      <span>OYUNA BAŞLA</span>
+                      <span className="text-[11px] font-black px-2 py-0.5 rounded-lg bg-[#041d15]/15 text-[#041d15]">
                         {currentBotTier.label}
                       </span>
                     </button>
@@ -1400,21 +1460,118 @@ export function App() {
                       type="button"
                       onClick={() => setScreen('customize')}
                       title={t('customize_shop')}
-                      className="p-3 rounded-2xl bg-black/45 hover:bg-black/65 border border-white/15 text-amber-300 transition active:scale-95 cursor-pointer shrink-0"
+                      className="h-[50px] px-3.5 rounded-2xl bg-black/45 hover:bg-black/65 border border-white/15 hover:border-amber-400/45 text-amber-300 flex flex-col items-center justify-center gap-0.5 transition active:scale-95 cursor-pointer shrink-0 backdrop-blur-md"
                     >
-                      <Palette className="w-5 h-5" />
+                      <Palette className="w-4 h-4" />
+                      <span className="text-[9px] font-black uppercase tracking-wider text-amber-200/90">
+                        Stil
+                      </span>
                     </button>
                   </div>
                 </div>
 
-                {/* 2. Domino Növü Seçimi */}
-                <div className="rounded-3xl bg-[#093629]/95 border border-amber-400/25 p-3 shadow-lg space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-0.5">
+                {/* 2. ONLAYN & DOSTLA OYUN ARENALARI (Primary Multiplayer Portals) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h3 className="text-[11px] font-black uppercase tracking-widest text-amber-300/90">
+                      Onlayn Arenalar
+                    </h3>
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-300/80">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      Real Vaxtlı Oyun
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {/* Canlı Rəqib (Ranked Arena) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLobbyFocusMode('quick')
+                        setLobbyError(null)
+                        setScreen('online-lobby')
+                      }}
+                      className="group relative overflow-hidden text-left rounded-[24px] bg-gradient-to-br from-[#0e4f3c] via-[#09382a] to-[#052119] hover:from-[#125d47] hover:to-[#072b20] border border-emerald-400/35 hover:border-amber-400/55 p-3.5 shadow-[0_14px_30px_rgba(0,0,0,0.38)] flex flex-col justify-between gap-3 transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      <div className="pointer-events-none absolute -right-8 -top-8 w-24 h-24 rounded-full bg-emerald-400/15 blur-2xl group-hover:bg-amber-400/20 transition" />
+
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="w-10 h-10 rounded-2xl bg-emerald-400/15 border border-emerald-300/35 flex items-center justify-center text-emerald-300 shadow-inner">
+                          <Globe className="w-5 h-5" />
+                        </div>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200">
+                          +12 ELO
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-[15px] font-black text-white leading-tight">
+                          Canlı Rəqib
+                        </div>
+                        <div className="text-[11px] text-emerald-100/75 mt-1 leading-snug">
+                          Reytinqli oyunçularla ani matç
+                        </div>
+                      </div>
+
+                      <div className="px-3 py-1.5 rounded-xl bg-emerald-400/15 group-hover:bg-amber-400 group-hover:text-[#041d15] border border-emerald-400/30 group-hover:border-amber-300 flex items-center justify-between text-[11px] font-black text-emerald-200 transition-colors">
+                        <span>Rəqib Tap</span>
+                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </button>
+
+                    {/* Dostla Otaq (Private VIP Room) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLobbyFocusMode('private')
+                        setLobbyError(null)
+                        setScreen('online-lobby')
+                      }}
+                      className="group relative overflow-hidden text-left rounded-[24px] bg-gradient-to-br from-[#0e4552] via-[#08303a] to-[#041b21] hover:from-[#125463] hover:to-[#06242c] border border-sky-400/35 hover:border-sky-300/60 p-3.5 shadow-[0_14px_30px_rgba(0,0,0,0.38)] flex flex-col justify-between gap-3 transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      <div className="pointer-events-none absolute -right-8 -top-8 w-24 h-24 rounded-full bg-sky-400/15 blur-2xl group-hover:bg-sky-300/25 transition" />
+
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="w-10 h-10 rounded-2xl bg-sky-400/15 border border-sky-300/35 flex items-center justify-center text-sky-300 shadow-inner">
+                          <UserPlus className="w-5 h-5" />
+                        </div>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-400/15 border border-sky-300/35 text-sky-200">
+                          Özəl Kod
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-[15px] font-black text-white leading-tight">
+                          Dostla Otaq
+                        </div>
+                        <div className="text-[11px] text-sky-100/75 mt-1 leading-snug">
+                          Kod və ya linklə dostunu dəvət et
+                        </div>
+                      </div>
+
+                      <div className="px-3 py-1.5 rounded-xl bg-sky-400/15 group-hover:bg-sky-400 group-hover:text-[#041d24] border border-sky-400/30 group-hover:border-sky-300 flex items-center justify-between text-[11px] font-black text-sky-200 transition-colors">
+                        <span>Otaq Qur</span>
+                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. DOMİNO NÖVÜ SEÇİMİ (Geniş, Kəsilməyən Kartlar) */}
+                <div className="rounded-[24px] bg-[#072b21]/95 border border-emerald-400/20 p-3.5 shadow-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Layers className="w-4 h-4 text-amber-300 shrink-0" />
-                      <span className="text-xs font-black text-white truncate">
-                        Domino Növü
-                      </span>
+                      <div className="w-7 h-7 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                        <Layers className="w-3.5 h-3.5" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-black text-white block leading-none">
+                          Domino Növü
+                        </span>
+                        <span className="text-[10px] text-emerald-200/65">
+                          Qaydaları və daş dəstini seç
+                        </span>
+                      </div>
                     </div>
 
                     <button
@@ -1423,14 +1580,14 @@ export function App() {
                         setVariantFilter('all')
                         setScreen('domino-types')
                       }}
-                      className="shrink-0 px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400 hover:text-[#052219] border border-amber-400/35 text-amber-300 text-[11px] font-black flex items-center gap-0.5 transition cursor-pointer"
+                      className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400 hover:text-[#052219] border border-amber-400/35 text-amber-300 text-[11px] font-black flex items-center gap-0.5 transition cursor-pointer"
                     >
                       <span>Hamısı (10)</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex gap-2 overflow-x-auto pb-0.5 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <div className="flex gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {DOMINO_VARIANTS.map((variant) => {
                       const active = dominoVariant === variant.id
                       return (
@@ -1438,15 +1595,15 @@ export function App() {
                           key={variant.id}
                           type="button"
                           onClick={() => setDominoVariant(variant.id)}
-                          className={`snap-start shrink-0 w-[130px] p-2.5 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                          className={`snap-start shrink-0 w-[148px] p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                             active
-                              ? 'bg-gradient-to-br from-amber-400/25 via-amber-400/10 to-[#041d15] border-amber-400 shadow-[0_6px_16px_rgba(251,191,36,0.2)]'
-                              : 'bg-[#041d15] hover:bg-[#06261c] border-white/10 hover:border-emerald-400/35'
+                              ? 'bg-gradient-to-br from-amber-400/25 via-amber-400/10 to-[#041a13] border-amber-400 shadow-[0_8px_20px_rgba(251,191,36,0.22)]'
+                              : 'bg-[#041913] hover:bg-[#06241b] border-white/10 hover:border-emerald-400/35'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span
-                              className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${
+                              className={`text-[9px] font-black px-2 py-0.5 rounded-md ${
                                 active
                                   ? 'bg-amber-400 text-[#052219]'
                                   : 'bg-emerald-500/15 text-emerald-200/85'
@@ -1455,11 +1612,11 @@ export function App() {
                               {variant.tag}
                             </span>
                             {active ? (
-                              <span className="w-4 h-4 rounded-full bg-amber-400 text-[#052219] flex items-center justify-center">
+                              <span className="w-4 h-4 rounded-full bg-amber-400 text-[#052219] flex items-center justify-center shadow">
                                 <Check className="w-2.5 h-2.5 stroke-[3]" />
                               </span>
                             ) : (
-                              <span className="text-[9px] font-bold text-emerald-200/50">
+                              <span className="text-[10px] font-bold text-emerald-200/55">
                                 {variant.tilesCount}
                               </span>
                             )}
@@ -1467,13 +1624,13 @@ export function App() {
 
                           <div>
                             <div
-                              className={`text-xs font-black leading-tight truncate ${
+                              className={`text-[13px] font-black leading-snug ${
                                 active ? 'text-white' : 'text-emerald-50'
                               }`}
                             >
                               {variant.shortTitle}
                             </div>
-                            <div className="text-[10px] text-emerald-200/60 mt-0.5 truncate">
+                            <div className="text-[10px] text-emerald-200/65 mt-0.5 truncate">
                               {variant.set}
                             </div>
                           </div>
@@ -1483,143 +1640,62 @@ export function App() {
                   </div>
                 </div>
 
-                {/* 3. Oyun Rejimləri */}
-                <div className="space-y-2.5">
-                  <div className="px-1">
-                    <h3 className="text-[11px] font-black uppercase tracking-wider text-amber-300/90">
-                      {t('game_modes')}
-                    </h3>
-                  </div>
-
-                  {/* Botla Oyun */}
-                  <div className="rounded-3xl bg-gradient-to-br from-[#0c4635] to-[#072c21] border border-amber-400/30 p-3.5 shadow-lg space-y-2.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-                          <Cpu className="w-5 h-5" />
+                {/* 4. BOTLA MƏŞQ & SÜNi İNTELLEKT ARENASI */}
+                <div className="rounded-[24px] bg-[#072b21]/95 border border-emerald-400/20 p-3.5 shadow-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+                        <Cpu className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-black text-white truncate">
+                            {t('mode_bot')} • AI Arena
+                          </span>
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-black text-white truncate">
-                              {t('mode_bot')}
-                            </span>
-                            <span className="shrink-0 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
-                              AI Arena
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-emerald-200/70 truncate">
-                            Çətinlik səviyyəsini seç və oyna
-                          </div>
+                        <div className="text-[10px] text-emerald-200/70 truncate">
+                          Süni intellekt səviyyəsini tənzimlə
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setScreen('table-preview')}
-                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] font-black text-xs flex items-center gap-1 shadow-md transition active:scale-95 shrink-0 cursor-pointer"
-                      >
-                        <span>Oyna</span>
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {botTiers.map((tier) => {
-                        const active = botDifficulty === tier.id
-                        return (
-                          <button
-                            key={tier.id}
-                            type="button"
-                            onClick={() => setBotDifficulty(tier.id)}
-                            className={`py-1.5 px-1 rounded-xl border text-center transition cursor-pointer ${
-                              active
-                                ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200 text-[#052219] shadow-[0_4px_12px_rgba(251,191,36,0.28)]'
-                                : 'bg-[#041b14] border-white/10 text-emerald-100/85 hover:border-amber-400/40'
+                    <button
+                      type="button"
+                      onClick={() => setScreen('table-preview')}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-[#041d15] border border-white/15 hover:border-amber-300 text-amber-300 font-black text-[11px] flex items-center gap-1 transition active:scale-95 shrink-0 cursor-pointer"
+                    >
+                      <span>Məşq Et</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {botTiers.map((tier) => {
+                      const active = botDifficulty === tier.id
+                      return (
+                        <button
+                          key={tier.id}
+                          type="button"
+                          onClick={() => setBotDifficulty(tier.id)}
+                          className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer ${
+                            active
+                              ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200 text-[#052219] shadow-[0_6px_14px_rgba(251,191,36,0.3)]'
+                              : 'bg-[#041812] border-white/10 text-emerald-100/85 hover:border-amber-400/40'
+                          }`}
+                        >
+                          <div className="text-[11px] font-black leading-tight truncate">
+                            {tier.label}
+                          </div>
+                          <div
+                            className={`text-[9px] font-extrabold mt-0.5 tabular-nums ${
+                              active ? 'text-[#052219]/85' : 'text-amber-300/85'
                             }`}
                           >
-                            <div className="text-[11px] font-black leading-tight truncate">
-                              {tier.label}
-                            </div>
-                            <div
-                              className={`text-[9px] font-extrabold mt-0.5 tabular-nums ${
-                                active ? 'text-[#052219]/80' : 'text-amber-300/80'
-                              }`}
-                            >
-                              {tier.eloHint}
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Canlı Rəqib & Dostla Otaq */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLobbyFocusMode('quick')
-                        setLobbyError(null)
-                        setScreen('online-lobby')
-                      }}
-                      className="group text-left rounded-3xl bg-gradient-to-br from-[#0c4635] to-[#06271d] hover:from-[#0f523e] hover:to-[#083024] border border-emerald-400/30 p-3.5 shadow-lg flex flex-col justify-between gap-2 transition active:scale-[0.99] cursor-pointer"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="w-9 h-9 rounded-2xl bg-emerald-400/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
-                          <Globe className="w-4 h-4" />
-                        </div>
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
-                          +12 ELO
-                        </span>
-                      </div>
-
-                      <div>
-                        <div className="text-sm font-black text-white leading-snug">
-                          Canlı Rəqib
-                        </div>
-                        <div className="text-[11px] text-emerald-200/70 mt-0.5 leading-tight">
-                          Real oyunçularla onlayn yarış
-                        </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-extrabold text-amber-300">
-                        <span>Rəqib Tap</span>
-                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLobbyFocusMode('private')
-                        setLobbyError(null)
-                        setScreen('online-lobby')
-                      }}
-                      className="group text-left rounded-3xl bg-gradient-to-br from-[#0c3f46] to-[#062227] hover:from-[#0f4c54] hover:to-[#082b31] border border-sky-400/30 p-3.5 shadow-lg flex flex-col justify-between gap-2 transition active:scale-[0.99] cursor-pointer"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="w-9 h-9 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center text-sky-300">
-                          <UserPlus className="w-4 h-4" />
-                        </div>
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-400/15 border border-sky-400/30 text-sky-200">
-                          Özəl Kod
-                        </span>
-                      </div>
-
-                      <div>
-                        <div className="text-sm font-black text-white leading-snug">
-                          Dostla Otaq
-                        </div>
-                        <div className="text-[11px] text-sky-100/70 mt-0.5 leading-tight">
-                          Kod və ya linklə dostunu dəvət et
-                        </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] font-extrabold text-sky-300">
-                        <span>Otaq Qur</span>
-                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                      </div>
-                    </button>
+                            {tier.eloHint}
+                          </div>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
               </motion.div>
@@ -3899,24 +3975,49 @@ export function App() {
         <AdminPanel onClose={() => setAdminOpen(false)} />
       )}
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#041a13]/95 backdrop-blur-md border-t border-emerald-500/20 px-2 py-2">
-        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#031610]/95 backdrop-blur-2xl border-t border-amber-400/20 shadow-[0_-10px_30px_rgba(0,0,0,0.55)]">
+        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1 px-1.5 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon
-            const active = screen === item.id
+            const active =
+              screen === item.id ||
+              (item.id === 'home' &&
+                (screen === 'online-lobby' || screen === 'domino-types'))
+            const showQuestDot = item.id === 'quests' && getHasClaimableRewards()
+            const unreadFriendsCount =
+              item.id === 'friends'
+                ? socialData.incoming.length +
+                  Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
+                : 0
+
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setScreen(item.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-all cursor-pointer ${
                   active
-                    ? 'text-amber-300 bg-amber-400/10'
-                    : 'text-emerald-200/60 hover:text-emerald-100'
+                    ? 'bg-gradient-to-b from-amber-400/20 to-amber-500/5 border border-amber-400/35 text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'border border-transparent text-emerald-200/60 hover:text-emerald-100'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-bold mt-1">{item.label}</span>
+                {active && (
+                  <span className="absolute -top-[7px] w-5 h-1 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]" />
+                )}
+                <div className="relative">
+                  <Icon className="w-[18px] h-[18px]" />
+                  {showQuestDot && (
+                    <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-amber-300 ring-2 ring-[#031610]" />
+                  )}
+                  {unreadFriendsCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-400 text-[#041d15] text-[9px] font-black flex items-center justify-center">
+                      {unreadFriendsCount > 9 ? '9+' : unreadFriendsCount}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-extrabold mt-0.5 tracking-tight truncate max-w-full">
+                  {item.label}
+                </span>
               </button>
             )
           })}
