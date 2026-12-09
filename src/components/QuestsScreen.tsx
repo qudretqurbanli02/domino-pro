@@ -16,7 +16,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { useAppStore, loadPersistedComponentState, savePersistedComponentState } from '../store/useAppStore'
+import { useAppStore, loadPersistedComponentState, savePersistedComponentState, tryAcquireDailyCheckInLock, getLockedCheckInDisplayDay } from '../store/useAppStore'
 
 const WHEEL_SECTORS = [
   { label: '+15', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
@@ -516,7 +516,7 @@ export function QuestsScreen({
             <span>7 Günlük Giriş Təqvimi</span>
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[11px] font-black text-amber-300">
-            Gün {economy.dailyStreakDay}/7
+            Gün {getLockedCheckInDisplayDay(Number(economy.dailyStreakDay))}/7
           </span>
         </div>
 
@@ -564,7 +564,11 @@ export function QuestsScreen({
         <button
           type="button"
           disabled={!dailyLoginReady}
-          onClick={handleClaimDailyLogin}
+          onClick={(e) => {
+                  if (!tryAcquireDailyCheckInLock(Number(economy.dailyStreakDay))) return
+                  const _origClaimFn = (handleClaimDailyLogin) as unknown as (ev?: unknown) => void
+                  if (typeof _origClaimFn === 'function') _origClaimFn(e)
+                }}
           className={`w-full py-2.5 rounded-2xl font-black text-xs transition cursor-pointer ${
             dailyLoginReady
               ? 'bg-gradient-to-r from-emerald-400 to-teal-300 text-[#041d15] shadow-md active:scale-[0.99]'

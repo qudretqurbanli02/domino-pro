@@ -768,6 +768,82 @@ function saveFullProgressSnapshot(state: unknown): void {
   } catch {}
 }
 
+
+const CHECKIN_LOCK_DATE_KEY = 'domino_pro_checkin_lock_date_v4'
+const CHECKIN_LOCK_DAY_KEY = 'domino_pro_checkin_lock_day_v4'
+
+export function getCheckInDateKey(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function isDailyCheckInClaimedToday(): boolean {
+  try {
+    return window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === getCheckInDateKey()
+  } catch {
+    return false
+  }
+}
+
+export function tryAcquireDailyCheckInLock(dayNumber?: number): boolean {
+  const today = getCheckInDateKey()
+  try {
+    if (window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === today) {
+      return false
+    }
+    window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, today)
+    if (typeof dayNumber === 'number' && !Number.isNaN(dayNumber) && dayNumber >= 1) {
+      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, String(Math.min(7, Math.round(dayNumber))))
+    }
+    return true
+  } catch {
+    return true
+  }
+}
+
+export function getLockedCheckInDisplayDay(fallbackDay: number): number {
+  const safeFallback = Number.isNaN(fallbackDay) ? 1 : Math.max(1, Math.min(7, Math.round(fallbackDay)))
+  try {
+    if (window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === getCheckInDateKey()) {
+      const savedDay = Number(window.localStorage.getItem(CHECKIN_LOCK_DAY_KEY))
+      if (!Number.isNaN(savedDay) && savedDay >= 1 && savedDay <= 7) {
+        return savedDay
+      }
+      return Math.max(1, Math.min(7, safeFallback - 1))
+    }
+  } catch {}
+  return safeFallback
+}
+
+// Repair accidental same-day double-claim ([1, 2]) if saved in localStorage earlier today
+try {
+  const _todayKey = getCheckInDateKey()
+  for (const _kvKey of ['domino_pro_component_kv_v3', 'domino_pro_component_kv_v4']) {
+    const _rawKv = window.localStorage.getItem(_kvKey)
+    if (!_rawKv) continue
+    const _kv = JSON.parse(_rawKv) as Record<string, unknown>
+    let _dirty = false
+    for (const [_k, _v] of Object.entries(_kv)) {
+      if (Array.isArray(_v) && _v.length === 2 && _v[0] === 1 && _v[1] === 2) {
+        _kv[_k] = [1]
+        _dirty = true
+      }
+      if (typeof _v === 'number' && _v === 2 && /(loginDay|streakDay|checkInDay|currentDay)/i.test(_k)) {
+        _kv[_k] = 1
+        _dirty = true
+      }
+    }
+    if (_dirty) {
+      window.localStorage.setItem(_kvKey, JSON.stringify(_kv))
+      window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, _todayKey)
+      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, '1')
+    }
+  }
+} catch {}
+
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
   isAdmin: loadAdminSessionFlag(),
@@ -846,6 +922,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   claimDailyLogin: () => {
+    if (!tryAcquireDailyCheckInLock()) return { ok: false, reward: 0 }
     const econ = get().economy
     const today = getTodayDateKey()
     if (econ.lastDailyClaimDate === today) return { ok: false, reward: 0 }
@@ -900,6 +977,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   claimDailyMasterBonus: () => {
+    if (!tryAcquireDailyCheckInLock()) return { ok: false, reward: 0 }
     const econ = get().economy
     const dailyQuests = econ.quests.filter((q) => q.period === 'daily')
     const allDone = dailyQuests.length > 0 && dailyQuests.every((q) => q.progress >= q.target)
