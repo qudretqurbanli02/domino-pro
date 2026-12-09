@@ -366,7 +366,7 @@ export function OnlineGameScreen({
           const leaverName = amIHost
             ? (incoming.guest_username || 'Rəqib')
             : (incoming.host_username || 'Rəqib')
-          showToast(`${leaverName} oyunu tərk etdi! Oyun dağıldı və siz qalib gəldiniz.`)
+          showToast(`${leaverName} oyunu tərk etdi. Texniki qələbə qazandınız.`)
         }
 
         return incoming
@@ -2554,7 +2554,7 @@ export function OnlineGameScreen({
               {gs.roundSummary.reason === 'forfeit'
                 ? gs.roundSummary.winner === 'draw'
                   ? `${oppName} oyunu tərk etdiyi üçün otaq bağlandı.` : gs.roundSummary.winner === myRole
-                  ? `${oppName} oyunu tərk etdiyi üçün oyun dağıldı və texniki qələbə qazandınız!`
+                  ? `${oppName} oyunu tərk etdi. Texniki qələbə qazandınız.`
                   : 'Oyunu tərk etdiyiniz üçün məğlub sayıldınız.'
                 : gs.roundSummary.reason === 'timeout'
                   ? 'Ardıcıl 2 dəfə vaxt bitdiyi üçün texniki qələbə'
@@ -2710,7 +2710,7 @@ export function OnlineGameScreen({
 
             {gs.matchOver && gs.closedByOpponent && (
               <div className="mt-3 rounded-xl bg-rose-500/20 border border-rose-400/40 px-3 py-2 text-xs font-bold text-rose-200">
-                {oppName} oyunu tərk etdi — oyun dağıldı və siz qalib gəldiniz!
+                {oppName} oyunu tərk etdi.
               </div>
             )}
 
@@ -2766,7 +2766,7 @@ export function OnlineGameScreen({
                 Oyundan çıxmaq istəyirsiniz?
               </h3>
               <p className="text-xs text-emerald-100/80 leading-relaxed">
-                {isAdminOnline ? 'Admin imtiyazı aktivdir: oyundan çıxsanız otaq bağlanacaq, lakin sizə məğlubiyyət yazılmayacaq.' : 'Davam edən onlayn oyundan çıxsanız, rəqibə bildiriş gedəcək, oyun dağılacaq və siz məğlub sayılacaqsınız.'}
+                {isAdminOnline ? 'Oyundan çıxsanız, otaq bağlanacaq və statistikaya təsir etməyəcək.' : 'Oyunu tərk etsəniz, matç başa çatacaq və texniki məğlubiyyət qeydə alınacaq.'}
               </p>
             </div>
 
