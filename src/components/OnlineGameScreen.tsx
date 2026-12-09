@@ -127,6 +127,26 @@ export function OnlineGameScreen({
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
+  const _compExitConfirmRef = useRef(showExitConfirm)
+  useEffect(() => {
+    _compExitConfirmRef.current = showExitConfirm
+  }, [showExitConfirm])
+
+  useEffect(() => {
+    if (!window.history.state?.dominoComponentMatchGuard) {
+      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
+    }
+    const handleComponentBackGuard = () => {
+      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
+      if (_compExitConfirmRef.current) {
+        setShowExitConfirm(false)
+      } else {
+        setShowExitConfirm(true)
+      }
+    }
+    window.addEventListener('popstate', handleComponentBackGuard)
+    return () => window.removeEventListener('popstate', handleComponentBackGuard)
+  }, [])
   const onlineMatchEndedRef = useRef(false)
   const hasPushedHistoryGuardRef = useRef(false)
 
