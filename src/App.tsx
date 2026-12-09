@@ -1,3 +1,5 @@
+import { LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -378,6 +380,8 @@ const DOMINO_VARIANTS: {
 ]
 
 export function App() {
+  const [_luxPreviewItem, _setLuxPreviewItem] = useState<LuxuryPreviewItem | null>(null)
+
   const inviteUser = useAppStore((s) => s.user)
   const openInviteRoom = useAppStore((s) => s.setActiveRoomId)
   const navigateInviteScreen = useAppStore((s) => s.setScreen)
@@ -2155,6 +2159,8 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TABLE_THEMES.map((tbl, idx) => {
+              const _tPrice = 0
+              const _tMeta = getLuxuryTableMeta(String(tbl.id), _tPrice)
                         const price = getTablePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
                         const selected = tableTheme === tbl.id
@@ -2184,7 +2190,7 @@ export function App() {
                             }`}
                           >
                             <div
-                              className="w-full h-18 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner"
+                              className={`w-full h-18 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner ${_tMeta.cardClass} transition-all duration-300 hover:scale-[1.015]`}
                               style={{
                                 background: surf.felt,
                                 border: `2px solid ${surf.rail}`,
@@ -2294,6 +2300,8 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TILE_THEMES.map((th, idx) => {
+              const _dPrice = 0
+              const _dMeta = getLuxuryTileMeta(String(th.id), _dPrice)
                         const price = getTilePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
                         const selected = tileTheme === th.id
@@ -2324,7 +2332,7 @@ export function App() {
                             <div className="relative shrink-0 pointer-events-none">
                               <DominoTile top={6} bottom={6} theme={th.id} size="sm" />
                               {!unlocked && (
-                                <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center">
+                                <div className={`absolute -top-1 -right-1 w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center ${_dMeta.cardClass} transition-all duration-300 hover:scale-[1.015]`}>
                                   <Lock className="w-2.5 h-2.5 text-amber-300" />
                                 </div>
                               )}
@@ -3988,7 +3996,12 @@ export function App() {
               </div>
               )}
 
-    </div>
+    
+      <LuxuryPreviewModal
+        item={_luxPreviewItem}
+        onClose={() => _setLuxPreviewItem(null)}
+      />
+</div>
   )
 }
 
