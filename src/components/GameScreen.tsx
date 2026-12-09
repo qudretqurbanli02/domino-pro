@@ -186,7 +186,7 @@ function clearSavedBotMatch() {
 
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const _adminGodStore = useAppStore()
-  const _isAdminMatchUser = Boolean(_adminGodStore.isAdmin || _adminGodStore.user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com')
+  const _isAdminMatchUser = Boolean(!_adminGodStore.user?.isGuest && _adminGodStore.user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com' && _adminGodStore.isAdmin)
   const _adminPrivs = _adminGodStore.adminPrivileges
   const [_adminGodOpen, _setAdminGodOpen] = useState(false)
   const [_customPlayerPtsInput, _setCustomPlayerPtsInput] = useState('25')

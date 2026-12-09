@@ -590,12 +590,13 @@ export function formatLeaderboardName(rawName: string, isAdminViewer: boolean): 
   return clean.slice(0, 2) + '***' + clean.slice(-1)
 }
 
-function loadAdminSessionFlag(): boolean {
-  try {
-    return window.localStorage.getItem(ADMIN_SESSION_KEY) === '1'
-  } catch {
-    return false
-  }
+const STRICT_ADMIN_EMAIL = 'qudretqurbanli02@gmail.com'
+
+function isStrictAdminAccount(
+  user: { email?: string; isGuest?: boolean } | null | undefined,
+): boolean {
+  if (!user || user.isGuest || !user.email) return false
+  return user.email.trim().toLowerCase() === STRICT_ADMIN_EMAIL
 }
 
 function saveAdminSessionFlag(active: boolean) {
@@ -890,20 +891,23 @@ try {
 
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
-  isAdmin: loadAdminSessionFlag(),
+  isAdmin: false,
   setIsAdmin: (active) => {
-    saveAdminSessionFlag(active)
-    set({ isAdmin: active })
+    const allowed = active && isStrictAdminAccount(get().user)
+    saveAdminSessionFlag(allowed)
+    set({ isAdmin: allowed })
   },
   adminPrivileges: loadAdminPrivilegesStorage(),
   updateAdminPrivileges: (patch) =>
     set((state) => {
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const next: AdminPrivileges = { ...state.adminPrivileges, ...patch }
       saveAdminPrivilegesStorage(next)
       return { adminPrivileges: next }
     }),
   adminAdjustCoins: (delta) =>
     set((state) => {
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextCoins = Math.max(0, Math.round(state.economy.coins + delta))
       const nextEcon = { ...state.economy, coins: nextCoins }
       saveEconomyStorage(nextEcon)
@@ -914,6 +918,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   adminSetCoins: (amount) =>
     set((state) => {
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextCoins = Math.max(0, Math.round(amount))
       const nextEcon = { ...state.economy, coins: nextCoins }
       saveEconomyStorage(nextEcon)
@@ -924,7 +929,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   adminAdjustRating: (delta) =>
     set((state) => {
-      if (!state.user) return state
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextRating = Math.max(100, Math.round(state.user.rating + delta))
       const nextUser = { ...state.user, rating: nextRating }
       if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
@@ -933,7 +938,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   adminSetRating: (value) =>
     set((state) => {
-      if (!state.user) return state
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextRating = Math.max(100, Math.round(value))
       const nextUser = { ...state.user, rating: nextRating }
       if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
@@ -942,6 +947,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   adminUnlockAllItems: () =>
     set((state) => {
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextEcon: EconomyState = {
         ...state.economy,
         unlockedTables: [
@@ -969,7 +975,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   adminResetStats: () =>
     set((state) => {
-      if (!state.user) return state
+      if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextUser = { ...state.user, rating: 1000, wins: 0, losses: 0, streak: 0 }
       if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
       else if (state.user.id) {

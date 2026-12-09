@@ -565,8 +565,11 @@ export function App() {
 
 
   useEffect(() => {
-    if (isAdminUser(user) && !isAdmin) {
+    const allowed = isAdminUser(user)
+    if (allowed && !isAdmin) {
       setIsAdmin(true)
+    } else if (!allowed && isAdmin) {
+      setIsAdmin(false)
     }
   }, [user, isAdmin, setIsAdmin])
 

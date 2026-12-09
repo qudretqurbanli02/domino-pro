@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -141,7 +141,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const loadAdminData = useCallback(async () => {
-    if (!supabase) return
+    if (!supabase || !isAdminUser(currentUser)) return
     setLoading(true)
 
     const [profilesRes, roomsRes] = await Promise.all([
@@ -204,6 +204,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   useEffect(() => {
     void loadAdminData()
   }, [loadAdminData])
+
+  if (!isAdminUser(currentUser)) return null
 
   const openPlayerEditor = (player: AdminPlayerRow) => {
     if (editingPlayerId === player.id) {

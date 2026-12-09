@@ -114,7 +114,9 @@ export function OnlineGameScreen({
   } = useAppStore()
 
   const isAdminOnline = Boolean(
-    isAdmin || user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com',
+    !user?.isGuest &&
+      user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com' &&
+      isAdmin,
   )
   const [onlineAdminOpen, setOnlineAdminOpen] = useState(false)
   const [onlineMyScoreInput, setOnlineMyScoreInput] = useState('')
