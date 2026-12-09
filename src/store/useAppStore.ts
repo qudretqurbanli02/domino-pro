@@ -225,6 +225,16 @@ function saveEconomyStorage(econ: EconomyState, userId?: string): void {
 
 interface AppState {
   economy: EconomyState
+  isAdmin: boolean
+  setIsAdmin: (active: boolean) => void
+  adminPrivileges: AdminPrivileges
+  updateAdminPrivileges: (patch: Partial<AdminPrivileges>) => void
+  adminAdjustCoins: (delta: number) => void
+  adminSetCoins: (amount: number) => void
+  adminAdjustRating: (delta: number) => void
+  adminSetRating: (value: number) => void
+  adminUnlockAllItems: () => void
+  adminResetStats: () => void
   getHasClaimableRewards: () => boolean
   claimDailyLogin: () => { ok: boolean; reward: number }
   claimFreeChest: () => { ok: boolean; reward: number }
@@ -510,8 +520,128 @@ function clearBotMatchStorage() {
   }
 }
 
+
+export interface AdminPrivileges {
+  godModeOverlay: boolean
+  xrayOpponentTiles: boolean
+  showFullLeaderboardNames: boolean
+  globalAnnouncement: string
+}
+
+const ADMIN_PRIVILEGES_KEY = 'domino_pro_admin_privileges_v1'
+const ADMIN_SESSION_KEY = 'domino_pro_is_admin_v1'
+
+export const DEFAULT_ADMIN_PRIVILEGES: AdminPrivileges = {
+  godModeOverlay: true,
+  xrayOpponentTiles: true,
+  showFullLeaderboardNames: true,
+  globalAnnouncement: '',
+}
+
+export function formatLeaderboardName(rawName: string, isAdminViewer: boolean): string {
+  const clean = (rawName || 'Oyunçu').trim()
+  if (isAdminViewer) return clean
+  if (clean.length <= 2) return clean[0] + '*'
+  if (clean.length <= 4) return clean.slice(0, 1) + '**' + clean.slice(-1)
+  return clean.slice(0, 2) + '***' + clean.slice(-1)
+}
+
+function loadAdminSessionFlag(): boolean {
+  try {
+    return window.localStorage.getItem(ADMIN_SESSION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveAdminSessionFlag(active: boolean) {
+  try {
+    if (active) window.localStorage.setItem(ADMIN_SESSION_KEY, '1')
+    else window.localStorage.removeItem(ADMIN_SESSION_KEY)
+  } catch {}
+}
+
+function loadAdminPrivilegesStorage(): AdminPrivileges {
+  try {
+    const raw = window.localStorage.getItem(ADMIN_PRIVILEGES_KEY)
+    if (!raw) return { ...DEFAULT_ADMIN_PRIVILEGES }
+    const parsed = JSON.parse(raw) as Partial<AdminPrivileges>
+    return {
+      godModeOverlay: parsed.godModeOverlay ?? DEFAULT_ADMIN_PRIVILEGES.godModeOverlay,
+      xrayOpponentTiles: parsed.xrayOpponentTiles ?? DEFAULT_ADMIN_PRIVILEGES.xrayOpponentTiles,
+      showFullLeaderboardNames:
+        parsed.showFullLeaderboardNames ?? DEFAULT_ADMIN_PRIVILEGES.showFullLeaderboardNames,
+      globalAnnouncement:
+        typeof parsed.globalAnnouncement === 'string' ? parsed.globalAnnouncement : '',
+    }
+  } catch {
+    return { ...DEFAULT_ADMIN_PRIVILEGES }
+  }
+}
+
+function saveAdminPrivilegesStorage(privs: AdminPrivileges) {
+  try {
+    window.localStorage.setItem(ADMIN_PRIVILEGES_KEY, JSON.stringify(privs))
+  } catch {}
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
+  isAdmin: loadAdminSessionFlag(),
+  setIsAdmin: (active) => {
+    saveAdminSessionFlag(active)
+    set({ isAdmin: active })
+  },
+  adminPrivileges: loadAdminPrivilegesStorage(),
+  updateAdminPrivileges: (patch) =>
+    set((state) => {
+      const next: AdminPrivileges = { ...state.adminPrivileges, ...patch }
+      saveAdminPrivilegesStorage(next)
+      return { adminPrivileges: next }
+    }),
+  adminAdjustCoins: (delta) =>
+    set((state) => {
+      const nextCoins = Math.max(0, Math.round(state.economy.coins + delta))
+      const nextEconomy = { ...state.economy, coins: nextCoins }
+      saveEconomyStorage(nextEconomy)
+      return { economy: nextEconomy }
+    }),
+  adminSetCoins: (amount) =>
+    set((state) => {
+      const nextCoins = Math.max(0, Math.round(amount))
+      const nextEconomy = { ...state.economy, coins: nextCoins }
+      saveEconomyStorage(nextEconomy)
+      return { economy: nextEconomy }
+    }),
+  adminAdjustRating: (delta) =>
+    set((state) => {
+      void delta
+      return state
+    }),
+  adminSetRating: (value) =>
+    set((state) => {
+      void value
+      return state
+    }),
+  adminUnlockAllItems: () =>
+    set((state) => {
+      const nextEconomy = {
+        ...state.economy,
+        unlockedTables: ["emerald","dark-green","royal-blue","crimson","wood-table","obsidian","gold-empire","turquoise-palace","diamond-vip"],
+        unlockedTiles: ["ivory","classic-white","black-premium","royal-gold","walnut-wood","white-marble","cyber-neon","ruby-crystal","emerald-diamond","platinum-diamond"],
+      }
+      saveEconomyStorage(nextEconomy)
+      return { economy: nextEconomy }
+    }),
+  adminResetStats: () =>
+    set((state) => {
+      const nextEconomy = {
+        ...state.economy,
+        
+      }
+      saveEconomyStorage(nextEconomy)
+      return { economy: nextEconomy }
+    }),
 
   getHasClaimableRewards: () => {
     const econ = get().economy

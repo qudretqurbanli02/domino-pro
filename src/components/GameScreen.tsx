@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Bot, Layers, RotateCcw, SkipForward, Sparkles, Trophy, Undo2, Volume2, VolumeX } from 'lucide-react'
+import {
+  ArrowLeft,
+  Bot,
+  Crown,
+  Eye,
+  Layers,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Trophy,
+  Undo2,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard } from './GameBoard'
@@ -169,6 +184,13 @@ function clearSavedBotMatch() {
 }
 
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
+  const _adminGodStore = useAppStore()
+  const _isAdminMatchUser = Boolean(_adminGodStore.isAdmin)
+  const _adminPrivs = _adminGodStore.adminPrivileges
+  const [_adminGodOpen, _setAdminGodOpen] = useState(false)
+  const [_customPlayerPtsInput, _setCustomPlayerPtsInput] = useState('25')
+  const [_customBotPtsInput, _setCustomBotPtsInput] = useState('0')
+
   const { t } = useTranslation()
   const {
     user,
@@ -2008,6 +2030,233 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </motion.div>
         </div>
       )}
-    </div>
+    
+      {/* Admin Live Match God-Mode Trigger (Only visible for Admin) */}
+      {_isAdminMatchUser && _adminPrivs.godModeOverlay && (
+        <button
+          type="button"
+          onClick={() => _setAdminGodOpen(true)}
+          title="Admin Canlı Oyun Müdaxiləsi"
+          className="fixed bottom-24 right-3 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-[#041d15] text-[11px] font-black shadow-[0_8px_22px_rgba(251,191,36,0.45)] border border-white/40 active:scale-95 cursor-pointer"
+        >
+          <Zap className="w-3.5 h-3.5 fill-current" />
+          <span>Admin</span>
+        </button>
+      )}
+
+      {/* Admin Live Match Intervention Modal */}
+      {_isAdminMatchUser && _adminGodOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => _setAdminGodOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#132a24] to-[#061310] border border-amber-400/60 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.9)] space-y-3"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-300 flex items-center justify-center">
+                  <Crown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-amber-300">Admin Canlı Müdaxilə</h3>
+                  <p className="text-[11px] text-white/70">
+                    Xal, daşlar və gedişə birbaşa nəzarət
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => _setAdminGodOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              
+              <div className="rounded-2xl bg-black/40 border border-amber-400/25 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-amber-300 uppercase">Sənin Xalın</span>
+                  <span className="text-sm font-black text-white">{playerScore}</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[-25, -10, 10, 25, 50].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setPlayerScore((prev) => Math.max(0, prev + d))}
+                      className="py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/30 border border-amber-400/35 text-[11px] font-black text-amber-200 cursor-pointer"
+                    >
+                      {d > 0 ? `+${d}` : d}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    value={_customPlayerPtsInput}
+                    onChange={(e) => _setCustomPlayerPtsInput(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
+                    placeholder="Dəqiq xal"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = Number(_customPlayerPtsInput)
+                      if (!Number.isNaN(val)) setPlayerScore(Math.max(0, Math.round(val)))
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
+                  >
+                    Təyin et
+                  </button>
+                </div>
+              </div>
+              
+              <div className="rounded-2xl bg-black/40 border border-rose-400/25 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-rose-300 uppercase">Rəqibin Xalı</span>
+                  <span className="text-sm font-black text-white">{opponentScore}</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[-25, -10, 10, 25].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setOpponentScore((prev) => Math.max(0, prev + d))}
+                      className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] font-black text-rose-200 cursor-pointer"
+                    >
+                      {d > 0 ? `+${d}` : d}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setOpponentScore(0)}
+                    className="py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/45 text-[11px] font-black text-white cursor-pointer"
+                  >
+                    0 et
+                  </button>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    value={_customBotPtsInput}
+                    onChange={(e) => _setCustomBotPtsInput(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
+                    placeholder="Rəqib xalı"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = Number(_customBotPtsInput)
+                      if (!Number.isNaN(val)) setOpponentScore(Math.max(0, Math.round(val)))
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-rose-400 text-[#190408] text-[11px] font-black shrink-0 cursor-pointer"
+                  >
+                    Təyin et
+                  </button>
+                </div>
+              </div>
+              
+              <div className="rounded-2xl bg-black/40 border border-emerald-400/25 p-3 space-y-2">
+                <span className="text-[11px] font-black text-emerald-300 uppercase block">
+                  Gediş və Matç Müdaxiləsi
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTurn('player' as never)
+                      _setAdminGodOpen(false)
+                    }}
+                    className="py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[11px] font-black text-emerald-100 cursor-pointer"
+                  >
+                    Gedişi Mənə Keçir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpponentHand([])
+                      _setAdminGodOpen(false)
+                    }}
+                    className="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[11px] font-black text-sky-100 cursor-pointer"
+                  >
+                    Rəqib Daşlarını Sıfırla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayerHand([])
+                      _setAdminGodOpen(false)
+                    }}
+                    className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#041d15] text-xs font-black shadow cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>Əli Bitir və Raundu Qazan</span>
+                  </button>
+                </div>
+              </div>
+              
+              {_adminPrivs.xrayOpponentTiles && (
+                <div className="rounded-2xl bg-black/40 border border-purple-400/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-purple-300 uppercase flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Rəqibin Daşları (X-Ray: {opponentHand.length})</span>
+                    </span>
+                  </div>
+                  {opponentHand.length === 0 ? (
+                    <div className="text-[11px] text-white/60">Rəqibin əlində daş yoxdur.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {opponentHand.map((t, idx) => {
+                        const a = (t as unknown as { left?: number; top?: number; a?: number }).left ?? (t as unknown as { top?: number }).top ?? 0
+                        const b = (t as unknown as { right?: number; bottom?: number; b?: number }).right ?? (t as unknown as { bottom?: number }).bottom ?? 0
+                        return (
+                          <span
+                            key={idx}
+                            className="px-2 py-1 rounded-lg bg-purple-500/20 border border-purple-400/40 text-xs font-black text-purple-100"
+                          >
+                            [{a}|{b}]
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+              
+
+              <div className="rounded-2xl bg-black/40 border border-amber-400/20 p-3 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold text-white/60 uppercase">Qəpik Balansı</div>
+                  <div className="text-sm font-black text-amber-300">
+                    {_adminGodStore.economy.coins.toLocaleString()} Qəpik
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => _adminGodStore.adminAdjustCoins(-500)}
+                    className="px-2.5 py-1.5 rounded-xl bg-white/10 text-xs font-black text-white cursor-pointer"
+                  >
+                    -500
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => _adminGodStore.adminAdjustCoins(1000)}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-[#041d15] text-xs font-black cursor-pointer"
+                  >
+                    +1,000
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+</div>
   )
 }
