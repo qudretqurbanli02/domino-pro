@@ -10,6 +10,9 @@ export interface PublicPlayerProfile {
   streak: number
   tile_theme?: TileThemeId
   table_theme?: TableThemeId
+  avatar_id?: string
+  avatar_url?: string | null
+  frame_id?: string
 }
 
 export interface FriendItem {
@@ -42,6 +45,9 @@ function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
     streak: Number(row.streak ?? 0),
     tile_theme: row.tile_theme ? (String(row.tile_theme) as TileThemeId) : undefined,
     table_theme: row.table_theme ? (String(row.table_theme) as TableThemeId) : undefined,
+    avatar_id: row.avatar_id ? String(row.avatar_id) : undefined,
+    avatar_url: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+    frame_id: row.frame_id ? String(row.frame_id) : undefined,
   }
 }
 

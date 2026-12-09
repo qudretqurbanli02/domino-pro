@@ -1,3 +1,4 @@
+import type { AvatarPresetId, ProfileFrameId } from './utils/avatarCatalog'
 import { LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
 import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
@@ -69,6 +70,8 @@ import { OnlineGameScreen } from './components/OnlineGameScreen'
 import { LegalModal, type LegalTabId } from './components/LegalModal'
 import { FriendProfileModal } from './components/FriendProfileModal'
 import { NotificationsModal } from './components/NotificationsModal'
+import { PlayerAvatar } from './components/PlayerAvatar'
+import { AvatarCustomizerModal } from './components/AvatarCustomizerModal'
 import { supabase } from './lib/supabase'
 import { AdminPanel, isAdminUser } from './components/AdminPanel'
 import {
@@ -478,6 +481,7 @@ export function App() {
   const [friendSearch, setFriendSearch] = useState('')
   const [selectedFriend, setSelectedFriend] = useState<FriendItem | null>(null)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [customizerOpen, setCustomizerOpen] = useState(false)
   const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({})
   const [searchResults, setSearchResults] = useState<PublicPlayerProfile[]>([])
@@ -2747,12 +2751,16 @@ export function App() {
                               onClick={() => setSelectedFriend(friend)}
                               className="group flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                             >
-                              <div className="relative w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-400/30 flex items-center justify-center font-black text-sm text-white group-hover:border-amber-400/60 transition">
-                                {friend.profile.username
-                                  .slice(0, 2)
-                                  .toUpperCase()}
+                              <div className="relative shrink-0">
+                                <PlayerAvatar
+                                  username={friend.profile.username}
+                                  avatarId={friend.profile.avatar_id}
+                                  avatarUrl={friend.profile.avatar_url}
+                                  frameId={friend.profile.frame_id}
+                                  size="sm"
+                                />
                                 {unreadCount > 0 && (
-                                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow">
+                                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow z-10">
                                     {unreadCount}
                                   </span>
                                 )}
@@ -3793,6 +3801,32 @@ export function App() {
           setNotifications((prev) => prev.filter((n) => n.id !== notificationId))
         }}
       />
+
+      {user && (
+        <AvatarCustomizerModal
+          open={customizerOpen}
+          username={user.username}
+          userId={user.id}
+          isGuest={user.isGuest}
+          rating={user.rating}
+          coins={economy.coins}
+          avatarId={(user.avatarId ?? 'classic-domino') as AvatarPresetId}
+          avatarUrl={user.avatarUrl ?? null}
+          frameId={(user.frameId ?? 'frame-starter') as ProfileFrameId}
+          unlockedCosmetics={economy.unlockedCosmetics ?? []}
+          onClose={() => setCustomizerOpen(false)}
+          onSpendCoinsForItem={(itemId, price) =>
+            useAppStore.getState().purchaseCosmetic(itemId, price)
+          }
+          onApplyAvatarPreset={(presetId) =>
+            useAppStore.getState().setAvatarPreset(presetId)
+          }
+          onApplyCustomPhoto={(url) =>
+            useAppStore.getState().setCustomAvatarUrl(url)
+          }
+          onApplyFrame={(fid) => useAppStore.getState().setProfileFrame(fid)}
+        />
+      )}
 
       {legalModalTab && (
         <LegalModal

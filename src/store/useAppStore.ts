@@ -3,6 +3,10 @@ import i18n from 'i18next'
 import { supabase } from '../lib/supabase'
 import { updateExtraPlayerStats } from '../utils/playerRanks'
 import type {
+  AvatarPresetId,
+  ProfileFrameId,
+} from '../utils/avatarCatalog'
+import type {
   BotDifficultyId,
   DominoVariantId,
   LanguageCode,
@@ -20,6 +24,9 @@ export interface UserProfile {
   wins: number
   losses: number
   streak: number
+  avatarId?: AvatarPresetId
+  avatarUrl?: string | null
+  frameId?: ProfileFrameId
 }
 
 interface AuthResult {
@@ -53,6 +60,7 @@ export interface EconomyState {
   quests: QuestProgressItem[]
   unlockedTables: string[]
   unlockedTiles: string[]
+  unlockedCosmetics: string[]
 }
 
 function getTodayDateKey(): string {
@@ -169,6 +177,7 @@ function createInitialEconomy(): EconomyState {
     quests: hydrateTaskList(buildDefaultQuests()),
     unlockedTables: [],
     unlockedTiles: [],
+    unlockedCosmetics: [],
   }
 }
 
@@ -266,6 +275,10 @@ interface AppState {
   setScreen: (screen: ScreenId) => void
   setActiveRoomId: (roomId: string | null) => void
   setLanguage: (lang: LanguageCode) => void
+  setAvatarPreset: (presetId: AvatarPresetId) => void
+  setCustomAvatarUrl: (url: string | null) => void
+  setProfileFrame: (frameId: ProfileFrameId) => void
+  purchaseCosmetic: (itemId: string, price: number) => boolean
   loginAsGuest: () => void
   loginWithEmail: (email: string, password: string) => Promise<AuthResult>
   registerWithEmail: (
@@ -1165,6 +1178,60 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (user && !user.isGuest && user.id) {
       void syncProfileFields(user.id, { language })
     }
+  },
+
+  setAvatarPreset: (presetId) => {
+    const currentUser = get().user
+    const nextUser: UserProfile | null = currentUser
+      ? { ...currentUser, avatarId: presetId, avatarUrl: null }
+      : null
+    set({ user: nextUser })
+    if (currentUser && !currentUser.isGuest && currentUser.id) {
+      void syncProfileFields(currentUser.id, {
+        avatar_id: presetId,
+        avatar_url: null,
+      } as never)
+    }
+  },
+
+  setCustomAvatarUrl: (url) => {
+    const currentUser = get().user
+    const nextUser: UserProfile | null = currentUser
+      ? { ...currentUser, avatarUrl: url }
+      : null
+    set({ user: nextUser })
+    if (currentUser && !currentUser.isGuest && currentUser.id) {
+      void syncProfileFields(currentUser.id, {
+        avatar_url: url,
+      } as never)
+    }
+  },
+
+  setProfileFrame: (frameId) => {
+    const currentUser = get().user
+    const nextUser: UserProfile | null = currentUser
+      ? { ...currentUser, frameId }
+      : null
+    set({ user: nextUser })
+    if (currentUser && !currentUser.isGuest && currentUser.id) {
+      void syncProfileFields(currentUser.id, {
+        frame_id: frameId,
+      } as never)
+    }
+  },
+
+  purchaseCosmetic: (itemId, price) => {
+    const eco = get().economy
+    if (eco.unlockedCosmetics.includes(itemId)) return true
+    if (price < 0 || eco.coins < price) return false
+    set({
+      economy: {
+        ...eco,
+        coins: eco.coins - price,
+        unlockedCosmetics: [...eco.unlockedCosmetics, itemId],
+      },
+    })
+    return true
   },
 
   loginAsGuest: () => {

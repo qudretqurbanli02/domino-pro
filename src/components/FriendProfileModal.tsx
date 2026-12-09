@@ -28,6 +28,7 @@ import {
 } from '../lib/socialApi'
 import { getPlayerRankInfo, PLAYER_RANKS } from '../utils/playerRanks'
 import { DominoTile } from './DominoTile'
+import { PlayerAvatar } from './PlayerAvatar'
 import type { TableThemeId, TileThemeId } from '../types/domino'
 
 const EMOJI_PALETTE: { char: string; label: string }[] = [
@@ -353,11 +354,13 @@ export function FriendProfileModal({
             {activeTab === 'profile' ? (
               <div className="relative mt-4 flex flex-col items-center text-center">
                 <div className="relative">
-                  <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 shadow-xl shadow-amber-500/20">
-                    <div className="w-full h-full rounded-[22px] bg-gradient-to-br from-[#105c46] to-[#06291f] text-amber-300 font-black text-2xl flex items-center justify-center border border-amber-300/30">
-                      {p.username.slice(0, 2).toUpperCase()}
-                    </div>
-                  </div>
+                  <PlayerAvatar
+                    username={p.username}
+                    avatarId={p.avatar_id}
+                    avatarUrl={p.avatar_url}
+                    frameId={p.frame_id}
+                    size="xl"
+                  />
                   <div className="-bottom-1.5 left-1/2 -translate-x-1/2 absolute px-2.5 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black shadow whitespace-nowrap">
                     {p.rating} ELO
                   </div>
@@ -418,9 +421,13 @@ export function FriendProfileModal({
             ) : (
               <div className="relative mt-3 flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#041812]/80 border border-emerald-500/20">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-amber-300 to-amber-500 text-[#052219] font-black text-sm flex items-center justify-center">
-                    {p.username.slice(0, 2).toUpperCase()}
-                  </div>
+                  <PlayerAvatar
+                    username={p.username}
+                    avatarId={p.avatar_id}
+                    avatarUrl={p.avatar_url}
+                    frameId={p.frame_id}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <div className="text-sm font-black text-white truncate">
                       {p.username}

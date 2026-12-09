@@ -13,6 +13,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
+import { PlayerAvatar } from './PlayerAvatar'
 import type {
   FriendItem,
   UserNotification,
@@ -181,9 +182,13 @@ export function NotificationsModal({
                         className="p-3.5 rounded-2xl bg-gradient-to-r from-[#0e4d3b] to-[#083327] border border-amber-400/40 flex items-center justify-between gap-3 shadow"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 shrink-0 rounded-2xl bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black text-sm flex items-center justify-center">
-                            {req.profile.username.slice(0, 2).toUpperCase()}
-                          </div>
+                          <PlayerAvatar
+                            username={req.profile.username}
+                            avatarId={req.profile.avatar_id}
+                            avatarUrl={req.profile.avatar_url}
+                            frameId={req.profile.frame_id}
+                            size="sm"
+                          />
                           <div className="min-w-0">
                             <div className="text-sm font-black text-white truncate">
                               {req.profile.username}
@@ -245,9 +250,15 @@ export function NotificationsModal({
                           className="w-full p-3.5 rounded-2xl bg-[#093629] hover:bg-[#0d4736] border border-emerald-400/30 flex items-center justify-between gap-3 text-left transition cursor-pointer"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="relative w-10 h-10 shrink-0 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white font-black text-sm flex items-center justify-center">
-                              {f.profile.username.slice(0, 2).toUpperCase()}
-                              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center">
+                            <div className="relative shrink-0">
+                              <PlayerAvatar
+                                username={f.profile.username}
+                                avatarId={f.profile.avatar_id}
+                                avatarUrl={f.profile.avatar_url}
+                                frameId={f.profile.frame_id}
+                                size="sm"
+                              />
+                              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center z-10">
                                 {count}
                               </span>
                             </div>
