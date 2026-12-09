@@ -811,6 +811,9 @@ export function App() {
     window.history.replaceState({ dominoScreen: 'home' }, '')
 
     const onPopState = (event: PopStateEvent) => {
+      if ((window as { __dominoMatchGuardActive?: boolean }).__dominoMatchGuardActive) {
+        return
+      }
       isPopNavRef.current = true
       setSelectedFriend((prev) => (prev ? null : prev))
       setLegalModalTab((prev) => (prev ? null : prev))
@@ -835,6 +838,9 @@ export function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    if ((window as { __dominoMatchGuardActive?: boolean }).__dominoMatchGuardActive) {
+      return
+    }
     if (isPopNavRef.current) {
       isPopNavRef.current = false
       return

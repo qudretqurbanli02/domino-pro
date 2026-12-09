@@ -232,26 +232,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [matchOver, setMatchOver] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
-  const _compExitConfirmRef = useRef(showExitConfirm)
-  useEffect(() => {
-    _compExitConfirmRef.current = showExitConfirm
-  }, [showExitConfirm])
-
-  useEffect(() => {
-    if (!window.history.state?.dominoComponentMatchGuard) {
-      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
-    }
-    const handleComponentBackGuard = () => {
-      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
-      if (_compExitConfirmRef.current) {
-        setShowExitConfirm(false)
-      } else {
-        setShowExitConfirm(true)
-      }
-    }
-    window.addEventListener('popstate', handleComponentBackGuard)
-    return () => window.removeEventListener('popstate', handleComponentBackGuard)
-  }, [])
   const botMatchOverRef = useRef(false)
   botMatchOverRef.current = matchOver
   const hasPushedBotHistoryRef = useRef(false)
@@ -1147,6 +1127,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    const win = window as { __dominoMatchGuardActive?: boolean }
+    win.__dominoMatchGuardActive = true
 
     if (!hasPushedBotHistoryRef.current) {
       window.history.pushState({ dominoBotGuard: true }, '')
@@ -1155,17 +1137,19 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
     const handlePopState = () => {
       if (botMatchOverRef.current) {
+        win.__dominoMatchGuardActive = false
         hasPushedBotHistoryRef.current = false
         clearSavedBotMatch()
         setScreen('home')
         return
       }
       window.history.pushState({ dominoBotGuard: true }, '')
-      setShowExitConfirm(true)
+      setShowExitConfirm((prev) => !prev)
     }
 
     window.addEventListener('popstate', handlePopState)
     return () => {
+      win.__dominoMatchGuardActive = false
       window.removeEventListener('popstate', handlePopState)
     }
   }, [setScreen])
@@ -2015,9 +1999,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 type="button"
                 onClick={() => {
                   setShowExitConfirm(false)
-                  if (hasPushedBotHistoryRef.current && typeof window !== 'undefined') {
+                  if (typeof window !== 'undefined') {
+                    ;(window as { __dominoMatchGuardActive?: boolean }).__dominoMatchGuardActive = false
                     hasPushedBotHistoryRef.current = false
-                    window.history.replaceState(null, '')
+                    window.history.replaceState({ dominoScreen: 'home' }, '')
                   }
                   clearSavedBotMatch()
                   setScreen('home')

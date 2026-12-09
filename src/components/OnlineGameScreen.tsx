@@ -127,26 +127,6 @@ export function OnlineGameScreen({
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
-  const _compExitConfirmRef = useRef(showExitConfirm)
-  useEffect(() => {
-    _compExitConfirmRef.current = showExitConfirm
-  }, [showExitConfirm])
-
-  useEffect(() => {
-    if (!window.history.state?.dominoComponentMatchGuard) {
-      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
-    }
-    const handleComponentBackGuard = () => {
-      window.history.pushState({ dominoComponentMatchGuard: true }, '', window.location.href)
-      if (_compExitConfirmRef.current) {
-        setShowExitConfirm(false)
-      } else {
-        setShowExitConfirm(true)
-      }
-    }
-    window.addEventListener('popstate', handleComponentBackGuard)
-    return () => window.removeEventListener('popstate', handleComponentBackGuard)
-  }, [])
   const onlineMatchEndedRef = useRef(false)
   const hasPushedHistoryGuardRef = useRef(false)
 
@@ -766,8 +746,12 @@ export function OnlineGameScreen({
     }
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
 
+  onlineMatchEndedRef.current = Boolean(gs?.matchOver || gs?.closedByOpponent)
+
   useEffect(() => {
     if (typeof window === 'undefined') return
+    const win = window as { __dominoMatchGuardActive?: boolean }
+    win.__dominoMatchGuardActive = true
 
     if (!hasPushedHistoryGuardRef.current) {
       window.history.pushState({ dominoOnlineGuard: true }, '')
@@ -776,16 +760,18 @@ export function OnlineGameScreen({
 
     const handlePopState = () => {
       if (onlineMatchEndedRef.current) {
+        win.__dominoMatchGuardActive = false
         hasPushedHistoryGuardRef.current = false
         void handleLeaveRoom()
         return
       }
       window.history.pushState({ dominoOnlineGuard: true }, '')
-      setShowExitConfirm(true)
+      setShowExitConfirm((prev) => !prev)
     }
 
     window.addEventListener('popstate', handlePopState)
     return () => {
+      win.__dominoMatchGuardActive = false
       window.removeEventListener('popstate', handlePopState)
     }
   }, [])
@@ -820,9 +806,10 @@ export function OnlineGameScreen({
     } catch {
       // ignore storage errors
     }
-    if (hasPushedHistoryGuardRef.current && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
+      ;(window as { __dominoMatchGuardActive?: boolean }).__dominoMatchGuardActive = false
       hasPushedHistoryGuardRef.current = false
-      window.history.replaceState(null, '')
+      window.history.replaceState({ dominoScreen: 'home' }, '')
     }
     setActiveRoomId(null)
     setScreen('home')
