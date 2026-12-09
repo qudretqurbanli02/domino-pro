@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import {
   ArrowLeft,
   Check,
+  Clock,
   Coins,
   Crown,
   DoorOpen,
@@ -43,6 +44,7 @@ interface AdminPlayerRow {
   wins: number
   losses: number
   streak: number
+  last_seen_at?: string | null
   updated_at?: string | null
 }
 
@@ -58,6 +60,39 @@ interface AdminRoomRow {
     guestScore?: number
     roundNumber?: number
   } | null
+}
+
+function formatLastExitStatus(iso?: string | null): {
+  isOnline: boolean
+  relative: string
+  exact: string
+  timestamp: number
+} | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  const ts = date.getTime()
+  if (Number.isNaN(ts)) return null
+
+  const diffMs = Math.max(0, Date.now() - ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const exact = `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+
+  if (diffMs < 90_000) {
+    return { isOnline: true, relative: 'İndi oyundadır', exact, timestamp: ts }
+  }
+  if (diffMs < 3600_000) {
+    const mins = Math.max(1, Math.floor(diffMs / 60_000))
+    return { isOnline: false, relative: `${mins} dəq əvvəl`, exact, timestamp: ts }
+  }
+  if (diffMs < 86_400_000) {
+    const hours = Math.floor(diffMs / 3600_000)
+    return { isOnline: false, relative: `${hours} saat əvvəl`, exact, timestamp: ts }
+  }
+  if (diffMs < 172_800_000) {
+    return { isOnline: false, relative: 'Dünən', exact, timestamp: ts }
+  }
+  const days = Math.floor(diffMs / 86_400_000)
+  return { isOnline: false, relative: `${days} gün əvvəl`, exact, timestamp: ts }
 }
 
 interface AdminPanelProps {
@@ -83,10 +118,10 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [playerSort, setPlayerSort] = useState<'rating' | 'lastExit'>('rating')
   const [roomFilter, setRoomFilter] = useState<'all' | 'active' | 'finished'>('all')
   const [notice, setNotice] = useState<string | null>(null)
 
-  // Inline edit state for any player
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
   const [editUsername, setEditUsername] = useState('')
   const [editRating, setEditRating] = useState('1000')
@@ -142,6 +177,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             wins: Number(row.wins ?? 0),
             losses: Number(row.losses ?? 0),
             streak: Number(row.streak ?? 0),
+            last_seen_at: row.last_seen_at ? String(row.last_seen_at) : null,
             updated_at: row.updated_at ? String(row.updated_at) : null,
           }
         }),
@@ -195,7 +231,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       .from('profiles')
       .update({
         rating: nextRating,
-        updated_at: new Date().toISOString(),
       })
       .eq('id', player.id)
 
@@ -232,7 +267,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       .from('profiles')
       .update({
         coins: nextCoins,
-        updated_at: new Date().toISOString(),
       })
       .eq('id', player.id)
 
@@ -279,10 +313,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       wins: nextWins,
       losses: nextLosses,
       streak: nextStreak,
-      updated_at: new Date().toISOString(),
     }
 
-    // Try with coins first, fallback without coins if column doesn't exist yet
     let { error } = await supabase
       .from('profiles')
       .update({ ...basePayload, coins: nextCoins })
@@ -356,7 +388,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         wins: 0,
         losses: 0,
         streak: 0,
-        updated_at: new Date().toISOString(),
       })
       .eq('id', player.id)
 
@@ -438,14 +469,24 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
   const filteredPlayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return players
-    return players.filter(
-      (p) =>
-        p.username.toLowerCase().includes(q) ||
-        (p.email && p.email.toLowerCase().includes(q)) ||
-        p.id.toLowerCase().includes(q),
-    )
-  }, [players, searchQuery])
+    const base = !q
+      ? players
+      : players.filter(
+          (p) =>
+            p.username.toLowerCase().includes(q) ||
+            (p.email && p.email.toLowerCase().includes(q)) ||
+            p.id.toLowerCase().includes(q),
+        )
+
+    if (playerSort === 'lastExit') {
+      return [...base].sort((a, b) => {
+        const ta = new Date(a.last_seen_at || a.updated_at || 0).getTime()
+        const tb = new Date(b.last_seen_at || b.updated_at || 0).getTime()
+        return tb - ta
+      })
+    }
+    return base
+  }, [players, searchQuery, playerSort])
 
   const filteredRooms = useMemo(() => {
     if (roomFilter === 'active') {
@@ -465,7 +506,12 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     () => rooms.filter((r) => r.status === 'finished').length,
     [rooms],
   )
-  const topRating = players[0]?.rating ?? 1000
+  const onlinePlayersCount = useMemo(
+    () =>
+      players.filter((p) => formatLastExitStatus(p.last_seen_at || p.updated_at)?.isOnline)
+        .length,
+    [players],
+  )
 
   return (
     <div className="fixed inset-0 z-50 bg-gradient-to-b from-[#052119] via-[#072e23] to-[#03150f] text-slate-100 overflow-y-auto">
@@ -525,6 +571,16 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           </div>
 
           <div className="rounded-2xl bg-[#0b3f30]/90 border border-emerald-500/25 p-3.5">
+            <div className="flex items-center justify-between text-emerald-300 mb-1">
+              <span className="text-[11px] font-bold">İndi Oyunda</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            </div>
+            <div className="text-2xl font-black text-emerald-300">
+              {onlinePlayersCount}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#0b3f30]/90 border border-emerald-500/25 p-3.5">
             <div className="flex items-center justify-between text-amber-300 mb-1">
               <span className="text-[11px] font-bold">Aktiv Otaqlar</span>
               <Globe className="w-4 h-4" />
@@ -542,14 +598,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             <div className="text-2xl font-black text-white">
               {finishedRoomsCount}
             </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#0b3f30]/90 border border-emerald-500/25 p-3.5">
-            <div className="flex items-center justify-between text-amber-300 mb-1">
-              <span className="text-[11px] font-bold">Rekord ELO</span>
-              <Trophy className="w-4 h-4" />
-            </div>
-            <div className="text-2xl font-black text-white">{topRating}</div>
           </div>
         </div>
 
@@ -601,15 +649,44 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           </div>
         ) : tab === 'players' ? (
           <div className="space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-emerald-300/60 absolute left-3.5 top-3.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tam istifadəçi adı, Gmail və ya ID ilə axtar..."
-                className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#041a13] border border-emerald-500/25 text-sm text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400"
-              />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-emerald-300/60 absolute left-3.5 top-3.5" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tam istifadəçi adı, Gmail və ya ID ilə axtar..."
+                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#041a13] border border-emerald-500/25 text-sm text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="flex gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPlayerSort('rating')}
+                  className={`px-3 py-2.5 rounded-2xl text-xs font-extrabold border cursor-pointer flex items-center gap-1.5 ${
+                    playerSort === 'rating'
+                      ? 'bg-amber-400 text-[#052219] border-amber-300'
+                      : 'bg-[#041a13] text-emerald-200/80 border-emerald-500/25'
+                  }`}
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>ELO üzrə</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayerSort('lastExit')}
+                  className={`px-3 py-2.5 rounded-2xl text-xs font-extrabold border cursor-pointer flex items-center gap-1.5 ${
+                    playerSort === 'lastExit'
+                      ? 'bg-amber-400 text-[#052219] border-amber-300'
+                      : 'bg-[#041a13] text-emerald-200/80 border-emerald-500/25'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Son çıxış</span>
+                </button>
+              </div>
             </div>
 
             {filteredPlayers.length === 0 ? (
@@ -626,6 +703,9 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                   const isEditing = editingPlayerId === player.id
                   const displayCoins =
                     player.coins ?? (isSelf ? economy.coins : null)
+                  const exitStatus = formatLastExitStatus(
+                    player.last_seen_at || player.updated_at,
+                  )
 
                   return (
                     <div
@@ -643,6 +723,29 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                             {isSelf && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] text-[10px] font-black">
                                 ADMIN (SİZ)
+                              </span>
+                            )}
+                            {exitStatus && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                  exitStatus.isOnline
+                                    ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                                    : 'bg-black/35 border-white/15 text-amber-200'
+                                }`}
+                              >
+                                {exitStatus.isOnline ? (
+                                  <>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                    <span>İndi oyundadır</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Clock className="w-2.5 h-2.5 text-amber-300" />
+                                    <span>
+                                      Son çıxış: {exitStatus.relative} ({exitStatus.exact})
+                                    </span>
+                                  </>
+                                )}
                               </span>
                             )}
                           </div>
@@ -957,7 +1060,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             )}
           </div>
         ) : (
-          /* 3. Xüsusi Admin İmtiyazları */
           <div className="space-y-3">
             <div className="rounded-2xl bg-[#0b3f30]/90 border border-amber-400/40 p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -1078,7 +1180,6 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               </div>
             </div>
 
-            {/* Qlobal Elan Banneri */}
             <div className="rounded-2xl bg-[#0b3f30]/90 border border-amber-400/30 p-4 space-y-2.5">
               <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                 <Megaphone className="w-4 h-4" />

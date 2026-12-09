@@ -337,6 +337,21 @@ async function syncProfileCoinsSafe(userId: string, coins: number) {
   }
 }
 
+export async function touchPlayerLastSeen(userId?: string, isGuest?: boolean) {
+  if (!supabase || !userId || isGuest) return
+  const nowIso = new Date().toISOString()
+  const { error } = await supabase
+    .from('profiles')
+    .update({ last_seen_at: nowIso, updated_at: nowIso })
+    .eq('id', userId)
+  if (error) {
+    await supabase
+      .from('profiles')
+      .update({ updated_at: nowIso })
+      .eq('id', userId)
+  }
+}
+
 async function syncProfileFields(
   userId: string,
   fields: Record<string, unknown>,
@@ -1457,6 +1472,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   logout: async () => {
+    const _leavingUser = get().user
+    if (_leavingUser?.id && !_leavingUser.isGuest) {
+      await touchPlayerLastSeen(_leavingUser.id, false)
+    }
     if (supabase) {
       await supabase.auth.signOut()
     }

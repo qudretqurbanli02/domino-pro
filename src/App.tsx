@@ -68,7 +68,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { useAppStore } from './store/useAppStore'
+import { useAppStore, touchPlayerLastSeen } from './store/useAppStore'
 import {
   getExtraPlayerStats,
   getPlayerRankInfo,
@@ -568,6 +568,45 @@ export function App() {
       setIsAdmin(true)
     }
   }, [user, isAdmin, setIsAdmin])
+
+  useEffect(() => {
+    if (!user?.id || user.isGuest) return
+    void touchPlayerLastSeen(user.id, false)
+
+    const recordExit = () => {
+      void touchPlayerLastSeen(user.id, false)
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        recordExit()
+      } else if (document.visibilityState === 'visible') {
+        recordExit()
+      }
+    }
+
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        recordExit()
+      }
+    }, 60_000)
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('pagehide', recordExit)
+    window.addEventListener('beforeunload', recordExit)
+
+    return () => {
+      window.clearInterval(heartbeat)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('pagehide', recordExit)
+      window.removeEventListener('beforeunload', recordExit)
+    }
+  }, [user?.id, user?.isGuest])
+
+  useEffect(() => {
+    if (!user?.id || user.isGuest) return
+    void touchPlayerLastSeen(user.id, false)
+  }, [screen, user?.id, user?.isGuest])
 
   const loadLeaderboardData = useCallback(async () => {
     setLeaderboardLoading(true)

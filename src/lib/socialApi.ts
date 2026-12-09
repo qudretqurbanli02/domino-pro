@@ -2,6 +2,8 @@ import { supabase } from './supabase'
 import type { TableThemeId, TileThemeId } from '../types/domino'
 
 export interface PublicPlayerProfile {
+  lastSeenAt?: string | null
+  updatedAt?: string | null
   id: string
   username: string
   rating: number
@@ -40,6 +42,8 @@ function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
     id: String(row.id ?? ''),
     username: String(row.username ?? 'Oyunçu'),
     rating: Number(row.rating ?? 1000),
+    lastSeenAt: row.last_seen_at ? String(row.last_seen_at) : null,
+    updatedAt: row.updated_at ? String(row.updated_at) : null,
     wins: Number(row.wins ?? 0),
     losses: Number(row.losses ?? 0),
     streak: Number(row.streak ?? 0),
