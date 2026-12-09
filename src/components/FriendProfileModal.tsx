@@ -102,6 +102,7 @@ interface FriendProfileModalProps {
   unreadCount?: number
   onClose: () => void
   onInviteToPlay: () => void
+  onJoinRoomCode?: (roomCode: string) => void
   onRemoveFriend: (friendshipId: string) => Promise<void>
   onMessagesRead?: (friendId: string) => void
 }
@@ -112,6 +113,7 @@ export function FriendProfileModal({
   unreadCount = 0,
   onClose,
   onInviteToPlay,
+  onJoinRoomCode,
   onRemoveFriend,
   onMessagesRead,
 }: FriendProfileModalProps) {
@@ -678,6 +680,10 @@ export function FriendProfileModal({
                   messages.map((msg) => {
                     const isMine = msg.sender_id === currentUserId
                     const bigEmoji = isPureEmojiMessage(msg.content)
+                    const inviteMatch = msg.content.match(/Otaq kodu:\s*([A-Z0-9]{4,8})/i)
+                    const inviteCode = inviteMatch ? inviteMatch[1].toUpperCase() : null
+                    const variantMatch = inviteCode ? msg.content.match(/\(([^)]+)\)/) : null
+                    const inviteVariant = variantMatch ? variantMatch[1] : null
 
                     return (
                       <div
@@ -686,7 +692,53 @@ export function FriendProfileModal({
                           isMine ? 'items-end' : 'items-start'
                         }`}
                       >
-                        {bigEmoji ? (
+                        {inviteCode ? (
+                          <div
+                            className={`max-w-[86%] w-64 p-3.5 rounded-2xl border shadow-lg space-y-2.5 ${
+                              isMine
+                                ? 'bg-gradient-to-br from-[#134e3d] to-[#082c22] border-amber-400/45 text-white rounded-br-sm'
+                                : 'bg-gradient-to-br from-[#165946] to-[#0a3327] border-amber-400/60 text-white rounded-bl-sm'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <div className="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                                <Swords className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-amber-300">
+                                  Şəxsi Oyun Təklifi
+                                </div>
+                                {inviteVariant && (
+                                  <div className="text-[11px] text-emerald-100/80 truncate">
+                                    {inviteVariant}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between text-[11px]">
+                              <span className="text-emerald-200/75 font-bold">Otaq kodu:</span>
+                              <span className="font-black tracking-widest text-amber-300">
+                                {inviteCode}
+                              </span>
+                            </div>
+
+                            {!isMine && onJoinRoomCode ? (
+                              <button
+                                type="button"
+                                onClick={() => onJoinRoomCode(inviteCode)}
+                                className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black shadow flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
+                              >
+                                <Swords className="w-3.5 h-3.5" />
+                                Oyuna Qoşul
+                              </button>
+                            ) : (
+                              <div className="text-[10px] font-bold text-emerald-200/70 text-center">
+                                Çat vasitəsilə dəvət göndərildi
+                              </div>
+                            )}
+                          </div>
+                        ) : bigEmoji ? (
                           <motion.div
                             initial={{ scale: 0.6, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}

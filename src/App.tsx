@@ -48,7 +48,6 @@ import {
   Palette,
   Pencil,
   Play,
-  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -67,6 +66,9 @@ import {
   VolumeX,
   X,
   Zap,
+  MessageCircle,
+  Swords,
+  Link2,
 } from 'lucide-react'
 import { useAppStore, touchPlayerLastSeen } from './store/useAppStore'
 import {
@@ -102,6 +104,7 @@ import {
   type UserNotification,
   type PublicPlayerProfile,
   type SocialOverview,
+  sendFriendMessage,
 } from './lib/socialApi'
 import {
   createRoom,
@@ -631,7 +634,7 @@ export function App() {
   useEffect(() => {
     if (screen === 'leaderboard') {
       void loadLeaderboardData()
-    } else if (screen === 'friends' || screen === 'home') {
+    } else if (screen === 'friends' || screen === 'home' || screen === 'online-lobby') {
       void loadSocialData()
     }
   }, [screen, loadLeaderboardData, loadSocialData])
@@ -748,13 +751,20 @@ export function App() {
       return
     }
     if (inviteFriendId) {
+      const selectedVariantTitle =
+        (DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).title
+      void sendFriendMessage(
+        user.id,
+        inviteFriendId,
+        `🎲 Şəxsi oyun təklifi (${selectedVariantTitle}) — Otaq kodu: ${res.room.room_code}`,
+      )
       void sendUserNotification(
         inviteFriendId,
         user.id,
         user.username,
         'game_invite',
         'Oyuna dəvət!',
-        `${user.username} sizi şəxsi domino masasına dəvət edir.`,
+        `${user.username} sizi ${selectedVariantTitle} masasına dəvət edir.`,
         { room_code: res.room.room_code },
       )
     }
@@ -1875,80 +1885,180 @@ export function App() {
                   </div>
                   )}
 
-                  {lobbyFocusMode === 'private' && (
+                                    {lobbyFocusMode === 'private' && (
                     <>
-                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
-                        <Plus className="w-6 h-6" />
+                      {/* Seçilmiş domino növü məlumatı */}
+                      <div className="px-4 py-2.5 rounded-2xl bg-[#0b3f30]/75 border border-emerald-500/20 flex items-center justify-between text-xs">
+                        <span className="text-emerald-200/80 font-bold">Seçilmiş oyun növü:</span>
+                        <span className="text-amber-300 font-black">
+                          {(DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).title}
+                        </span>
                       </div>
-                      <div>
-                        <div className="font-extrabold text-white">
-                          Dostla Özəl Otaq Yarat
+
+                      {/* 1. Oyunun öz çatı ilə dosta oyun təklifi göndər */}
+                      <div className="rounded-3xl bg-[#0b3f30]/90 border border-amber-400/35 p-5 space-y-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+                              <MessageCircle className="w-6 h-6" />
+                            </div>
+                            <div>
+                              <div className="font-extrabold text-white">
+                                Oyundakı Dosta Təklif Göndər
+                              </div>
+                              <div className="text-xs text-emerald-200/75">
+                                Oyunun öz çatı ilə dostunuza birbaşa dəvət göndərin
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-xs text-emerald-200/75">
-                          6 simvollu otaq kodu yaradın və dostunuza göndərin
-                        </div>
+
+                        {socialLoading && socialData.friends.length === 0 ? (
+                          <div className="py-5 flex items-center justify-center">
+                            <Loader2 className="w-5 h-5 text-amber-300 animate-spin" />
+                          </div>
+                        ) : socialData.friends.length === 0 ? (
+                          <div className="rounded-2xl bg-[#052219]/85 border border-emerald-500/20 p-4 text-center space-y-2.5">
+                            <div className="text-xs text-emerald-200/80">
+                              Oyunda əlavə edilmiş dostunuz yoxdur. Dost əlavə edib birbaşa çatla dəvət göndərə bilərsiniz.
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setScreen('friends')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300 text-xs font-extrabold cursor-pointer"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              Dost Əlavə Et
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="max-h-60 overflow-y-auto space-y-2 pr-0.5">
+                            {socialData.friends.map((friend) => {
+                              const unreadCount = unreadByFriend[friend.profile.id] ?? 0
+                              return (
+                                <div
+                                  key={friend.friendshipId}
+                                  className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-[#052219]/90 border border-emerald-500/20"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedFriend(friend)}
+                                    className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                                  >
+                                    <PlayerAvatar
+                                      username={friend.profile.username}
+                                      avatarId={friend.profile.avatar_id}
+                                      avatarUrl={friend.profile.avatar_url}
+                                      frameId={friend.profile.frame_id}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-extrabold text-white truncate">
+                                        {friend.profile.username}
+                                      </div>
+                                      <div className="text-[11px] text-amber-300/90 font-bold">
+                                        {friend.profile.rating} ELO
+                                      </div>
+                                    </div>
+                                  </button>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedFriend(friend)}
+                                      title="Çatı aç"
+                                      className="relative p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-200 hover:text-amber-300 transition cursor-pointer"
+                                    >
+                                      <MessageCircle className="w-4 h-4" />
+                                      {unreadCount > 0 && (
+                                        <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#052219] text-[9px] font-black flex items-center justify-center">
+                                          {unreadCount}
+                                        </span>
+                                      )}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={lobbyBusy}
+                                      onClick={() => void handleCreatePrivateRoom(friend.profile.id)}
+                                      className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow disabled:opacity-50 transition active:scale-[0.98] cursor-pointer"
+                                    >
+                                      <Swords className="w-3.5 h-3.5" />
+                                      Dəvət et
+                                    </button>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
                       </div>
-                    </div>
 
-                    
-                  
-
-                  <div className="text-[11px] font-extrabold text-emerald-200/80 px-0.5">
-                    Seçilmiş növ:{' '}
-                    <span className="text-amber-300 font-black">
-                      {(DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).title}
-                    </span>
-                  </div>
-<button
-                      type="button"
-                      disabled={lobbyBusy}
-                      onClick={() => void handleCreatePrivateRoom()}
-                      className="w-full py-3 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-                    >
-                      Yeni Otaq Kodu Yarat
-                    </button>
-                  </div>
-
-                  <form
-                    onSubmit={handleJoinByCode}
-                    className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
-                        <DoorOpen className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <div className="font-extrabold text-white">
-                          Kodla Otağa Qoşul
+                      {/* 2. Kənardakı oyunçuya kod və ya link göndərmək üçün */}
+                      <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+                            <Link2 className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <div className="font-extrabold text-white">
+                              Kənardakı Oyunçu Üçün Kod / Link
+                            </div>
+                            <div className="text-xs text-emerald-200/75">
+                              6 simvollu otaq kodu yaradın və kənar tətbiqlə göndərin
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-xs text-emerald-200/75">
-                          Dostunuzun paylaşdığı 6 simvollu kodu yazın
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        maxLength={8}
-                        value={joinCodeInput}
-                        onChange={(e) =>
-                          setJoinCodeInput(e.target.value.toUpperCase())
-                        }
-                        placeholder="Məs: A7K9P2"
-                        className="flex-1 rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm font-black tracking-widest text-amber-300 uppercase placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
-                      />
-                      <button
-                        type="submit"
-                        disabled={lobbyBusy || joinCodeInput.trim().length < 4}
-                        className="px-5 py-3 rounded-xl bg-amber-400 text-[#052219] font-extrabold text-xs disabled:opacity-50 cursor-pointer"
+                        <button
+                          type="button"
+                          disabled={lobbyBusy}
+                          onClick={() => void handleCreatePrivateRoom()}
+                          className="w-full py-3 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                        >
+                          Yeni Otaq Kodu Yarat
+                        </button>
+                      </div>
+
+                      {/* 3. Kodla otağa qoşul */}
+                      <form
+                        onSubmit={handleJoinByCode}
+                        className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3"
                       >
-                        Qoşul
-                      </button>
-                    </div>
-                  </form>
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                            <DoorOpen className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <div className="font-extrabold text-white">
+                              Kodla Otağa Qoşul
+                            </div>
+                            <div className="text-xs text-emerald-200/75">
+                              Dostunuzun paylaşdığı 6 simvollu kodu yazın
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            maxLength={8}
+                            value={joinCodeInput}
+                            onChange={(e) =>
+                              setJoinCodeInput(e.target.value.toUpperCase())
+                            }
+                            placeholder="Məs: A7K9P2"
+                            className="flex-1 rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm font-black tracking-widest text-amber-300 uppercase placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                          />
+                          <button
+                            type="submit"
+                            disabled={lobbyBusy || joinCodeInput.trim().length < 4}
+                            className="px-5 py-3 rounded-xl bg-amber-400 text-[#052219] font-extrabold text-xs disabled:opacity-50 cursor-pointer"
+                          >
+                            Qoşul
+                          </button>
+                        </div>
+                      </form>
                     </>
                   )}
                 </>
@@ -3918,6 +4028,22 @@ export function App() {
           currentUserId={user.id}
           onClose={() => setSelectedFriend(null)}
           onInviteToPlay={() => void handleCreatePrivateRoom(selectedFriend?.profile.id)}
+          onJoinRoomCode={async (code) => {
+            if (!user?.id) return
+            setSelectedFriend(null)
+            setLobbyError(null)
+            setLobbyBusy(true)
+            const res = await joinRoomByCode(code, user.id, user.username)
+            setLobbyBusy(false)
+            if (res.error || !res.room) {
+              setLobbyError(res.error ?? 'Otaq artıq aktiv deyil.')
+              setLobbyFocusMode('private')
+              setScreen('online-lobby')
+              return
+            }
+            setActiveRoomId(res.room.id)
+            setScreen('online-game')
+          }}
           onRemoveFriend={handleRemoveFriendship}
           onMessagesRead={(fid) =>
             setUnreadByFriend((prev) => ({ ...prev, [fid]: 0 }))
