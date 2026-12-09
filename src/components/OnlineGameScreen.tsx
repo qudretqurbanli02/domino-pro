@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Check, Copy, Crown, Eye, Layers, Link2, Loader2, MessageCircle, Send, RotateCcw, Share2, SkipForward, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Crown, DoorOpen, Eye, Layers, Link2, Loader2, MessageCircle, RotateCcw, Send, Share2, SkipForward, Swords, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { supabase } from '../lib/supabase'
 import {
@@ -2621,118 +2621,156 @@ export function OnlineGameScreen({
       )}
 
       {/* Raund və Matç Nəticəsi Pəncərəsi */}
-      {gs.roundSummary && showSummaryModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <motion.div
-            initial={{ scale: 0.85, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-sm rounded-3xl bg-[#0b3f30] border-2 border-amber-400/50 p-5 text-center shadow-2xl max-h-[90dvh] overflow-y-auto"
-          >
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-300 to-amber-600 text-[#052219] flex items-center justify-center shadow-lg mb-2.5">
-              <Trophy className="w-8 h-8" />
-            </div>
+      {gs.roundSummary && showSummaryModal && (() => {
+        const isRoomClosedNeutral =
+          gs.roundSummary.reason === 'forfeit' && gs.roundSummary.winner === 'draw'
+        const isVictory = !isRoomClosedNeutral && gs.roundSummary.winner === myRole
+        const isDefeat = !isRoomClosedNeutral && gs.roundSummary.winner === oppRole
+        const hasRightAction = !gs.matchOver || !gs.closedByOpponent
 
-            <h3 className="text-xl font-black text-amber-300">
-              {gs.matchOver ? t('match_over') : t('round_over')}
-            </h3>
+        const cardBorderClass = isRoomClosedNeutral
+          ? 'border-amber-400/40'
+          : isVictory
+            ? 'border-amber-400/65'
+            : isDefeat
+              ? 'border-rose-400/45'
+              : 'border-emerald-400/40'
 
-            <p className="text-sm font-bold text-white mt-1">
-              {gs.roundSummary.winner === myRole
-                ? t('you_won_round')
-                : gs.roundSummary.winner === oppRole
-                  ? t('opponent_won_round')
-                  : t('draw_round')}
-            </p>
-            <p className="text-xs text-emerald-200/80 mt-0.5">
-              {gs.roundSummary.reason === 'forfeit'
-                ? gs.roundSummary.winner === 'draw'
-                  ? `${oppName} oyunu tərk etdiyi üçün otaq bağlandı.` : gs.roundSummary.winner === myRole
-                  ? `${oppName} oyunu tərk etdi. Texniki qələbə qazandınız.`
-                  : 'Oyunu tərk etdiyiniz üçün məğlub sayıldınız.'
-                : gs.roundSummary.reason === 'timeout'
-                  ? 'Ardıcıl 2 dəfə vaxt bitdiyi üçün texniki qələbə'
-                  : gs.roundSummary.reason === 'domino'
-                    ? t('reason_domino')
-                    : t('reason_blocked')}
-            </p>
+        const spotlightClass = isRoomClosedNeutral
+          ? 'bg-amber-400/15'
+          : isVictory
+            ? 'bg-amber-400/25'
+            : isDefeat
+              ? 'bg-rose-500/20'
+              : 'bg-emerald-400/15'
 
-            {gs.roundSummary.reason === 'domino' &&
-              gs.roundSummary.winner !== 'draw' &&
-              loserRemainingTiles.length > 0 && (
-                <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3">
-                  <div className="text-[11px] font-extrabold text-amber-300 mb-2">
-                    {gs.roundSummary.winner === myRole
-                      ? `${oppName} əlində qalan daşlar:`
-                      : 'Sizin əlinizdə qalan daşlar:'}
-                  </div>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {loserRemainingTiles.map((tile, idx) => (
-                      <motion.div
-                        key={`${tile.id}-${idx}`}
-                        initial={{ opacity: 0, scale: 0.75, y: 8 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        transition={{ delay: idx * 0.06 }}
-                        className="flex flex-col items-center gap-0.5"
-                      >
-                        <DominoTile
-                          top={tile.a}
-                          bottom={tile.b}
-                          theme={tileTheme}
-                          size="sm"
-                        />
-                        <span className="text-[10px] font-bold text-emerald-200/80">
-                          {tile.a + tile.b}
-                        </span>
-                      </motion.div>
-                    ))}
-                  </div>
-                  <div className="mt-2 pt-2 border-t border-white/10 text-[11px] font-bold text-emerald-100">
-                    Cəmi:{' '}
-                    <span className="text-amber-300 font-black">
-                      {loserRemainingTiles.map((t) => t.a + t.b).join(' + ')} = +
-                      {gs.roundSummary.pointsAwarded} {t('pts')}
-                    </span>
-                  </div>
-                </div>
-              )}
+        const eyebrowText = isRoomClosedNeutral
+          ? 'OTAQ BAĞLANDI'
+          : isVictory
+            ? gs.matchOver
+              ? 'MATÇ QALİBİ'
+              : 'RAUND QALİBİ'
+            : isDefeat
+              ? gs.matchOver
+                ? 'MATÇ NƏTİCƏSİ'
+                : 'RAUND NƏTİCƏSİ'
+              : 'HEÇ-HEÇƏ'
 
-            {gs.roundSummary.reason === 'blocked' && (
-              <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-3">
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-extrabold text-rose-300 mb-1.5">
-                    <span>{oppName} daşları:</span>
-                    <span>Cəmi: {calculateHandPips(oppLeftTiles)} xal</span>
+        const mainTitleText = isRoomClosedNeutral
+          ? 'Oyun Dayandırıldı'
+          : gs.matchOver
+            ? isVictory
+              ? 'Təbriklər, Qalib Gəldiniz!'
+              : isDefeat
+                ? 'Matç Başa Çatdı'
+                : t('match_over')
+            : isVictory
+              ? t('you_won_round')
+              : isDefeat
+                ? t('opponent_won_round')
+                : t('draw_round')
+
+        const reasonSubtitleText =
+          gs.roundSummary.reason === 'forfeit'
+            ? gs.roundSummary.winner === 'draw'
+              ? `${oppName} masanı tərk etdiyi üçün oyun statistika təsiri olmadan bağlandı.`
+              : gs.roundSummary.winner === myRole
+                ? `${oppName} oyunu tərk etdi. Texniki qələbə qazandınız.`
+                : 'Oyunu tərk etdiyiniz üçün texniki məğlubiyyət qeydə alındı.'
+            : gs.roundSummary.reason === 'timeout'
+              ? 'Ardıcıl 2 dəfə gediş vaxtı bitdiyi üçün texniki qələbə qeydə alındı.'
+              : gs.roundSummary.reason === 'domino'
+                ? t('reason_domino')
+                : t('reason_blocked')
+
+        const showPointsPill =
+          gs.roundSummary.pointsAwarded > 0 &&
+          gs.roundSummary.reason !== 'timeout' &&
+          gs.roundSummary.reason !== 'forfeit'
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 12 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+              className={`relative w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#0e4d3b] via-[#083024] to-[#041b14] border-2 ${cardBorderClass} p-5 text-center shadow-[0_24px_60px_rgba(0,0,0,0.65)] max-h-[90dvh] overflow-y-auto overflow-x-hidden`}
+            >
+              {/* Yuxarı işıq haləsi */}
+              <div
+                className={`pointer-events-none absolute -top-14 left-1/2 -translate-x-1/2 w-64 h-28 rounded-full blur-2xl ${spotlightClass}`}
+              />
+
+              {/* Status İkonası */}
+              <div className="relative flex flex-col items-center">
+                {isRoomClosedNeutral ? (
+                  <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shadow-lg mb-2.5">
+                    <DoorOpen className="w-7 h-7" />
                   </div>
-                  {oppLeftTiles.length > 0 ? (
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {oppLeftTiles.map((tile, idx) => (
-                        <div key={`opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
-                          <DominoTile
-                            top={tile.a}
-                            bottom={tile.b}
-                            theme={tileTheme}
-                            size="sm"
-                          />
-                          <span className="text-[10px] font-bold text-rose-200/80">
-                            {tile.a + tile.b}
-                          </span>
-                        </div>
-                      ))}
+                ) : isVictory ? (
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-400 to-yellow-600 text-[#052219] flex items-center justify-center shadow-[0_8px_24px_rgba(251,191,36,0.4)] mb-2.5">
+                    {gs.matchOver ? (
+                      <Crown className="w-8 h-8" />
+                    ) : (
+                      <Trophy className="w-7 h-7" />
+                    )}
+                  </div>
+                ) : isDefeat ? (
+                  <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-300 flex items-center justify-center shadow-lg mb-2.5">
+                    <Swords className="w-7 h-7" />
+                  </div>
+                ) : (
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-400/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shadow-lg mb-2.5">
+                    <Swords className="w-7 h-7" />
+                  </div>
+                )}
+
+                <span
+                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border mb-1.5 ${
+                    isRoomClosedNeutral
+                      ? 'bg-amber-400/15 border-amber-400/35 text-amber-300'
+                      : isVictory
+                        ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
+                        : isDefeat
+                          ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                          : 'bg-emerald-400/15 border-emerald-400/35 text-emerald-300'
+                  }`}
+                >
+                  {eyebrowText}
+                </span>
+
+                <h3
+                  className={`text-xl font-black tracking-tight ${
+                    isDefeat ? 'text-white' : 'text-amber-300'
+                  }`}
+                >
+                  {mainTitleText}
+                </h3>
+
+                <p className="text-xs text-emerald-100/80 leading-relaxed mt-1 max-w-[280px]">
+                  {reasonSubtitleText}
+                </p>
+              </div>
+
+              {/* Domino Bitdikdə Qalan Daşlar */}
+              {gs.roundSummary.reason === 'domino' &&
+                gs.roundSummary.winner !== 'draw' &&
+                loserRemainingTiles.length > 0 && (
+                  <div className="mt-3.5 rounded-2xl bg-[#041913]/90 border border-amber-400/25 p-3">
+                    <div className="text-[11px] font-extrabold text-amber-300 mb-2">
+                      {gs.roundSummary.winner === myRole
+                        ? `${oppName} əlində qalan daşlar:`
+                        : 'Sizin əlinizdə qalan daşlar:'}
                     </div>
-                  ) : (
-                    <div className="text-[11px] text-emerald-200/60">0 xal</div>
-                  )}
-                </div>
-
-                <div className="pt-2 border-t border-white/10">
-                  <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-300 mb-1.5">
-                    <span>Sizin daşlarınız:</span>
-                    <span>Cəmi: {calculateHandPips(myLeftTiles)} xal</span>
-                  </div>
-                  {myLeftTiles.length > 0 ? (
                     <div className="flex flex-wrap justify-center gap-1.5">
-                      {myLeftTiles.map((tile, idx) => (
-                        <div key={`my-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                      {loserRemainingTiles.map((tile, idx) => (
+                        <motion.div
+                          key={`${tile.id}-${idx}`}
+                          initial={{ opacity: 0, scale: 0.75, y: 8 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          transition={{ delay: idx * 0.06 }}
+                          className="flex flex-col items-center gap-0.5"
+                        >
                           <DominoTile
                             top={tile.a}
                             bottom={tile.b}
@@ -2742,111 +2780,224 @@ export function OnlineGameScreen({
                           <span className="text-[10px] font-bold text-emerald-200/80">
                             {tile.a + tile.b}
                           </span>
-                        </div>
+                        </motion.div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="text-[11px] text-emerald-200/60">0 xal</div>
-                  )}
-                </div>
-              </div>
-            )}
+                    <div className="mt-2 pt-2 border-t border-white/10 text-[11px] font-bold text-emerald-100">
+                      Cəmi:{' '}
+                      <span className="text-amber-300 font-black">
+                        {loserRemainingTiles.map((t) => t.a + t.b).join(' + ')} = +
+                        {gs.roundSummary.pointsAwarded} {t('pts')}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
-            <div className="mt-3 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3 space-y-1.5 text-xs">
-              {gs.roundSummary.reason !== 'timeout' && gs.roundSummary.reason !== 'forfeit' && (
-                <div className="flex justify-between">
-                  <span className="text-emerald-200/75">{t('points_earned')}:</span>
-                  <strong className="text-amber-300">
-                    +{gs.roundSummary.pointsAwarded} {t('pts')}
-                  </strong>
+              {/* Bağlı Oyun (Blocked) Daş Müqayisəsi */}
+              {gs.roundSummary.reason === 'blocked' && (
+                <div className="mt-3.5 rounded-2xl bg-[#041913]/90 border border-amber-400/25 p-3 space-y-3">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] font-extrabold text-rose-300 mb-1.5">
+                      <span>{oppName} daşları:</span>
+                      <span>Cəmi: {calculateHandPips(oppLeftTiles)} xal</span>
+                    </div>
+                    {oppLeftTiles.length > 0 ? (
+                      <div className="flex flex-wrap justify-center gap-1.5">
+                        {oppLeftTiles.map((tile, idx) => (
+                          <div
+                            key={`opp-${tile.id}-${idx}`}
+                            className="flex flex-col items-center gap-0.5"
+                          >
+                            <DominoTile
+                              top={tile.a}
+                              bottom={tile.b}
+                              theme={tileTheme}
+                              size="sm"
+                            />
+                            <span className="text-[10px] font-bold text-rose-200/80">
+                              {tile.a + tile.b}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-300 mb-1.5">
+                      <span>Sizin daşlarınız:</span>
+                      <span>Cəmi: {calculateHandPips(myLeftTiles)} xal</span>
+                    </div>
+                    {myLeftTiles.length > 0 ? (
+                      <div className="flex flex-wrap justify-center gap-1.5">
+                        {myLeftTiles.map((tile, idx) => (
+                          <div
+                            key={`my-${tile.id}-${idx}`}
+                            className="flex flex-col items-center gap-0.5"
+                          >
+                            <DominoTile
+                              top={tile.a}
+                              bottom={tile.b}
+                              theme={tileTheme}
+                              size="sm"
+                            />
+                            <span className="text-[10px] font-bold text-emerald-200/80">
+                              {tile.a + tile.b}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                    )}
+                  </div>
                 </div>
               )}
-              <div className="pt-1.5 border-t border-emerald-500/20 flex justify-between text-sm font-black">
-                <span className="text-emerald-300 inline-flex items-center gap-1">
-                  SİZ:{' '}
-                  <AnimatedScoreValue
-                    value={myScore}
-                    initialFrom={
-                      gs.roundSummary.winner === myRole
-                        ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
-                        : myScore
-                    }
-                    delayMs={(gs.roundSummary.reason === "domino" && gs.roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
-                    durationMs={850}
-                    badgeSide="right"
-                    highlightColor="#34d399"
-                  />
-                </span>
-                <span className="text-rose-300 inline-flex items-center gap-1">
-                  {oppName}:{' '}
-                  <AnimatedScoreValue
-                    value={oppScore}
-                    initialFrom={
-                      gs.roundSummary.winner === oppRole
-                        ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
-                        : oppScore
-                    }
-                    delayMs={(gs.roundSummary.reason === "domino" && gs.roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
-                    durationMs={850}
-                    badgeSide="left"
-                    highlightColor="#fb7185"
-                  />
-                </span>
-              </div>
-            </div>
 
-            {gs.matchOver && gs.rematchRequest === oppRole && !gs.closedByOpponent && (
-              <div className="mt-3 rounded-xl bg-amber-400/20 border border-amber-400/50 px-3 py-2 text-xs font-extrabold text-amber-200">
-                {oppName} təkrar oyun təklif edir!
-              </div>
-            )}
-
-            {gs.matchOver && gs.closedByOpponent && (
-              <div className="mt-3 rounded-xl bg-rose-500/20 border border-rose-400/40 px-3 py-2 text-xs font-bold text-rose-200">
-                {oppName} oyunu tərk etdi.
-              </div>
-            )}
-
-            <div className="mt-4 flex gap-2.5">
-              <button
-                type="button"
-                onClick={requestLeaveMatch}
-                className="flex-1 py-3 rounded-xl bg-black/40 border border-white/15 text-xs font-bold text-white cursor-pointer"
-              >
-                {t('main_menu')}
-              </button>
-
-              {gs.matchOver ? (
-                !gs.closedByOpponent && (
-                  <button
-                    type="button"
-                    disabled={gs.rematchRequest === myRole}
-                    onClick={() => void handleRematchAction()}
-                    className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1 disabled:opacity-65 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>
-                      {gs.rematchRequest === myRole
-                        ? 'Rəqib gözlənilir...'
-                        : gs.rematchRequest === oppRole
-                          ? 'Qəbul et'
-                          : 'Təkrar Oyna'}
+              {/* Peşəkar VS Hesab Kartı */}
+              <div className="mt-4 rounded-2xl bg-[#041913]/90 border border-white/10 p-3.5 shadow-inner">
+                {showPointsPill && (
+                  <div className="mb-2.5 flex justify-center">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[11px] font-black text-amber-300">
+                      {t('points_earned')}: +{gs.roundSummary.pointsAwarded} {t('pts')}
                     </span>
-                  </button>
-                )
-              ) : (
+                  </div>
+                )}
+
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  {/* SİZ */}
+                  <div
+                    className={`rounded-xl p-2.5 border transition ${
+                      isVictory
+                        ? 'bg-emerald-400/10 border-emerald-400/35'
+                        : 'bg-white/[0.03] border-white/[0.06]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                      SİZ
+                    </div>
+                    <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
+                      <AnimatedScoreValue
+                        value={myScore}
+                        initialFrom={
+                          gs.roundSummary.winner === myRole
+                            ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
+                            : myScore
+                        }
+                        delayMs={
+                          gs.roundSummary.reason === 'domino' &&
+                          gs.roundSummary.winner !== 'draw' &&
+                          loserRemainingTiles.length > 0
+                            ? loserRemainingTiles.length * 90 + 480
+                            : 300
+                        }
+                        durationMs={850}
+                        badgeSide="right"
+                        highlightColor="#34d399"
+                      />
+                    </div>
+                  </div>
+
+                  {/* VS Ayırıcısı */}
+                  <div className="flex flex-col items-center justify-center px-1">
+                    <span className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/10 flex items-center justify-center text-[10px] font-black text-emerald-200/70">
+                      VS
+                    </span>
+                    <span className="mt-1 text-[9px] font-bold text-emerald-200/45 tabular-nums">
+                      101 xal
+                    </span>
+                  </div>
+
+                  {/* Rəqib */}
+                  <div
+                    className={`rounded-xl p-2.5 border transition min-w-0 ${
+                      isDefeat
+                        ? 'bg-rose-500/10 border-rose-400/35'
+                        : 'bg-white/[0.03] border-white/[0.06]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-black text-rose-300 truncate">
+                      {oppName}
+                    </div>
+                    <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
+                      <AnimatedScoreValue
+                        value={oppScore}
+                        initialFrom={
+                          gs.roundSummary.winner === oppRole
+                            ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
+                            : oppScore
+                        }
+                        delayMs={
+                          gs.roundSummary.reason === 'domino' &&
+                          gs.roundSummary.winner !== 'draw' &&
+                          loserRemainingTiles.length > 0
+                            ? loserRemainingTiles.length * 90 + 480
+                            : 300
+                        }
+                        durationMs={850}
+                        badgeSide="left"
+                        highlightColor="#fb7185"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Təkrar Oyun Dəvəti (yalnız otaq açıqdırsa) */}
+              {gs.matchOver && gs.rematchRequest === oppRole && !gs.closedByOpponent && (
+                <div className="mt-3 rounded-xl bg-amber-400/20 border border-amber-400/50 px-3 py-2 text-xs font-extrabold text-amber-200 animate-pulse">
+                  {oppName} təkrar oyun təklif edir!
+                </div>
+              )}
+
+              {/* Əməliyyat Düymələri */}
+              <div className="mt-4 flex gap-2.5">
                 <button
                   type="button"
-                  onClick={() => void handleNextOnlineRound()}
-                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] text-xs font-black cursor-pointer"
+                  onClick={requestLeaveMatch}
+                  className={
+                    hasRightAction
+                      ? 'flex-1 py-3 rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-xs font-extrabold text-emerald-100 active:scale-[0.98] transition cursor-pointer'
+                      : 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black tracking-wide shadow-lg shadow-amber-500/20 active:scale-[0.98] transition cursor-pointer'
+                  }
                 >
-                  {t('next_round')} →
+                  {t('main_menu')}
                 </button>
-              )}
-            </div>
-          </motion.div>
-        </div>
-      )}
+
+                {gs.matchOver ? (
+                  !gs.closedByOpponent && (
+                    <button
+                      type="button"
+                      disabled={gs.rematchRequest === myRole}
+                      onClick={() => void handleRematchAction()}
+                      className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 disabled:opacity-65 active:scale-[0.98] transition cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>
+                        {gs.rematchRequest === myRole
+                          ? 'Rəqib gözlənilir...'
+                          : gs.rematchRequest === oppRole
+                            ? 'Qəbul et'
+                            : 'Təkrar Oyna'}
+                      </span>
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleNextOnlineRound()}
+                    className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black shadow-lg shadow-amber-500/20 active:scale-[0.98] transition cursor-pointer"
+                  >
+                    {t('next_round')} →
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )
+      })()}
       {showExitConfirm && !gs.matchOver && !gs.closedByOpponent && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <motion.div
