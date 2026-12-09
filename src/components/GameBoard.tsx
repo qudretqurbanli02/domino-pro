@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Plus, ZoomIn, ZoomOut } from 'lucide-react'
@@ -15,6 +16,20 @@ export interface TileFlightOrigin {
   tileId: string
   clientX: number
   clientY: number
+}
+
+interface ActiveBoardFlight {
+  tileId: string
+  displayTop: number
+  displayBottom: number
+  orientation: 'horizontal' | 'vertical'
+  startLeft: number
+  startTop: number
+  targetLeft: number
+  targetTop: number
+  targetWidth: number
+  targetHeight: number
+  scale: number
 }
 
 interface GameBoardProps {
@@ -53,14 +68,13 @@ export function GameBoard({
   const arenaRef = useRef<HTMLDivElement | null>(null)
   const boardCanvasRef = useRef<HTMLDivElement | null>(null)
   const [arenaSize, setArenaSize] = useState({ width: 320, height: 320 })
-  const [computedOrigin, setComputedOrigin] = useState<{
-    tileId: string
-    offsetX: number
-    offsetY: number
-  } | null>(null)
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 640 : true,
   )
+
+  const [activeFlight, setActiveFlight] = useState<ActiveBoardFlight | null>(null)
+  const [settledTileId, setSettledTileId] = useState<string | null>(latestTileId)
+  const prevLatestIdRef = useRef<string | null>(latestTileId)
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 640)
@@ -106,25 +120,64 @@ export function GameBoard({
   const effectiveScale = Math.max(0.35, +(autoScale * zoom).toFixed(3))
 
   useLayoutEffect(() => {
-    if (!latestTileId || !latestTileOrigin || latestTileOrigin.tileId !== latestTileId) {
-      setComputedOrigin(null)
+    if (!latestTileId) {
+      prevLatestIdRef.current = null
+      setActiveFlight(null)
+      setSettledTileId(null)
       return
     }
+
+    if (prevLatestIdRef.current === latestTileId) {
+      return
+    }
+    prevLatestIdRef.current = latestTileId
+
+    if (winningTileId === latestTileId) {
+      setActiveFlight(null)
+      setSettledTileId(latestTileId)
+      return
+    }
+
     const boardEl = boardCanvasRef.current
     const targetTile = layout.tiles.find((t) => t.id === latestTileId)
-    if (!boardEl || !targetTile) {
-      setComputedOrigin(null)
+    if (!boardEl || !targetTile || !latestTileOrigin || latestTileOrigin.tileId !== latestTileId) {
+      setActiveFlight(null)
+      setSettledTileId(latestTileId)
       return
     }
+
     const boardRect = boardEl.getBoundingClientRect()
-    const targetScreenX = boardRect.left + (centerX + targetTile.cx) * effectiveScale
-    const targetScreenY = boardRect.top + (centerY + targetTile.cy) * effectiveScale
-    setComputedOrigin({
+    const unscaledW = targetTile.orientation === 'horizontal' ? 72 : 36
+    const unscaledH = targetTile.orientation === 'horizontal' ? 36 : 72
+    const targetWidth = unscaledW * effectiveScale
+    const targetHeight = unscaledH * effectiveScale
+    const targetCenterX = boardRect.left + (centerX + targetTile.cx) * effectiveScale
+    const targetCenterY = boardRect.top + (centerY + targetTile.cy) * effectiveScale
+
+    setActiveFlight({
       tileId: latestTileId,
-      offsetX: (latestTileOrigin.clientX - targetScreenX) / effectiveScale,
-      offsetY: (latestTileOrigin.clientY - targetScreenY) / effectiveScale,
+      displayTop: targetTile.displayTop,
+      displayBottom: targetTile.displayBottom,
+      orientation: targetTile.orientation,
+      startLeft: latestTileOrigin.clientX - targetWidth / 2,
+      startTop: latestTileOrigin.clientY - targetHeight / 2,
+      targetLeft: targetCenterX - targetWidth / 2,
+      targetTop: targetCenterY - targetHeight / 2,
+      targetWidth,
+      targetHeight,
+      scale: effectiveScale,
     })
-  }, [latestTileId, latestTileOrigin, layout.tiles, centerX, centerY, effectiveScale])
+  }, [latestTileId, latestTileOrigin, winningTileId, layout.tiles, centerX, centerY, effectiveScale])
+
+  useEffect(() => {
+    if (!activeFlight) return
+    const timer = window.setTimeout(() => {
+      const doneId = activeFlight.tileId
+      setSettledTileId(doneId)
+      setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [activeFlight])
 
   const showLeftSlot =
     rootTile !== null && validDropSides.includes('left') && layout.leftDropTarget
@@ -136,7 +189,7 @@ export function GameBoard({
     <div
       className={`flex-1 min-h-0 max-w-4xl w-full mx-auto my-1.5 rounded-3xl border-2 ${tableBorderClass} bg-black/25 backdrop-blur-xs relative overflow-hidden flex flex-col`}
     >
-      {/* Top Status & Zoom Controls — Sabit hündürlük (h-10 shrink-0) */}
+      {/* Top Status & Zoom Controls */}
       <div className="h-10 shrink-0 flex items-center justify-between px-3 pt-1.5 pb-1 z-10 gap-2">
         <div
           className={`min-w-0 truncate whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
@@ -179,7 +232,7 @@ export function GameBoard({
               width: canvasWidth * effectiveScale,
               height: canvasHeight * effectiveScale,
             }}
-            className="relative flex items-center justify-center shrink-0 transition-all duration-1000"
+            className="relative flex items-center justify-center shrink-0"
           >
             <div
               ref={boardCanvasRef}
@@ -210,7 +263,7 @@ export function GameBoard({
                 </motion.button>
               )}
 
-              {/* Placed Domino Chain with Realistic Throw-to-Board Animation */}
+              {/* Placed Domino Chain */}
               {(() => {
                 const isBothEndsChoice =
                   rootTile !== null && validDropSides.length === 2
@@ -226,21 +279,10 @@ export function GameBoard({
                 return layout.tiles.map((tile) => {
                   const halfW = tile.orientation === 'horizontal' ? 36 : 18
                   const halfH = tile.orientation === 'horizontal' ? 18 : 36
-                  const isFromPlayer = !isPlayerTurn
                   const travelDistance = Math.max(
                     195,
                     (arenaSize.height * 0.62) / effectiveScale,
                   )
-                  const exactOrigin =
-                    computedOrigin && computedOrigin.tileId === tile.id
-                      ? computedOrigin
-                      : null
-                  const startOffsetX = exactOrigin ? exactOrigin.offsetX : 0
-                  const startOffsetY = exactOrigin
-                    ? exactOrigin.offsetY
-                    : isFromPlayer
-                      ? travelDistance - tile.cy
-                      : -travelDistance - tile.cy
 
                   const isWinningTile = Boolean(
                     winningTileId && tile.id === winningTileId,
@@ -261,6 +303,10 @@ export function GameBoard({
                   const isRightChoiceTile =
                     isBothEndsChoice && tile.id === rightEndTileId
                   const isEndChoiceTile = isLeftChoiceTile || isRightChoiceTile
+                  const isWaitingForFlight =
+                    tile.id === latestTileId &&
+                    settledTileId !== tile.id &&
+                    !isWinningTile
 
                   return (
                     <motion.div
@@ -282,15 +328,13 @@ export function GameBoard({
                               rotate: winFromBottom ? -10 : 10,
                               opacity: 0.95,
                             }
-                          : tile.isLatest
-                            ? {
-                                x: startOffsetX,
-                                y: startOffsetY,
-                                scale: 1.04,
-                                rotate: isFromPlayer ? -10 : 10,
-                                opacity: 0.95,
-                              }
-                            : { scale: 0.9, opacity: 0 }
+                          : {
+                              x: 0,
+                              y: 0,
+                              scale: 1,
+                              rotate: 0,
+                              opacity: isWaitingForFlight ? 0 : 1,
+                            }
                       }
                       animate={
                         isWinningTile
@@ -324,21 +368,13 @@ export function GameBoard({
                                 rotate: 0,
                                 opacity: 1,
                               }
-                            : tile.isLatest
-                              ? {
-                                  x: [startOffsetX, startOffsetX * 0.46, 0],
-                                  y: [startOffsetY, startOffsetY * 0.46 - 18, 0],
-                                  scale: [1.04, 1.24, 1],
-                                  rotate: [isFromPlayer ? -10 : 10, isFromPlayer ? 4 : -4, 0],
-                                  opacity: [0.95, 1, 1],
-                                }
-                              : {
-                                  x: 0,
-                                  y: 0,
-                                  scale: 1,
-                                  rotate: 0,
-                                  opacity: 1,
-                                }
+                            : {
+                                x: 0,
+                                y: 0,
+                                scale: 1,
+                                rotate: 0,
+                                opacity: isWaitingForFlight ? 0 : 1,
+                              }
                       }
                       transition={
                         isWinningTile
@@ -355,13 +391,7 @@ export function GameBoard({
                                   ease: 'easeInOut',
                                 },
                               }
-                            : tile.isLatest
-                              ? {
-                                  duration: 0.78,
-                                  times: [0, 0.52, 1],
-                                  ease: [0.22, 1, 0.36, 1],
-                                }
-                              : { duration: 1.08 }
+                            : { duration: 0.12 }
                       }
                       style={{
                         position: 'absolute',
@@ -380,7 +410,7 @@ export function GameBoard({
                           ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_28px_rgba(251,191,36,0.95)]'
                           : isEndChoiceTile
                             ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
-                            : tile.isLatest
+                            : tile.isLatest && !isWaitingForFlight
                               ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
                               : ''
                       }
@@ -437,7 +467,64 @@ export function GameBoard({
         </div>
       </div>
 
-
+      {/* Screen-Level Direct Flight Overlay (No Clipping, Straight Line from Hand to Board) */}
+      {typeof document !== 'undefined' &&
+        activeFlight &&
+        createPortal(
+          <div className="fixed inset-0 z-50 pointer-events-none">
+            <motion.div
+              key={activeFlight.tileId}
+              initial={{
+                x: activeFlight.startLeft,
+                y: activeFlight.startTop,
+                scale: 1.15,
+                opacity: 1,
+              }}
+              animate={{
+                x: activeFlight.targetLeft,
+                y: activeFlight.targetTop,
+                scale: 1,
+                opacity: 1,
+              }}
+              transition={{
+                duration: 0.68,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              onAnimationComplete={() => {
+                const doneId = activeFlight.tileId
+                setSettledTileId(doneId)
+                setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+              }}
+              style={{
+                position: 'fixed',
+                left: 0,
+                top: 0,
+                width: activeFlight.targetWidth,
+                height: activeFlight.targetHeight,
+              }}
+              className="flex items-center justify-center"
+            >
+              <div
+                style={{
+                  width: activeFlight.orientation === 'horizontal' ? 72 : 36,
+                  height: activeFlight.orientation === 'horizontal' ? 36 : 72,
+                  transform: `scale(${activeFlight.scale})`,
+                  transformOrigin: 'center center',
+                }}
+                className="rounded-xl ring-2 ring-amber-400 shadow-[0_12px_28px_rgba(0,0,0,0.65)] shrink-0"
+              >
+                <DominoTile
+                  top={activeFlight.displayTop}
+                  bottom={activeFlight.displayBottom}
+                  theme={tileTheme}
+                  orientation={activeFlight.orientation}
+                  size="sm"
+                />
+              </div>
+            </motion.div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
