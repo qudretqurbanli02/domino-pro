@@ -1815,7 +1815,7 @@ export function App() {
                   <ArrowLeft className="w-4 h-4 text-amber-300" />
                 </button>
                 <h2 className="text-lg font-extrabold text-amber-300">
-                  Canlı Onlayn Oyun
+                  {lobbyFocusMode === 'private' ? 'Dostla Oyna' : 'Canlı Onlayn Oyun'}
                 </h2>
               </div>
 
@@ -1846,7 +1846,8 @@ export function App() {
                     </div>
                   )}
 
-                  <div className={`rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition ${lobbyFocusMode === 'private' ? 'ring-2 ring-amber-400/75 shadow-[0_0_26px_rgba(251,191,36,0.18)]' : ''}`}>
+                  {lobbyFocusMode !== 'private' && (
+                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
                         <Globe className="w-6 h-6" />
@@ -1872,8 +1873,11 @@ export function App() {
                       Rəqib Axtar və Başla
                     </button>
                   </div>
+                  )}
 
-                  <div className={`rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition ${lobbyFocusMode === 'private' ? 'ring-2 ring-amber-400/75 shadow-[0_0_26px_rgba(251,191,36,0.18)]' : ''}`}>
+                  {lobbyFocusMode === 'private' && (
+                    <>
+                  <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
                         <Plus className="w-6 h-6" />
@@ -1988,6 +1992,8 @@ export function App() {
                       </button>
                     </div>
                   </form>
+                    </>
+                  )}
                 </>
               )}
             </motion.div>
