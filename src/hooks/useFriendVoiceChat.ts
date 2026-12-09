@@ -3,23 +3,47 @@ import { supabase } from '../lib/supabase'
 
 interface UseFriendVoiceChatOptions {
   roomId: string
-  myRole: 'host' | 'guest'
+  myRole: 'host' | 'guest' | null
   enabled: boolean
 }
 
 type VoiceSignalPayload =
-  | { type: 'voice-hello'; sender: 'host' | 'guest' }
-  | { type: 'voice-ready'; sender: 'host' | 'guest' }
-  | { type: 'voice-left'; sender: 'host' | 'guest' }
+  | { type: 'voice-presence'; sender: 'host' | 'guest'; isMicOn: boolean }
   | { type: 'voice-offer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit }
   | { type: 'voice-answer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit }
   | { type: 'voice-ice'; sender: 'host' | 'guest'; candidate: RTCIceCandidateInit }
+  | { type: 'voice-chunk'; sender: 'host' | 'guest'; mime: string; data: string }
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : ''
+      const idx = res.indexOf(',')
+      resolve(idx >= 0 ? res.slice(idx + 1) : res)
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+function base64ToBlob(base64: string, mime: string): Blob {
+  const binary = atob(base64)
+  const len = binary.length
+  const bytes = new Uint8Array(len)
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: mime })
 }
 
 export function useFriendVoiceChat({
@@ -27,54 +51,67 @@ export function useFriendVoiceChat({
   myRole,
   enabled,
 }: UseFriendVoiceChatOptions) {
-  const [voiceJoined, setVoiceJoined] = useState(false)
-  const [isMuted, setIsMuted] = useState(false)
-  const [isOppMuted, setIsOppMuted] = useState(false)
+  const [isMicOn, setIsMicOn] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const [isOppMicOn, setIsOppMicOn] = useState(false)
   const [isOppSpeaking, setIsOppSpeaking] = useState(false)
-  const [oppVoiceReady, setOppVoiceReady] = useState(false)
-  const [isConnecting, setIsConnecting] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
 
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const channelRef = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
+  const senderRef = useRef<RTCRtpSender | null>(null)
+
+  const isMicOnRef = useRef(false)
+  const isSpeakingRef = useRef(false)
+  const p2pConnectedRef = useRef(false)
+  const makingOfferRef = useRef(false)
+  const ignoreOfferRef = useRef(false)
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([])
-  const voiceJoinedRef = useRef(false)
-  const isOppMutedRef = useRef(false)
+
   const audioCtxRef = useRef<AudioContext | null>(null)
+  const meterIntervalRef = useRef<number | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const fallbackTimerRef = useRef<number | null>(null)
+  const oppSpeakTimeoutRef = useRef<number | null>(null)
+  const chunkQueueRef = useRef<Array<{ data: string; mime: string }>>([])
+  const playingChunkRef = useRef(false)
 
   useEffect(() => {
-    voiceJoinedRef.current = voiceJoined
-  }, [voiceJoined])
+    isMicOnRef.current = isMicOn
+  }, [isMicOn])
 
-  useEffect(() => {
-    isOppMutedRef.current = isOppMuted
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.muted = isOppMuted
-    }
-  }, [isOppMuted])
-
-  const closePeerConnection = useCallback(() => {
-    pendingCandidatesRef.current = []
-    if (pcRef.current) {
-      try {
-        pcRef.current.onicecandidate = null
-        pcRef.current.ontrack = null
-        pcRef.current.onconnectionstatechange = null
-        pcRef.current.close()
-      } catch {
-        // ignore close errors
+  const unlockPlayback = useCallback(() => {
+    try {
+      const el = remoteAudioRef.current
+      if (el && el.paused && el.srcObject) {
+        void el.play().catch(() => {})
       }
-      pcRef.current = null
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext
+      if (AudioCtx) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx()
+        }
+        if (audioCtxRef.current.state === 'suspended') {
+          void audioCtxRef.current.resume().catch(() => {})
+        }
+      }
+    } catch {
+      // ignore autoplay unlock errors
     }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = null
-    }
-    setIsOppSpeaking(false)
-    setIsConnecting(false)
   }, [])
+
+  // İlk istifadəçi toxunuşunda brauzerin səs kilidini aç
+  useEffect(() => {
+    if (!enabled) return
+    const onGesture = () => unlockPlayback()
+    window.addEventListener('pointerdown', onGesture, { passive: true })
+    return () => window.removeEventListener('pointerdown', onGesture)
+  }, [enabled, unlockPlayback])
 
   const sendSignal = useCallback((payload: VoiceSignalPayload) => {
     const ch = channelRef.current
@@ -86,59 +123,200 @@ export function useFriendVoiceChat({
     })
   }, [])
 
-  const startSpeakingMeter = useCallback(
-    (stream: MediaStream, target: 'local' | 'remote') => {
+  const stopRelayRecorder = useCallback(() => {
+    if (fallbackTimerRef.current) {
+      window.clearTimeout(fallbackTimerRef.current)
+      fallbackTimerRef.current = null
+    }
+    const rec = recorderRef.current
+    if (rec) {
       try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext
-        if (!AudioCtx) return
-        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-          audioCtxRef.current = new AudioCtx()
-        }
-        const ctx = audioCtxRef.current
-        if (ctx.state === 'suspended') {
-          void ctx.resume().catch(() => {})
-        }
-        const source = ctx.createMediaStreamSource(stream)
-        const analyser = ctx.createAnalyser()
-        analyser.fftSize = 256
-        source.connect(analyser)
-        const data = new Uint8Array(analyser.frequencyBinCount)
-
-        const id = window.setInterval(() => {
-          if (!voiceJoinedRef.current) {
-            window.clearInterval(id)
-            return
-          }
-          analyser.getByteFrequencyData(data)
-          let sum = 0
-          for (let i = 0; i < data.length; i++) sum += data[i]
-          const avg = sum / data.length
-          if (target === 'local') {
-            const track = localStreamRef.current?.getAudioTracks()[0]
-            setIsSpeaking(Boolean(track?.enabled) && avg > 16)
-          } else {
-            setIsOppSpeaking(!isOppMutedRef.current && avg > 16)
-          }
-        }, 140)
+        if (rec.state !== 'inactive') rec.stop()
       } catch {
-        // Ignore audio meter errors on restricted browsers
+        // ignore
       }
-    },
-    [],
-  )
+      recorderRef.current = null
+    }
+  }, [])
 
-  const createPeerConnection = useCallback(() => {
-    closePeerConnection()
+  const startRelayRecorder = useCallback(() => {
+    if (recorderRef.current || !localStreamRef.current || !myRole) return
+    if (typeof MediaRecorder === 'undefined') return
+
+    const preferredMimes = [
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/mp4',
+      'audio/ogg;codecs=opus',
+    ]
+    const mimeType =
+      preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+
+    try {
+      const rec = mimeType
+        ? new MediaRecorder(localStreamRef.current, {
+            mimeType,
+            audioBitsPerSecond: 16000,
+          })
+        : new MediaRecorder(localStreamRef.current)
+
+      rec.ondataavailable = async (ev) => {
+        if (
+          !ev.data ||
+          ev.data.size < 120 ||
+          !isMicOnRef.current ||
+          p2pConnectedRef.current ||
+          !myRole
+        ) {
+          return
+        }
+        try {
+          const b64 = await blobToBase64(ev.data)
+          sendSignal({
+            type: 'voice-chunk',
+            sender: myRole,
+            mime: ev.data.type || mimeType || 'audio/webm',
+            data: b64,
+          })
+        } catch {
+          // ignore encode error
+        }
+      }
+
+      rec.start(350)
+      recorderRef.current = rec
+    } catch {
+      // MediaRecorder unsupported
+    }
+  }, [myRole, sendSignal])
+
+  const playNextIncomingChunk = useCallback(() => {
+    if (playingChunkRef.current) return
+    const next = chunkQueueRef.current.shift()
+    if (!next) return
+    playingChunkRef.current = true
+
+    try {
+      const blob = base64ToBlob(next.data, next.mime)
+      const url = URL.createObjectURL(blob)
+      const audio = new Audio(url)
+      audio.onended = () => {
+        URL.revokeObjectURL(url)
+        playingChunkRef.current = false
+        playNextIncomingChunk()
+      }
+      audio.onerror = () => {
+        URL.revokeObjectURL(url)
+        playingChunkRef.current = false
+        playNextIncomingChunk()
+      }
+      void audio.play().catch(() => {
+        URL.revokeObjectURL(url)
+        playingChunkRef.current = false
+        playNextIncomingChunk()
+      })
+    } catch {
+      playingChunkRef.current = false
+      playNextIncomingChunk()
+    }
+  }, [])
+
+  const startLocalMeter = useCallback((stream: MediaStream) => {
+    if (meterIntervalRef.current) {
+      window.clearInterval(meterIntervalRef.current)
+      meterIntervalRef.current = null
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext
+      if (!AudioCtx) return
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx()
+      }
+      const ctx = audioCtxRef.current
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {})
+      }
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      source.connect(analyser)
+      const data = new Uint8Array(analyser.frequencyBinCount)
+
+      meterIntervalRef.current = window.setInterval(() => {
+        if (!isMicOnRef.current) {
+          if (isSpeakingRef.current) {
+            isSpeakingRef.current = false
+            setIsSpeaking(false)
+          }
+          return
+        }
+        analyser.getByteFrequencyData(data)
+        let sum = 0
+        for (let i = 0; i < data.length; i++) sum += data[i]
+        const avg = sum / data.length
+        const active = avg > 14
+        if (active !== isSpeakingRef.current) {
+          isSpeakingRef.current = active
+          setIsSpeaking(active)
+        }
+      }, 130)
+    } catch {
+      // ignore audio meter errors
+    }
+  }, [])
+
+  const flushCandidates = useCallback(async (pc: RTCPeerConnection) => {
+    const queued = [...pendingCandidatesRef.current]
+    pendingCandidatesRef.current = []
+    for (const c of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(c))
+      } catch {
+        // ignore stale ICE
+      }
+    }
+  }, [])
+
+  // Əsas WebRTC PeerConnection + Supabase Realtime kanalı
+  useEffect(() => {
+    const sb = supabase
+    if (!enabled || !roomId || !myRole || !sb) return
+
+    const polite = myRole === 'guest'
     const pc = new RTCPeerConnection(RTC_CONFIG)
     pcRef.current = pc
+    p2pConnectedRef.current = false
+    pendingCandidatesRef.current = []
 
-    const localStream = localStreamRef.current
-    if (localStream) {
-      for (const track of localStream.getTracks()) {
-        pc.addTrack(track, localStream)
+    // Hər iki tərəf audio qəbul edə bilsin (öz mikrofonu bağlı olsa belə dostunu eşitsin)
+    const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' })
+    senderRef.current = transceiver.sender
+
+    if (localStreamRef.current) {
+      const track = localStreamRef.current.getAudioTracks()[0]
+      if (track) {
+        void transceiver.sender.replaceTrack(track).catch(() => {})
+      }
+    }
+
+    pc.onnegotiationneeded = async () => {
+      try {
+        makingOfferRef.current = true
+        await pc.setLocalDescription()
+        if (pc.localDescription) {
+          sendSignal({
+            type: 'voice-offer',
+            sender: myRole,
+            sdp: pc.localDescription,
+          })
+        }
+      } catch {
+        // ignore negotiation race
+      } finally {
+        makingOfferRef.current = false
       }
     }
 
@@ -153,67 +331,27 @@ export function useFriendVoiceChat({
     }
 
     pc.ontrack = (event) => {
-      const [remoteStream] = event.streams
-      if (!remoteStream) return
-      if (!remoteAudioRef.current) {
-        const audio = document.createElement('audio')
-        audio.autoplay = true
-        audio.setAttribute('playsinline', 'true')
-        remoteAudioRef.current = audio
+      const stream = event.streams[0] || new MediaStream([event.track])
+      const el = remoteAudioRef.current
+      if (el) {
+        el.srcObject = stream
+        void el.play().catch(() => {})
       }
-      remoteAudioRef.current.srcObject = remoteStream
-      remoteAudioRef.current.muted = isOppMutedRef.current
-      void remoteAudioRef.current.play().catch(() => {})
-      startSpeakingMeter(remoteStream, 'remote')
-      setIsConnecting(false)
     }
 
     pc.onconnectionstatechange = () => {
-      const state = pc.connectionState
-      if (state === 'connected') {
-        setIsConnecting(false)
+      const st = pc.connectionState
+      if (st === 'connected') {
+        p2pConnectedRef.current = true
+        stopRelayRecorder()
         setVoiceError(null)
-      } else if (state === 'failed' || state === 'disconnected') {
-        setIsConnecting(false)
+      } else if (st === 'failed' || st === 'disconnected') {
+        p2pConnectedRef.current = false
+        if (isMicOnRef.current) {
+          startRelayRecorder()
+        }
       }
     }
-
-    return pc
-  }, [closePeerConnection, myRole, sendSignal, startSpeakingMeter])
-
-  const flushPendingCandidates = useCallback(async (pc: RTCPeerConnection) => {
-    const queued = [...pendingCandidatesRef.current]
-    pendingCandidatesRef.current = []
-    for (const c of queued) {
-      try {
-        await pc.addIceCandidate(new RTCIceCandidate(c))
-      } catch {
-        // ignore stale candidate
-      }
-    }
-  }, [])
-
-  const initiateOffer = useCallback(async () => {
-    if (!voiceJoinedRef.current || !localStreamRef.current) return
-    try {
-      setIsConnecting(true)
-      const pc = createPeerConnection()
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      sendSignal({
-        type: 'voice-offer',
-        sender: myRole,
-        sdp: offer,
-      })
-    } catch {
-      setIsConnecting(false)
-      setVoiceError('Səs bağlantısı qurula bilmədi.')
-    }
-  }, [createPeerConnection, myRole, sendSignal])
-
-  useEffect(() => {
-    const sb = supabase
-    if (!enabled || !roomId || !sb) return
 
     const channel = sb.channel(`voice-room-${roomId}`, {
       config: { broadcast: { self: false } },
@@ -225,58 +363,58 @@ export function useFriendVoiceChat({
         const msg = payload as VoiceSignalPayload | undefined
         if (!msg || msg.sender === myRole) return
 
-        if (msg.type === 'voice-hello') {
-          if (voiceJoinedRef.current) {
-            sendSignal({ type: 'voice-ready', sender: myRole })
+        if (msg.type === 'voice-presence') {
+          setIsOppMicOn(msg.isMicOn)
+          if (!msg.isMicOn) setIsOppSpeaking(false)
+          return
+        }
+
+        if (msg.type === 'voice-chunk') {
+          if (p2pConnectedRef.current) return
+          setIsOppMicOn(true)
+          setIsOppSpeaking(true)
+          if (oppSpeakTimeoutRef.current) {
+            window.clearTimeout(oppSpeakTimeoutRef.current)
           }
-          return
-        }
+          oppSpeakTimeoutRef.current = window.setTimeout(() => {
+            setIsOppSpeaking(false)
+          }, 650)
 
-        if (msg.type === 'voice-ready') {
-          setOppVoiceReady(true)
-          if (voiceJoinedRef.current) {
-            if (myRole === 'host') {
-              await initiateOffer()
-            } else {
-              sendSignal({ type: 'voice-ready', sender: myRole })
-            }
+          if (chunkQueueRef.current.length > 6) {
+            chunkQueueRef.current.shift()
           }
+          chunkQueueRef.current.push({ data: msg.data, mime: msg.mime })
+          playNextIncomingChunk()
           return
         }
-
-        if (msg.type === 'voice-left') {
-          setOppVoiceReady(false)
-          closePeerConnection()
-          return
-        }
-
-        if (!voiceJoinedRef.current) return
 
         if (msg.type === 'voice-offer') {
           try {
-            setIsConnecting(true)
-            const pc = createPeerConnection()
+            const offerCollision =
+              makingOfferRef.current || pc.signalingState !== 'stable'
+            ignoreOfferRef.current = !polite && offerCollision
+            if (ignoreOfferRef.current) return
+
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp))
-            await flushPendingCandidates(pc)
-            const answer = await pc.createAnswer()
-            await pc.setLocalDescription(answer)
-            sendSignal({
-              type: 'voice-answer',
-              sender: myRole,
-              sdp: answer,
-            })
+            await flushCandidates(pc)
+            await pc.setLocalDescription()
+            if (pc.localDescription) {
+              sendSignal({
+                type: 'voice-answer',
+                sender: myRole,
+                sdp: pc.localDescription,
+              })
+            }
           } catch {
-            setIsConnecting(false)
+            // ignore SDP race
           }
           return
         }
 
         if (msg.type === 'voice-answer') {
-          const pc = pcRef.current
-          if (!pc) return
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp))
-            await flushPendingCandidates(pc)
+            await flushCandidates(pc)
           } catch {
             // ignore duplicate answer
           }
@@ -284,8 +422,8 @@ export function useFriendVoiceChat({
         }
 
         if (msg.type === 'voice-ice') {
-          const pc = pcRef.current
-          if (!pc || !pc.remoteDescription) {
+          if (ignoreOfferRef.current) return
+          if (!pc.remoteDescription) {
             pendingCandidatesRef.current.push(msg.candidate)
             return
           }
@@ -296,129 +434,168 @@ export function useFriendVoiceChat({
           }
         }
       })
-      .subscribe((status) => {
+      .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          sendSignal({ type: 'voice-hello', sender: myRole })
-          if (voiceJoinedRef.current) {
-            sendSignal({ type: 'voice-ready', sender: myRole })
+          sendSignal({
+            type: 'voice-presence',
+            sender: myRole,
+            isMicOn: isMicOnRef.current,
+          })
+          // Host ilkin əlaqəni başladır ki, kanal hazır olsun
+          if (myRole === 'host' && pc.signalingState === 'stable') {
+            try {
+              makingOfferRef.current = true
+              await pc.setLocalDescription()
+              if (pc.localDescription) {
+                sendSignal({
+                  type: 'voice-offer',
+                  sender: myRole,
+                  sdp: pc.localDescription,
+                })
+              }
+            } catch {
+              // ignore
+            } finally {
+              makingOfferRef.current = false
+            }
           }
         }
       })
 
     return () => {
+      stopRelayRecorder()
+      if (oppSpeakTimeoutRef.current) {
+        window.clearTimeout(oppSpeakTimeoutRef.current)
+      }
+      try {
+        pc.close()
+      } catch {
+        // ignore
+      }
+      pcRef.current = null
+      senderRef.current = null
+      p2pConnectedRef.current = false
       void sb.removeChannel(channel)
       channelRef.current = null
     }
   }, [
-    closePeerConnection,
-    createPeerConnection,
     enabled,
-    flushPendingCandidates,
-    initiateOffer,
+    flushCandidates,
     myRole,
+    playNextIncomingChunk,
     roomId,
     sendSignal,
+    startRelayRecorder,
+    stopRelayRecorder,
   ])
 
-  const leaveVoice = useCallback(() => {
-    if (voiceJoinedRef.current) {
-      sendSignal({ type: 'voice-left', sender: myRole })
-    }
-    voiceJoinedRef.current = false
-    setVoiceJoined(false)
-    setIsMuted(false)
-    setIsSpeaking(false)
-    setIsConnecting(false)
-    closePeerConnection()
-
-    if (localStreamRef.current) {
-      for (const track of localStreamRef.current.getTracks()) {
-        track.stop()
-      }
-      localStreamRef.current = null
-    }
-  }, [closePeerConnection, myRole, sendSignal])
-
+  // Komponent bağlananda mikrofonu tam söndür
   useEffect(() => {
     return () => {
-      leaveVoice()
+      stopRelayRecorder()
+      if (meterIntervalRef.current) {
+        window.clearInterval(meterIntervalRef.current)
+      }
+      if (localStreamRef.current) {
+        for (const t of localStreamRef.current.getTracks()) {
+          t.stop()
+        }
+        localStreamRef.current = null
+      }
       if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
         void audioCtxRef.current.close().catch(() => {})
       }
     }
-  }, [leaveVoice])
+  }, [stopRelayRecorder])
 
-  const joinVoice = useCallback(async () => {
-    if (!enabled) return
+  // Tək düymə: Bir dəfə bas -> Mikrofon açılır və səs gedir; yenidən bas -> Bağlanır
+  const toggleMic = useCallback(async () => {
+    if (!enabled || !myRole) return
     setVoiceError(null)
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia
-    ) {
-      setVoiceError('Bu brauzer mikrofonu dəstəkləmir.')
+    unlockPlayback()
+
+    // Açıqdırsa -> dərhal bağla
+    if (isMicOnRef.current) {
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getAudioTracks()) {
+          track.enabled = false
+        }
+      }
+      isMicOnRef.current = false
+      setIsMicOn(false)
+      setIsSpeaking(false)
+      stopRelayRecorder()
+      sendSignal({ type: 'voice-presence', sender: myRole, isMicOn: false })
       return
     }
 
+    // Bağlıdırsa -> aç və dərhal ötür
     try {
-      setIsConnecting(true)
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      })
-      localStreamRef.current = stream
-      voiceJoinedRef.current = true
-      setVoiceJoined(true)
-      setIsMuted(false)
-      startSpeakingMeter(stream, 'local')
+      let stream = localStreamRef.current
+      if (!stream || stream.getAudioTracks().every((t) => t.readyState === 'ended')) {
+        if (
+          typeof navigator === 'undefined' ||
+          !navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia
+        ) {
+          setVoiceError('Brauzer mikrofonu dəstəkləmir.')
+          return
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        })
+        localStreamRef.current = stream
+        startLocalMeter(stream)
 
-      if (!remoteAudioRef.current) {
-        const audio = document.createElement('audio')
-        audio.autoplay = true
-        audio.setAttribute('playsinline', 'true')
-        remoteAudioRef.current = audio
+        const audioTrack = stream.getAudioTracks()[0]
+        if (audioTrack && senderRef.current) {
+          await senderRef.current.replaceTrack(audioTrack)
+        }
       }
 
-      sendSignal({ type: 'voice-ready', sender: myRole })
-      if (!oppVoiceReady) {
-        setIsConnecting(false)
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = true
+      }
+
+      isMicOnRef.current = true
+      setIsMicOn(true)
+      sendSignal({ type: 'voice-presence', sender: myRole, isMicOn: true })
+
+      // Əgər P2P 3.5 saniyəyə qoşulmazsa (məs. 4G+ CGNAT), avtomatik Realtime relay-i işə sal
+      if (!p2pConnectedRef.current) {
+        if (fallbackTimerRef.current) {
+          window.clearTimeout(fallbackTimerRef.current)
+        }
+        fallbackTimerRef.current = window.setTimeout(() => {
+          if (isMicOnRef.current && !p2pConnectedRef.current) {
+            startRelayRecorder()
+          }
+        }, 3500)
       }
     } catch {
-      setIsConnecting(false)
       setVoiceError('Mikrofon icazəsi verilmədi.')
     }
-  }, [enabled, myRole, oppVoiceReady, sendSignal, startSpeakingMeter])
-
-  const toggleMute = useCallback(() => {
-    const stream = localStreamRef.current
-    if (!stream) return
-    const nextMuted = !isMuted
-    for (const track of stream.getAudioTracks()) {
-      track.enabled = !nextMuted
-    }
-    setIsMuted(nextMuted)
-    if (nextMuted) setIsSpeaking(false)
-  }, [isMuted])
-
-  const toggleOppMute = useCallback(() => {
-    setIsOppMuted((prev) => !prev)
-  }, [])
+  }, [
+    enabled,
+    myRole,
+    sendSignal,
+    startLocalMeter,
+    startRelayRecorder,
+    stopRelayRecorder,
+    unlockPlayback,
+  ])
 
   return {
-    voiceJoined,
-    isMuted,
-    isOppMuted,
+    remoteAudioRef,
+    isMicOn,
     isSpeaking,
+    isOppMicOn,
     isOppSpeaking,
-    oppVoiceReady,
-    isConnecting,
     voiceError,
-    joinVoice,
-    leaveVoice,
-    toggleMute,
-    toggleOppMute,
+    toggleMic,
   }
 }

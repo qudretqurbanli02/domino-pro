@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Check, Copy, Crown, DoorOpen, Eye, Layers, Link2, Loader2, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Send, Share2, SkipForward, Swords, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Crown, DoorOpen, Eye, Layers, Link2, Loader2, MessageCircle, Mic, MicOff, RotateCcw, Send, Share2, SkipForward, Swords, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { useFriendVoiceChat } from '../hooks/useFriendVoiceChat'
 import { supabase } from '../lib/supabase'
@@ -174,21 +174,16 @@ export function OnlineGameScreen({
 
   const [isChatOpen, setIsChatOpen] = useState(false)
   const {
-    voiceJoined,
-    isMuted: isVoiceMuted,
-    isOppMuted: isOppVoiceMuted,
+    remoteAudioRef,
+    isMicOn,
     isSpeaking: isLocalSpeaking,
+    isOppMicOn,
     isOppSpeaking,
-    oppVoiceReady,
-    isConnecting: isVoiceConnecting,
     voiceError,
-    joinVoice,
-    leaveVoice,
-    toggleMute: toggleVoiceMute,
-    toggleOppMute: toggleOppVoiceMute,
+    toggleMic,
   } = useFriendVoiceChat({
     roomId,
-    myRole: room?.host_id === user?.id ? 'host' : 'guest',
+    myRole: room && user ? (room.host_id === user.id ? 'host' : 'guest') : null,
     enabled: Boolean(room?.is_private),
   })
   const [chatInput, setChatInput] = useState('')
@@ -2422,9 +2417,9 @@ export function OnlineGameScreen({
             <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                <span>{user?.username}</span>
+                <span className="truncate">{user?.username}</span>
                 {isMyTurn && (
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
@@ -2466,75 +2461,31 @@ export function OnlineGameScreen({
             />
 
             {room.is_private && (
-              !voiceJoined ? (
-                <button
-                  type="button"
-                  onClick={() => void joinVoice()}
-                  className={`relative px-2.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
-                    oppVoiceReady
-                      ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-400/60 text-emerald-200 shadow-[0_0_14px_rgba(16,185,129,0.3)]'
-                      : 'bg-black/45 hover:bg-black/65 border-white/15 text-emerald-100'
-                  }`}
-                  title={oppVoiceReady ? 'Dostunuz səsli söhbətdədir — qoşulun' : 'Dostla səsli danışığı aç'}
-                >
-                  <Mic className={`w-4 h-4 ${oppVoiceReady ? 'text-emerald-300 animate-pulse' : 'text-emerald-300'}`} />
-                  <span className="hidden sm:inline">
-                    {oppVoiceReady ? 'Səsə Qoşul' : 'Səs'}
-                  </span>
-                  {oppVoiceReady && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#052219] animate-ping" />
-                  )}
-                </button>
-              ) : (
-                <div className="flex items-center gap-1 bg-black/55 border border-emerald-400/40 rounded-xl p-1">
-                  <button
-                    type="button"
-                    onClick={toggleVoiceMute}
-                    className={`px-2 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1 cursor-pointer transition ${
-                      isVoiceMuted
-                        ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
-                        : isLocalSpeaking
-                          ? 'bg-emerald-400 text-[#052219] shadow-[0_0_12px_rgba(52,211,153,0.65)]'
-                          : 'bg-emerald-500/20 text-emerald-200'
+              <button
+                type="button"
+                onClick={() => void toggleMic()}
+                className={`relative p-2 rounded-xl border text-xs font-extrabold flex items-center justify-center cursor-pointer transition ${
+                  isMicOn
+                    ? isLocalSpeaking
+                      ? 'bg-emerald-400 border-emerald-200 text-[#052219] shadow-[0_0_16px_rgba(52,211,153,0.75)] scale-105'
+                      : 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/45 hover:bg-black/65 border-white/15 text-rose-300/90'
+                }`}
+                title={isMicOn ? 'Mikrofon açıqdır — bağlamaq üçün toxunun' : 'Mikrofonu aç'}
+              >
+                {isMicOn ? (
+                  <Mic className="w-4 h-4" />
+                ) : (
+                  <MicOff className="w-4 h-4" />
+                )}
+                {isOppMicOn && (
+                  <span
+                    className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ring-2 ring-[#052219] ${
+                      isOppSpeaking ? 'bg-emerald-400 animate-ping' : 'bg-emerald-400'
                     }`}
-                    title={isVoiceMuted ? 'Mikrofonu aç' : 'Mikrofonu bağla'}
-                  >
-                    {isVoiceMuted ? (
-                      <MicOff className="w-3.5 h-3.5" />
-                    ) : (
-                      <Mic className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={toggleOppVoiceMute}
-                    className={`px-2 py-1 rounded-lg text-xs font-extrabold flex items-center cursor-pointer transition ${
-                      isOppVoiceMuted
-                        ? 'bg-rose-500/25 text-rose-200'
-                        : isOppSpeaking
-                          ? 'bg-amber-400 text-[#052219] animate-pulse'
-                          : 'bg-white/10 text-emerald-100'
-                    }`}
-                    title={isOppVoiceMuted ? 'Dostun səsini aç' : 'Dostun səsini səssiz et'}
-                  >
-                    {isOppVoiceMuted ? (
-                      <VolumeX className="w-3.5 h-3.5" />
-                    ) : (
-                      <Volume2 className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={leaveVoice}
-                    className="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 text-xs font-extrabold flex items-center cursor-pointer transition"
-                    title="Səsli söhbətdən çıx"
-                  >
-                    <PhoneOff className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )
+                  />
+                )}
+              </button>
             )}
 
             <button
@@ -3563,36 +3514,29 @@ export function OnlineGameScreen({
         </div>
       )}
 
-      {/* Səsli Danışıq Statusu / Xəta Bildirişi */}
-      {room.is_private && (voiceError || (voiceJoined && (isOppSpeaking || isVoiceConnecting || !oppVoiceReady))) && (
+      {/* Dostun səsini oxudan gizli audio elementi */}
+      {room.is_private && (
+        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      )}
+
+      {/* Yalnız dost danışarkən və ya mikrofon xətası olanda görünən yığcam nişan */}
+      {room.is_private && (voiceError || isOppSpeaking) && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
           <div
             className={`px-3 py-1 rounded-full text-[11px] font-extrabold backdrop-blur-md border shadow-lg flex items-center gap-1.5 ${
               voiceError
                 ? 'bg-rose-950/90 border-rose-400/50 text-rose-200'
-                : isOppSpeaking
-                  ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
-                  : 'bg-[#052219]/90 border-amber-400/35 text-amber-200'
+                : 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
                 voiceError
                   ? 'bg-rose-400'
-                  : isOppSpeaking
-                    ? 'bg-emerald-400 animate-ping'
-                    : 'bg-amber-300 animate-pulse'
+                  : 'bg-emerald-400 animate-ping'
               }`}
             />
-            <span>
-              {voiceError
-                ? voiceError
-                : isOppSpeaking
-                  ? `${oppName} danışır...`
-                  : isVoiceConnecting
-                    ? 'Səsli əlaqə qurulur...'
-                    : `${oppName} mikrofonunu açanda səs qoşulacaq`}
-            </span>
+            <span>{voiceError ? voiceError : `${oppName} danışır...`}</span>
           </div>
         </div>
       )}
