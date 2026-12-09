@@ -1193,145 +1193,134 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_50%_28%,#0e4f3c_0%,#06261d_52%,#03120e_100%)] text-slate-100 flex flex-col pb-20">
-      <header className="sticky top-0 z-30 bg-[#03130e]/85 backdrop-blur-2xl border-b border-amber-400/15 shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
-        <div className="max-w-3xl mx-auto px-3.5 pt-2.5 pb-2">
-          <div className="flex items-center justify-between gap-2">
-            {/* Sol: Oyunçu Avatarı + Tam Ad + Tam Liqa Adı + ELO */}
+      <header className="sticky top-0 z-30 bg-[#041712]/90 backdrop-blur-2xl border-b border-white/[0.08]">
+        <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2.5">
+          {/* Sol: Avatar + Ad + Liqa + ELO */}
+          <button
+            type="button"
+            onClick={() => setScreen('profile')}
+            className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer active:scale-[0.98] transition-transform"
+          >
+            <div className="shrink-0">
+              <PlayerAvatar
+                username={user?.username ?? 'Oyunçu'}
+                avatarId={user?.avatarId}
+                avatarUrl={user?.avatarUrl}
+                frameId={user?.frameId}
+                size="sm"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-black text-white tracking-tight truncate max-w-[115px] sm:max-w-[185px] group-hover:text-amber-300 transition-colors">
+                  {((user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '').length >= 2 ? user?.username : 'Oyunçu')}
+                </span>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-black text-amber-300 tabular-nums shrink-0">
+                  <Trophy className="w-2.5 h-2.5 text-amber-400" />
+                  {user?.rating ?? 1000}
+                </span>
+              </div>
+
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-emerald-200/75">
+                <span className="truncate">{myRank.title}</span>
+                <span className="text-white/20">•</span>
+                <span className="text-amber-300/90 tabular-nums">{myRank.progressPercent}%</span>
+              </div>
+            </div>
+          </button>
+
+          {/* Sağ: Qəpik + Bildiriş + Admin + Ayarlar */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setScreen('profile')}
-              className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer active:scale-[0.98] transition-transform"
+              onClick={() => setScreen('quests')}
+              title="Qəpik Balansı və Tapşırıqlar"
+              className="relative inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-100 text-xs font-black tabular-nums cursor-pointer transition active:scale-95"
             >
-              <div className="relative shrink-0">
-                <div className="absolute -inset-0.5 rounded-full bg-gradient-to-tr from-amber-400/70 via-yellow-200/30 to-emerald-400/40 blur-[2px] opacity-85 group-hover:opacity-100 transition" />
-                <div className="relative">
-                  <PlayerAvatar
-                    username={user?.username ?? 'Oyunçu'}
-                    avatarId={user?.avatarId}
-                    avatarUrl={user?.avatarUrl}
-                    frameId={user?.frameId}
-                    size="sm"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] sm:text-sm font-black text-white tracking-tight truncate max-w-[110px] sm:max-w-[185px] group-hover:text-amber-300 transition-colors">
-                    {((user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '').length >= 2 ? user?.username : 'Oyunçu')}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5 text-[11px] font-black text-amber-300 tabular-nums shrink-0">
-                    <Trophy className="w-3 h-3 text-amber-400" />
-                    {user?.rating ?? 1000}
-                  </span>
-                </div>
-
-                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-extrabold">
-                  <span className="text-amber-200/90 whitespace-nowrap">
-                    {myRank.title}
-                  </span>
-                  <span className="text-white/20">•</span>
-                  <span className="text-emerald-300/80 tabular-nums">
-                    {myRank.progressPercent}%
-                  </span>
-                </div>
-              </div>
+              <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>{economy.coins.toLocaleString()}</span>
+              <span className="w-4 h-4 rounded-full bg-amber-400 text-[#041d15] flex items-center justify-center text-[11px] font-black leading-none">
+                +
+              </span>
+              {getHasClaimableRewards() && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 ring-2 ring-[#041712] animate-ping" />
+              )}
             </button>
 
-            {/* Sağ: Qəpik Cüzdanı + Bildirişlər + Admin + Ayarlar */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setScreen('quests')}
-                title="Qəpik Balansı və Tapşırıqlar"
-                className="relative inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-gradient-to-b from-amber-400/20 to-amber-500/10 hover:from-amber-400/30 hover:to-amber-500/20 border border-amber-400/45 text-amber-100 text-xs font-black tabular-nums shadow-[0_4px_12px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.15)] cursor-pointer transition active:scale-95"
-              >
-                <span className="w-4 h-4 rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-[#041d15] flex items-center justify-center shadow-sm">
-                  <Coins className="w-2.5 h-2.5 stroke-[2.6]" />
-                </span>
-                <span>{economy.coins.toLocaleString()}</span>
-                <span className="w-4 h-4 rounded-full bg-amber-400 text-[#041d15] flex items-center justify-center text-[11px] font-black leading-none">
-                  +
-                </span>
-                {getHasClaimableRewards() && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 ring-2 ring-[#03130e] animate-ping" />
-                )}
-              </button>
+            {(() => {
+              const unreadMsgsCount = Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
+              const unreadNotifsCount = notifications.filter((n) => !n.is_read).length
+              const totalAlerts = socialData.incoming.length + unreadMsgsCount + unreadNotifsCount
 
-              {(() => {
-                const unreadMsgsCount = Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
-                const unreadNotifsCount = notifications.filter((n) => !n.is_read).length
-                const totalAlerts = socialData.incoming.length + unreadMsgsCount + unreadNotifsCount
-
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setNotificationsOpen(true)}
-                    title="Bildirişlər"
-                    className="relative w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
-                  >
-                    <Bell className="w-4 h-4 shrink-0" />
-                    {totalAlerts > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#052219] text-[9px] font-black flex items-center justify-center shadow ring-2 ring-[#03130e]">
-                        {totalAlerts > 99 ? '99+' : totalAlerts}
-                      </span>
-                    )}
-                  </button>
-                )
-              })()}
-
-              {isAdminUser(user) && (
+              return (
                 <button
                   type="button"
-                  onClick={() => setAdminOpen(true)}
-                  className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-full bg-gradient-to-b from-amber-300/25 to-amber-500/15 hover:from-amber-300/35 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
-                  title="Admin Panel"
+                  onClick={() => setNotificationsOpen(true)}
+                  title="Bildirişlər"
+                  className="relative w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
                 >
-                  <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="hidden sm:inline">Admin</span>
+                  <Bell className="w-4 h-4 shrink-0" />
+                  {totalAlerts > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#052219] text-[9px] font-black flex items-center justify-center shadow ring-2 ring-[#041712]">
+                      {totalAlerts > 99 ? '99+' : totalAlerts}
+                    </span>
+                  )}
                 </button>
-              )}
+              )
+            })()}
 
+            {isAdminUser(user) && (
               <button
                 type="button"
-                onClick={() => setScreen(screen === 'settings' ? 'home' : 'settings')}
-                title={t('settings')}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition active:scale-95 cursor-pointer ${
-                  screen === 'settings'
-                    ? 'bg-amber-400 border-amber-300 text-[#052219]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-emerald-100 hover:text-amber-300'
-                }`}
+                onClick={() => setAdminOpen(true)}
+                className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300 font-black text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
+                title="Admin Panel"
               >
-                <Settings className="w-4 h-4 shrink-0" />
+                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="hidden sm:inline">Admin</span>
               </button>
-            </div>
-          </div>
+            )}
 
-          {/* İncə ELO Proqres Zolağı */}
-          <div
-            onClick={() => setScreen('profile')}
-            title={myRank.nextTier ? `Növbəti: ${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)` : 'Maksimum liqa zirvəsi'}
-            className="mt-2 w-full h-[3px] rounded-full bg-white/[0.07] overflow-hidden cursor-pointer"
-          >
-            <div
-              className={`h-full rounded-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_8px_rgba(251,191,36,0.5)] transition-all duration-500`}
-              style={{ width: `${myRank.progressPercent}%` }}
-            />
+            <button
+              type="button"
+              onClick={() => setScreen(screen === 'settings' ? 'home' : 'settings')}
+              title={t('settings')}
+              className={`w-8 h-8 rounded-full border flex items-center justify-center transition active:scale-95 cursor-pointer ${
+                screen === 'settings'
+                  ? 'bg-amber-400 border-amber-300 text-[#052219]'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-emerald-100 hover:text-amber-300'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+            </button>
           </div>
+        </div>
+
+        {/* Başlıq altı vahid ELO proqres xətti */}
+        <div
+          onClick={() => setScreen('profile')}
+          title={myRank.nextTier ? `Növbəti: ${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)` : 'Maksimum liqa zirvəsi'}
+          className="w-full h-[2.5px] bg-white/[0.05] cursor-pointer"
+        >
+          <div
+            className={`h-full bg-gradient-to-r ${myRank.barClass} transition-all duration-500`}
+            style={{ width: `${myRank.progressPercent}%` }}
+          />
         </div>
 
         {/* Qlobal Admin Elan Lentası */}
         {adminPrivileges.globalAnnouncement && (
-          <div className="bg-gradient-to-r from-amber-500/15 via-amber-400/25 to-amber-500/15 border-t border-amber-400/30 px-3.5 py-1">
+          <div className="bg-amber-400/15 border-t border-amber-400/25 px-4 py-1.5">
             <div className="max-w-3xl mx-auto flex items-center justify-center gap-1.5 text-[11px] font-bold text-amber-200 text-center">
-              <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span className="truncate">{adminPrivileges.globalAnnouncement}</span>
             </div>
           </div>
         )}
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto flex flex-col">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 pt-3.5 pb-6">
         <AnimatePresence mode="wait">
           {screen === 'home' && (() => {
             const activeVariantObj =
@@ -1341,10 +1330,10 @@ export function App() {
               short: string
               eloHint: string
             }[] = [
-              { id: 'easy', short: 'Asan', eloHint: '+2' },
-              { id: 'medium', short: 'Orta', eloHint: '+4' },
-              { id: 'hard', short: 'Çətin', eloHint: '+7' },
-              { id: 'very-hard', short: 'Usta', eloHint: '+10' },
+              { id: 'easy', short: 'Asan', eloHint: '+2 ELO' },
+              { id: 'medium', short: 'Orta', eloHint: '+4 ELO' },
+              { id: 'hard', short: 'Çətin', eloHint: '+7 ELO' },
+              { id: 'very-hard', short: 'Usta', eloHint: '+10 ELO' },
             ]
             const currentBotTier =
               botTiers.find((b) => b.id === botDifficulty) ?? botTiers[1]
@@ -1355,219 +1344,183 @@ export function App() {
             return (
               <motion.div
                 key="home"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
-                className="flex-1 flex flex-col justify-between px-3.5 pt-2.5 pb-4 gap-3"
+                className="space-y-4"
               >
-                {/* 1. ÜST DOMİNO REJİMİ SEÇİCİSİ */}
-                <div className="flex items-center gap-1.5">
-                  <div className="flex-1 flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    {DOMINO_VARIANTS.map((variant) => {
-                      const active = dominoVariant === variant.id
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          onClick={() => setDominoVariant(variant.id)}
-                          className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#041d15] shadow-[0_4px_14px_rgba(251,191,36,0.38),inset_0_1px_0_rgba(255,255,255,0.75)]'
-                              : 'bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-emerald-100/80'
-                          }`}
-                        >
-                          {variant.shortTitle}
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVariantFilter('all')
-                      setScreen('domino-types')
-                    }}
-                    className="shrink-0 px-2.5 py-1.5 rounded-full bg-amber-400/12 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <Layers className="w-3 h-3" />
-                    <span>10</span>
-                  </button>
-                </div>
-
-                {/* 2. VIP MASA MEDALYONU & 3D DOMİNO SƏHNƏSİ */}
-                <div
-                  className={`relative flex-1 min-h-[225px] rounded-[30px] bg-gradient-to-b ${activeTable.gradient} border border-amber-400/30 shadow-[0_22px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] overflow-hidden flex flex-col justify-between p-3.5`}
-                >
-                  {/* Lüks Masa Toxuması, Qızılı Çərçivə və Mərkəzi İşıq */}
+                {/* BÖLMƏ 1: SEÇİLMİŞ OYUN NÖVÜ VƏ MASA (Vahid Konfiqurasiya Kartı) */}
+                <section className="rounded-[24px] bg-[#07261d]/95 border border-white/10 shadow-[0_16px_36px_rgba(0,0,0,0.45)] overflow-hidden">
+                  {/* Üst Hissə: Masa Örtüyü + Aktiv Qayda + 3D Domino Önizləmə */}
                   <div
-                    className="pointer-events-none absolute inset-0 opacity-[0.06]"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(#ffffff 0.75px, transparent 0.75px)',
-                      backgroundSize: '9px 9px',
-                    }}
-                  />
-                  <div className="pointer-events-none absolute inset-2.5 rounded-[22px] border border-amber-300/15" />
-                  <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full border border-amber-300/15 bg-amber-300/[0.07] blur-[1px]" />
-                  <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full bg-amber-300/15 blur-3xl" />
-                  <div className="pointer-events-none absolute inset-x-12 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/80 to-transparent" />
-
-                  {/* Üst Nəzarət Zənciri: Masa Örtüyü & Oyunçu Performansı */}
-                  <div className="relative z-10 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setScreen('customize')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 border border-amber-400/35 text-[11px] font-extrabold text-amber-200 backdrop-blur-md transition cursor-pointer"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                      <span>{activeTable.name}</span>
-                      <Palette className="w-3 h-3 text-amber-300" />
-                    </button>
-
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/45 border border-white/10 text-[11px] font-extrabold text-emerald-100 backdrop-blur-md">
-                      <span className="inline-flex items-center gap-1 text-amber-300">
-                        <Flame className="w-3 h-3 fill-amber-400/30" />
-                        <span>{user?.streak ?? 0} seriya</span>
-                      </span>
-                      <span className="text-white/20">•</span>
-                      <span>{winRate}% qələbə</span>
-                    </div>
-                  </div>
-
-                  {/* Mərkəzi 3D Domino Vitrin */}
-                  <div className="relative z-10 my-auto py-2 flex flex-col items-center text-center">
-                    <button
-                      type="button"
-                      onClick={() => setScreen('customize')}
-                      title="Masa və Daş Dizaynını Dəyiş"
-                      className="relative h-24 w-48 flex items-center justify-center group cursor-pointer select-none"
-                    >
-                      <div className="absolute w-32 h-14 rounded-full bg-black/45 blur-xl translate-y-5" />
-                      <div className="relative -rotate-[15deg] -translate-x-4 transition-transform duration-300 group-hover:-rotate-[20deg] group-hover:-translate-x-5 drop-shadow-[0_16px_22px_rgba(0,0,0,0.75)]">
-                        <DominoTile
-                          top={activeVariantObj.pipTop}
-                          bottom={activeVariantObj.pipBottom}
-                          theme={tileTheme}
-                          size="sm"
-                        />
-                      </div>
-                      <div className="relative rotate-[15deg] translate-x-4 translate-y-1 transition-transform duration-300 group-hover:rotate-[20deg] group-hover:translate-x-5 drop-shadow-[0_18px_24px_rgba(0,0,0,0.85)]">
-                        <DominoTile top={6} bottom={6} theme={tileTheme} size="sm" />
-                      </div>
-                    </button>
-
-                    {/* Oyun Növü Başlığı və Tam Qayda Xülasəsi (Kəsilmədən) */}
-                    <div className="mt-2 inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/95">
-                      <span className="w-5 h-px bg-amber-400/50" />
-                      <span>
-                        {activeVariantObj.tag} • {activeVariantObj.tilesCount}
-                      </span>
-                      <span className="w-5 h-px bg-amber-400/50" />
-                    </div>
-
-                    <h1 className="mt-1 text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-[0_3px_14px_rgba(0,0,0,0.65)]">
-                      {activeVariantObj.shortTitle}
-                    </h1>
-
-                    <p className="mt-1 text-xs font-semibold text-emerald-100/80">
-                      {activeVariantObj.set} • {activeVariantObj.players} oyunçu
-                    </p>
-                  </div>
-
-                  {/* Alt incə qızılı vurğu */}
-                  <div className="pointer-events-none relative z-10 mx-auto w-24 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
-                </div>
-
-                {/* 3. BİRBAŞA 1-TOXUNUŞLU ARENA KARTLARI */}
-                <div className="space-y-2.5">
-                  {/* Əsas Hero Kart: OBSIDIAN & LIQUID-GOLD CANLI RƏQİB */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLobbyFocusMode('quick')
-                      setLobbyError(null)
-                      setScreen('online-lobby')
-                    }}
-                    className="group relative w-full overflow-hidden rounded-[24px] bg-gradient-to-r from-[#0e4a38] via-[#0a382a] to-[#06241b] hover:from-[#125944] hover:to-[#082e23] border border-amber-400/50 p-3.5 text-left shadow-[0_14px_32px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(251,191,36,0.28)] flex items-center justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer"
+                    className={`relative bg-gradient-to-br ${activeTable.gradient} p-4 border-b border-white/10`}
                   >
-                    <div className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-400/15 blur-2xl group-hover:bg-amber-400/25 transition" />
+                    <div className="pointer-events-none absolute -right-10 -top-10 w-44 h-44 rounded-full bg-amber-300/15 blur-2xl" />
 
-                    <div className="relative flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-300/25 to-amber-500/10 border border-amber-400/45 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
+                    {/* Üst Sətir: Masa Stili & Performans */}
+                    <div className="relative flex items-center justify-between gap-2 mb-3">
+                      <button
+                        type="button"
+                        onClick={() => setScreen('customize')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/40 hover:bg-black/60 border border-white/15 text-[11px] font-bold text-amber-200 transition cursor-pointer"
+                      >
+                        <Palette className="w-3 h-3 text-amber-300" />
+                        <span>Masa: {activeTable.name}</span>
+                      </button>
+
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-black/35 border border-white/10 text-[11px] font-bold text-emerald-100/85 tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-amber-300">
+                          <Flame className="w-3 h-3" />
+                          <span>{user?.streak ?? 0}</span>
+                        </span>
+                        <span className="text-white/20">|</span>
+                        <span>{winRate}% qələbə</span>
+                      </div>
+                    </div>
+
+                    {/* Orta Sətir: Oyun Növü Məlumatı + 3D Domino Cütlüyü */}
+                    <div className="relative flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/35 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                          <span>{activeVariantObj.tag}</span>
+                          <span>•</span>
+                          <span>{activeVariantObj.tilesCount}</span>
+                        </div>
+
+                        <h1 className="mt-1.5 text-xl sm:text-2xl font-black text-white tracking-tight leading-tight">
+                          {activeVariantObj.shortTitle}
+                        </h1>
+
+                        <p className="mt-1 text-xs font-medium text-emerald-100/80 line-clamp-1">
+                          {activeVariantObj.set} • {activeVariantObj.players} oyunçu
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setScreen('customize')}
+                        title="Daş və Masa Dizaynını Dəyiş"
+                        className="relative shrink-0 w-20 h-16 flex items-center justify-center group cursor-pointer select-none"
+                      >
+                        <div className="relative -rotate-12 -translate-x-2.5 transition-transform duration-300 group-hover:-rotate-16 drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)]">
+                          <DominoTile
+                            top={activeVariantObj.pipTop}
+                            bottom={activeVariantObj.pipBottom}
+                            theme={tileTheme}
+                            size="sm"
+                          />
+                        </div>
+                        <div className="relative rotate-12 translate-x-2.5 transition-transform duration-300 group-hover:rotate-16 drop-shadow-[0_12px_16px_rgba(0,0,0,0.75)]">
+                          <DominoTile top={6} bottom={6} theme={tileTheme} size="sm" />
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Alt Hissə: Sistemli Domino Növü Seçici Zolağı */}
+                  <div className="p-2.5 bg-[#051c15] flex items-center gap-2">
+                    <div className="flex-1 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      {DOMINO_VARIANTS.map((variant) => {
+                        const active = dominoVariant === variant.id
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            onClick={() => setDominoVariant(variant.id)}
+                            className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-amber-400 text-[#041d15] shadow-sm'
+                                : 'bg-white/[0.05] hover:bg-white/[0.1] text-emerald-100/75'
+                            }`}
+                          >
+                            {variant.shortTitle}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVariantFilter('all')
+                        setScreen('domino-types')
+                      }}
+                      className="shrink-0 px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-amber-400/20 border border-white/10 text-amber-300 text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>10</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* BÖLMƏ 2: OYUN REJİMLƏRİ (3 Simmetrik, Vahid Anatomiyalı Sıra) */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="text-[11px] font-black uppercase tracking-widest text-emerald-200/70">
+                      Oyun Rejimləri
+                    </h2>
+                    <span className="text-[11px] font-bold text-amber-300/85">
+                      {activeVariantObj.shortTitle}
+                    </span>
+                  </div>
+
+                  {/* 1. Canlı Rəqib (Əsas Reytinqli Rejim) */}
+                  <div className="rounded-2xl bg-gradient-to-r from-[#0b3b2d] to-[#07261d] border border-amber-400/45 p-3.5 shadow-[0_10px_28px_rgba(0,0,0,0.35)] flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
                         <Globe className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] animate-pulse shrink-0" />
-                          <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                            Onlayn Arena • +12 ELO
+                          <span className="text-sm font-black text-white truncate">
+                            Canlı Rəqib
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-black text-emerald-300 shrink-0">
+                            +12 ELO
                           </span>
                         </div>
-                        <div className="text-base sm:text-lg font-black text-white tracking-tight leading-tight mt-0.5">
-                          Canlı Rəqib
-                        </div>
-                        <div className="text-[11px] font-semibold text-emerald-100/80 mt-0.5">
-                          1v1 Reytinqli Matç
-                        </div>
+                        <p className="text-xs font-medium text-emerald-100/75 mt-0.5 truncate">
+                          Real oyunçularla 1v1 reytinqli matç
+                        </p>
                       </div>
                     </div>
 
-                    <div className="relative shrink-0 px-4 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 text-[#041d15] font-black text-xs tracking-wide border-b-[3px] border-amber-700/85 shadow-[0_8px_20px_rgba(245,158,11,0.35),inset_0_1px_0_rgba(255,255,255,0.8)] flex items-center gap-1.5 group-hover:brightness-105 transition">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLobbyFocusMode('quick')
+                        setLobbyError(null)
+                        setScreen('online-lobby')
+                      }}
+                      className="shrink-0 h-10 px-4 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 hover:brightness-105 text-[#041d15] font-black text-xs tracking-wide border-b-2 border-amber-700/80 shadow-[0_6px_16px_rgba(245,158,11,0.3)] flex items-center gap-1.5 transition active:translate-y-[1px] cursor-pointer"
+                    >
                       <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>OYNA</span>
-                    </div>
-                  </button>
+                      <span>Oyna</span>
+                    </button>
+                  </div>
 
-                  {/* Simmetrik İki Alt Kart: Bot Arena & Dostla Otaq */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {/* Bot Arena Kartı */}
-                    <div className="rounded-[22px] bg-[#07291f]/90 backdrop-blur-xl border border-emerald-400/20 p-3 flex flex-col justify-between gap-2.5 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => setScreen('table-preview')}
-                        className="flex items-start justify-between gap-2 text-left group cursor-pointer"
-                      >
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <Cpu className="w-4 h-4 text-amber-300 shrink-0" />
-                            <span className="text-[13px] font-black text-white group-hover:text-amber-300 transition-colors">
-                              Bot Arena
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-bold text-emerald-200/70 mt-0.5">
-                            AI Məşq ({currentBotTier.eloHint} ELO)
-                          </div>
+                  {/* 2. Dostla Otaq (Özəl Matç) */}
+                  <div className="rounded-2xl bg-[#07261d]/90 border border-white/10 p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-sky-400/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+                        <UserPlus className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-black text-white truncate">
+                            Dostla Otaq
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-sky-400/15 border border-sky-400/30 text-[10px] font-black text-sky-300 shrink-0">
+                            Özəl Kod
+                          </span>
                         </div>
-
-                        <span className="w-7 h-7 rounded-xl bg-amber-400/15 group-hover:bg-amber-400 border border-amber-400/35 text-amber-300 group-hover:text-[#041d15] flex items-center justify-center transition-colors shrink-0">
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                        </span>
-                      </button>
-
-                      <div className="grid grid-cols-4 gap-1 bg-black/40 p-1 rounded-xl border border-white/[0.06]">
-                        {botTiers.map((tier) => {
-                          const active = botDifficulty === tier.id
-                          return (
-                            <button
-                              key={tier.id}
-                              type="button"
-                              onClick={() => setBotDifficulty(tier.id)}
-                              className={`py-1 rounded-lg text-[10px] font-black transition cursor-pointer ${
-                                active
-                                  ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-[#041d15] shadow-sm'
-                                  : 'text-emerald-100/65 hover:text-white'
-                              }`}
-                            >
-                              {tier.short}
-                            </button>
-                          )
-                        })}
+                        <p className="text-xs font-medium text-emerald-100/70 mt-0.5 truncate">
+                          Kod və ya linklə dostunu dəvət et
+                        </p>
                       </div>
                     </div>
 
-                    {/* Dostla Otaq Kartı */}
                     <button
                       type="button"
                       onClick={() => {
@@ -1575,33 +1528,66 @@ export function App() {
                         setLobbyError(null)
                         setScreen('online-lobby')
                       }}
-                      className="group rounded-[22px] bg-[#07291f]/90 hover:bg-[#0a3629] backdrop-blur-xl border border-sky-400/25 hover:border-sky-400/50 p-3 text-left flex flex-col justify-between gap-2.5 shadow-lg transition active:scale-[0.98] cursor-pointer"
+                      className="shrink-0 h-10 px-4 rounded-xl bg-sky-400/15 hover:bg-sky-400 hover:text-[#041922] border border-sky-400/35 text-sky-200 font-black text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <UserPlus className="w-4 h-4 text-sky-300 shrink-0" />
-                            <span className="text-[13px] font-black text-white group-hover:text-sky-200 transition-colors">
-                              Dostla Otaq
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-bold text-emerald-200/70 mt-0.5">
-                            Özəl kod və link
-                          </div>
-                        </div>
-
-                        <span className="w-7 h-7 rounded-xl bg-sky-400/15 group-hover:bg-sky-400 border border-sky-400/35 text-sky-300 group-hover:text-[#041922] flex items-center justify-center transition-colors shrink-0">
-                          <ChevronRight className="w-4 h-4" />
-                        </span>
-                      </div>
-
-                      <div className="px-2.5 py-1.5 rounded-xl bg-sky-400/12 border border-sky-400/25 text-[11px] font-extrabold text-sky-200 flex items-center justify-between">
-                        <span>Otaq Qur / Qoşul</span>
-                        <Users className="w-3.5 h-3.5 text-sky-300" />
-                      </div>
+                      <span>Otaq Qur</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                </div>
+
+                  {/* 3. Botla Məşq (Süni İntellekt Arenası + Daxili Səviyyə Seçicisi) */}
+                  <div className="rounded-2xl bg-[#07261d]/90 border border-white/10 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+                          <Cpu className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-black text-white truncate">
+                              Botla Məşq
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[10px] font-black text-amber-300 shrink-0">
+                              {currentBotTier.eloHint}
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-emerald-100/70 mt-0.5 truncate">
+                            Süni intellekt səviyyəsini seç və oyna
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setScreen('table-preview')}
+                        className="shrink-0 h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-amber-400 hover:text-[#041d15] border border-white/15 hover:border-amber-300 text-white font-black text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Başla</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 bg-black/35 p-1 rounded-xl border border-white/[0.06]">
+                      {botTiers.map((tier) => {
+                        const active = botDifficulty === tier.id
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => setBotDifficulty(tier.id)}
+                            className={`py-1.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                              active
+                                ? 'bg-amber-400 text-[#041d15] shadow-sm'
+                                : 'text-emerald-100/65 hover:text-white'
+                            }`}
+                          >
+                            {tier.short}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </section>
               </motion.div>
             )
           })()}
