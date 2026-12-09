@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Check, Copy, Layers, Link2, Loader2, MessageCircle, Send, RotateCcw, Share2, SkipForward, Trophy, Undo2, User, Volume2, VolumeX, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Crown, Eye, Layers, Link2, Loader2, MessageCircle, Send, RotateCcw, Share2, SkipForward, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { supabase } from '../lib/supabase'
 import {
@@ -109,7 +109,16 @@ export function OnlineGameScreen({
     setActiveRoomId,
     toggleSound,
     recordMatchResult,
+    isAdmin,
+    adminPrivileges,
   } = useAppStore()
+
+  const isAdminOnline = Boolean(
+    isAdmin || user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com',
+  )
+  const [onlineAdminOpen, setOnlineAdminOpen] = useState(false)
+  const [onlineMyScoreInput, setOnlineMyScoreInput] = useState('')
+  const [onlineOppScoreInput, setOnlineOppScoreInput] = useState('')
 
   const [room, setRoom] = useState<GameRoomRow | null>(null)
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
@@ -1941,7 +1950,7 @@ export function OnlineGameScreen({
                 bottom={tile.b}
                 theme={tileTheme}
                 size="sm"
-                faceDown={!gs.roundSummary}
+                faceDown={!gs.roundSummary && !(isAdminOnline && adminPrivileges.xrayOpponentTiles)}
               />
             </motion.div>
           ))}
@@ -2833,6 +2842,296 @@ export function OnlineGameScreen({
           </motion.div>
         </div>
       )}
+    
+      {/* Admin Live Online Match God-Mode Trigger */}
+      {isAdminOnline && adminPrivileges.godModeOverlay && gs && (
+        <button
+          type="button"
+          onClick={() => setOnlineAdminOpen(true)}
+          title="Admin Onlayn Müdaxilə"
+          className="fixed bottom-24 right-3 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-[#041d15] text-[11px] font-black shadow-[0_8px_22px_rgba(251,191,36,0.45)] border border-white/40 active:scale-95 cursor-pointer"
+        >
+          <Zap className="w-3.5 h-3.5 fill-current" />
+          <span>Admin</span>
+        </button>
+      )}
+
+      {/* Admin Live Online Match Intervention Modal */}
+      {isAdminOnline && onlineAdminOpen && gs && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => setOnlineAdminOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#132a24] to-[#061310] border border-amber-400/60 p-4 text-white shadow-[0_24px_60px_rgba(0,0,0,0.9)] space-y-3"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-300 flex items-center justify-center">
+                  <Crown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-amber-300">
+                    Admin Onlayn Oyun Müdaxiləsi
+                  </h3>
+                  <p className="text-[11px] text-white/70">
+                    Canlı otaq hesabı, rəqib daşları və gediş nəzarəti
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnlineAdminOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const myCurrentScore = isHost ? gs.hostScore : gs.guestScore
+              const oppCurrentScore = isHost ? gs.guestScore : gs.hostScore
+
+              const applyOnlinePatch = async (patch: Partial<OnlineGameState>) => {
+                const nextSeq = (gs.stateSeq ?? 0) + 1
+                const nextState: OnlineGameState = {
+                  ...gs,
+                  ...patch,
+                  stateSeq: nextSeq,
+                }
+                lastLocalSeqRef.current = nextSeq
+                setRoom((prev) => (prev ? { ...prev, game_state: nextState } : prev))
+                await pushGameState(roomId, nextState)
+              }
+
+              return (
+                <div className="space-y-3">
+                  {/* Sənin Xalın */}
+                  <div className="rounded-2xl bg-black/40 border border-amber-400/25 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-amber-300 uppercase">
+                        Sənin Xalın
+                      </span>
+                      <span className="text-sm font-black text-white">
+                        {myCurrentScore}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[-25, -10, 10, 25, 50].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => {
+                            const nextVal = Math.max(0, myCurrentScore + d)
+                            void applyOnlinePatch(
+                              isHost ? { hostScore: nextVal } : { guestScore: nextVal },
+                            )
+                          }}
+                          className="py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/30 border border-amber-400/35 text-[11px] font-black text-amber-200 cursor-pointer"
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="number"
+                        value={onlineMyScoreInput}
+                        onChange={(e) => setOnlineMyScoreInput(e.target.value)}
+                        placeholder="Dəqiq xal"
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const v = Number(onlineMyScoreInput)
+                          if (!Number.isNaN(v)) {
+                            const nextVal = Math.max(0, Math.round(v))
+                            void applyOnlinePatch(
+                              isHost ? { hostScore: nextVal } : { guestScore: nextVal },
+                            )
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
+                      >
+                        Təyin et
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Rəqibin Xalı */}
+                  <div className="rounded-2xl bg-black/40 border border-rose-400/25 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-rose-300 uppercase">
+                        Rəqibin Xalı
+                      </span>
+                      <span className="text-sm font-black text-white">
+                        {oppCurrentScore}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[-25, -10, 10, 25].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => {
+                            const nextVal = Math.max(0, oppCurrentScore + d)
+                            void applyOnlinePatch(
+                              isHost ? { guestScore: nextVal } : { hostScore: nextVal },
+                            )
+                          }}
+                          className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] font-black text-rose-200 cursor-pointer"
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void applyOnlinePatch(
+                            isHost ? { guestScore: 0 } : { hostScore: 0 },
+                          )
+                        }
+                        className="py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/45 text-[11px] font-black text-white cursor-pointer"
+                      >
+                        0 et
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="number"
+                        value={onlineOppScoreInput}
+                        onChange={(e) => setOnlineOppScoreInput(e.target.value)}
+                        placeholder="Rəqib xalı"
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const v = Number(onlineOppScoreInput)
+                          if (!Number.isNaN(v)) {
+                            const nextVal = Math.max(0, Math.round(v))
+                            void applyOnlinePatch(
+                              isHost ? { guestScore: nextVal } : { hostScore: nextVal },
+                            )
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-rose-400 text-[#190408] text-[11px] font-black shrink-0 cursor-pointer"
+                      >
+                        Təyin et
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Gediş və Matç Müdaxiləsi */}
+                  <div className="rounded-2xl bg-black/40 border border-emerald-400/25 p-3 space-y-2">
+                    <span className="text-[11px] font-black text-emerald-300 uppercase block">
+                      Onlayn Gediş Nəzarəti
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void applyOnlinePatch({
+                            turn: myRole,
+                            turnStartedAt: Date.now(),
+                          })
+                          setOnlineAdminOpen(false)
+                        }}
+                        className="py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[11px] font-black text-emerald-100 cursor-pointer"
+                      >
+                        Gedişi Mənə Keçir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void applyOnlinePatch(
+                            isHost ? { guestHand: [] } : { hostHand: [] },
+                          )
+                          setOnlineAdminOpen(false)
+                        }}
+                        className="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[11px] font-black text-sky-100 cursor-pointer"
+                      >
+                        Rəqib Əlini Sıfırla
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void applyOnlinePatch(
+                            isHost
+                              ? { hostScore: TARGET_MATCH_SCORE, matchOver: true }
+                              : { guestScore: TARGET_MATCH_SCORE, matchOver: true },
+                          )
+                          setOnlineAdminOpen(false)
+                        }}
+                        className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#041d15] text-xs font-black shadow cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Trophy className="w-4 h-4" />
+                        <span>Onlayn Matçı Dərhal Qazan</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Rəqib Daşları (X-Ray) */}
+                  {adminPrivileges.xrayOpponentTiles && (
+                    <div className="rounded-2xl bg-black/40 border border-purple-400/30 p-3 space-y-2">
+                      <span className="text-[11px] font-black text-purple-300 uppercase flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Rəqibin Daşları (X-Ray: {oppHand.length})</span>
+                      </span>
+                      {oppHand.length === 0 ? (
+                        <div className="text-[11px] text-white/60">Rəqibin əlində daş yoxdur.</div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {oppHand.map((t) => (
+                            <span
+                              key={t.id}
+                              className="px-2 py-1 rounded-lg bg-purple-500/20 border border-purple-400/40 text-xs font-black text-purple-100"
+                            >
+                              [{t.a}|{t.b}]
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bazar Daşları (Götürmək üçün) */}
+                  {adminPrivileges.xrayOpponentTiles && gs.bazaar.length > 0 && (
+                    <div className="rounded-2xl bg-black/40 border border-sky-400/30 p-3 space-y-2">
+                      <span className="text-[11px] font-black text-sky-300 uppercase block">
+                        Bazardakı Daşlar ({gs.bazaar.length}) — Ələ əlavə et
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {gs.bazaar.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              const nextBazaar = gs.bazaar.filter((x) => x.id !== t.id)
+                              const nextMyHand = [...myHand, t]
+                              void applyOnlinePatch(
+                                isHost
+                                  ? { bazaar: nextBazaar, hostHand: nextMyHand }
+                                  : { bazaar: nextBazaar, guestHand: nextMyHand },
+                              )
+                            }}
+                            className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/45 text-xs font-black text-sky-100 cursor-pointer"
+                          >
+                            +[{t.a}|{t.b}]
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+          </div>
+        </div>
+      )}
+
     </div>
   )
 }

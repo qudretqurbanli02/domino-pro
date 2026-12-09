@@ -4,7 +4,7 @@ import {
   LuxuryTileShowcase,
   LuxuryPreviewModal,
   type LuxuryPreviewItem,
-} from './components/LuxuryShopVisuals'
+  } from './components/LuxuryShopVisuals'
 import { AVATAR_PRESETS,
   PROFILE_FRAMES,
   type AvatarPresetId,
@@ -45,13 +45,11 @@ import {
   Lock,
   LogOut,
   Mail,
-  Megaphone,
   Palette,
   Pencil,
   Play,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings,
   Shield,
@@ -61,7 +59,6 @@ import {
   Target,
   TrendingUp,
   Trophy,
-  Unlock,
   User,
   UserCheck,
   UserPlus,
@@ -71,7 +68,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { useAppStore, formatLeaderboardName } from './store/useAppStore'
+import { useAppStore } from './store/useAppStore'
 import {
   getExtraPlayerStats,
   getPlayerRankInfo,
@@ -470,7 +467,7 @@ export function App() {
     setDominoVariant,
     toggleSound,
     economy,
-    isAdmin, setIsAdmin, adminPrivileges, updateAdminPrivileges, adminAdjustCoins, adminSetCoins, adminAdjustRating, adminSetRating, adminUnlockAllItems, adminResetStats, getHasClaimableRewards,
+    isAdmin, setIsAdmin, adminPrivileges, getHasClaimableRewards,
     unlockShopItem,
     updateUsername,
     updateEmail,
@@ -531,11 +528,6 @@ export function App() {
     text: string
   } | null>(null)
   const [adminOpen, setAdminOpen] = useState(false)
-  const [_adminCoinInput, _setAdminCoinInput] = useState('1000')
-  const [_adminRatingInput, _setAdminRatingInput] = useState('100')
-  const [_adminAnnounceInput, _setAdminAnnounceInput] = useState('')
-  const _sampleMaskedCheck = formatLeaderboardName('Admin', Boolean(isAdmin && adminPrivileges.showFullLeaderboardNames))
-  void _sampleMaskedCheck
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
     return window.localStorage.getItem('domino_haptics_enabled') !== 'false'
@@ -570,6 +562,12 @@ export function App() {
     void initAuth()
   }, [initAuth])
 
+
+  useEffect(() => {
+    if (isAdminUser(user) && !isAdmin) {
+      setIsAdmin(true)
+    }
+  }, [user, isAdmin, setIsAdmin])
 
   const loadLeaderboardData = useCallback(async () => {
     setLeaderboardLoading(true)
@@ -2491,7 +2489,9 @@ export function App() {
                           </span>
                           <div>
                             <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                              {isMe ? row.username : maskLeaderboardName(row.username)}
+                              {(isMe || (isAdminUser(user) && isAdmin && adminPrivileges.showFullLeaderboardNames))
+                                ? row.username
+                                : maskLeaderboardName(row.username)}
                               {isMe && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
                                   Siz
@@ -3884,285 +3884,7 @@ export function App() {
         </div>
       </nav>
 
-              {(adminOpen || isAdmin) && (
-              <div className="rounded-3xl bg-gradient-to-b from-[#13382c] to-[#071c15] border-2 border-amber-400/55 p-4 space-y-4 shadow-[0_18px_45px_rgba(0,0,0,0.65)]">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-2xl bg-amber-400/20 border border-amber-400/50 text-amber-300 flex items-center justify-center">
-                      <Crown className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-amber-300">
-                        Admin İmtiyazları (Tam Nəzarət)
-                      </h3>
-                      <p className="text-[11px] text-emerald-200/75">
-                        Balans, reytinq, mağaza və canlı oyuna müdaxilə
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAdmin(!isAdmin)}
-                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
-                      isAdmin
-                        ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
-                        : 'bg-rose-500/25 border-rose-400/50 text-rose-200'
-                    }`}
-                  >
-                    {isAdmin ? 'Admin: Aktiv ✓' : 'Admin: Bağlı'}
-                  </button>
-                </div>
-
-                {/* 1. Qəpik (Balans) İdarəetməsi */}
-                <div className="rounded-2xl bg-black/35 border border-amber-400/25 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                      <Coins className="w-4 h-4" />
-                      <span>Qəpik (Balans) İdarəsi</span>
-                    </span>
-                    <span className="text-sm font-black text-white">
-                      {economy.coins.toLocaleString()} Qəpik
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {[-2500, -500, 500, 2500, 10000].map((delta) => (
-                      <button
-                        key={delta}
-                        type="button"
-                        onClick={() => adminAdjustCoins(delta)}
-                        className={`py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
-                          delta > 0
-                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/35'
-                            : 'bg-rose-500/20 border-rose-400/40 text-rose-200 hover:bg-rose-500/35'
-                        }`}
-                      >
-                        {delta > 0 ? `+${delta >= 1000 ? delta / 1000 + 'K' : delta}` : delta}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      value={_adminCoinInput}
-                      onChange={(e) => _setAdminCoinInput(e.target.value)}
-                      placeholder="Məbləğ yaz..."
-                      className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const v = Number(_adminCoinInput)
-                        if (!Number.isNaN(v)) adminAdjustCoins(v)
-                      }}
-                      className="px-3 py-2 rounded-xl bg-emerald-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
-                    >
-                      +Artır
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const v = Number(_adminCoinInput)
-                        if (!Number.isNaN(v)) adminSetCoins(v)
-                      }}
-                      className="px-3 py-2 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
-                    >
-                      Təyin et
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. Reytinq / Xal və Statistika İdarəetməsi */}
-                <div className="rounded-2xl bg-black/35 border border-sky-400/25 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-sky-300 flex items-center gap-1.5">
-                      <Trophy className="w-4 h-4" />
-                      <span>Reytinq Xalı və Statistika</span>
-                    </span>
-                    <span className="text-xs font-black text-white">
-                      {'1,000'} Xal
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[-200, -50, 50, 200].map((delta) => (
-                      <button
-                        key={delta}
-                        type="button"
-                        onClick={() => adminAdjustRating(delta)}
-                        className={`py-1.5 rounded-xl text-[11px] font-black border cursor-pointer ${
-                          delta > 0
-                            ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/35'
-                            : 'bg-rose-500/20 border-rose-400/40 text-rose-200 hover:bg-rose-500/35'
-                        }`}
-                      >
-                        {delta > 0 ? `+${delta}` : delta}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      value={_adminRatingInput}
-                      onChange={(e) => _setAdminRatingInput(e.target.value)}
-                      placeholder="Reytinq xalı..."
-                      className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const v = Number(_adminRatingInput)
-                        if (!Number.isNaN(v)) adminAdjustRating(v)
-                      }}
-                      className="px-3 py-2 rounded-xl bg-sky-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
-                    >
-                      +Artır
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const v = Number(_adminRatingInput)
-                        if (!Number.isNaN(v)) adminSetRating(v)
-                      }}
-                      className="px-3 py-2 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
-                    >
-                      Təyin et
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => adminUnlockAllItems()}
-                      className="py-2 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Unlock className="w-3.5 h-3.5" />
-                      <span>Bütün Masa & Daşları Aç</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => adminResetStats()}
-                      className="py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Statistikanı Sıfırla</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3. Xüsusi Admin İmtiyazları */}
-                <div className="rounded-2xl bg-black/35 border border-purple-400/25 p-3 space-y-2">
-                  <span className="text-xs font-black text-purple-300 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Sistem & Oyun İmtiyazları</span>
-                  </span>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateAdminPrivileges({
-                          godModeOverlay: !adminPrivileges.godModeOverlay,
-                        })
-                      }
-                      className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                        adminPrivileges.godModeOverlay
-                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                          : 'bg-black/40 border-white/10 text-white/60'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5" />
-                        <span>Canlı Oyun Müdaxiləsi</span>
-                      </span>
-                      <span>{adminPrivileges.godModeOverlay ? 'Açıq' : 'Bağlı'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateAdminPrivileges({
-                          xrayOpponentTiles: !adminPrivileges.xrayOpponentTiles,
-                        })
-                      }
-                      className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer ${
-                        adminPrivileges.xrayOpponentTiles
-                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                          : 'bg-black/40 border-white/10 text-white/60'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Rəqib Daşlarını Gör (X-Ray)</span>
-                      </span>
-                      <span>{adminPrivileges.xrayOpponentTiles ? 'Açıq' : 'Bağlı'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateAdminPrivileges({
-                          showFullLeaderboardNames: !adminPrivileges.showFullLeaderboardNames,
-                        })
-                      }
-                      className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer sm:col-span-2 ${
-                        adminPrivileges.showFullLeaderboardNames
-                          ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                          : 'bg-black/40 border-white/10 text-white/60'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5" />
-                        <span>Reytinqdə Bütün Adları Tam Göstər (Yalnız Admin)</span>
-                      </span>
-                      <span>{adminPrivileges.showFullLeaderboardNames ? 'Tam Adlar' : 'Gizli'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4. Qlobal Elan Banneri */}
-                <div className="rounded-2xl bg-black/35 border border-amber-400/20 p-3 space-y-2">
-                  <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                    <Megaphone className="w-4 h-4" />
-                    <span>Bütün Oyunçulara Qlobal Elan</span>
-                  </span>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={_adminAnnounceInput}
-                      onChange={(e) => _setAdminAnnounceInput(e.target.value)}
-                      placeholder="Ana ekranda görünəcək elan mətni..."
-                      className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs font-semibold text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateAdminPrivileges({ globalAnnouncement: _adminAnnounceInput.trim() })
-                      }
-                      className="px-3 py-2 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
-                    >
-                      Yayımla
-                    </button>
-                    {adminPrivileges.globalAnnouncement && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          _setAdminAnnounceInput('')
-                          updateAdminPrivileges({ globalAnnouncement: '' })
-                        }}
-                        className="px-2.5 py-2 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-200 text-[11px] font-black shrink-0 cursor-pointer"
-                      >
-                        Sil
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-              )}
-      <LuxuryPreviewModal
+                    <LuxuryPreviewModal
         item={_luxPreviewItem}
         onClose={() => _setLuxPreviewItem(null)}
       />

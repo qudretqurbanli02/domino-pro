@@ -3,17 +3,27 @@ import { motion } from 'framer-motion'
 import {
   ArrowLeft,
   Check,
+  Coins,
   Crown,
   DoorOpen,
+  Edit3,
+  Eye,
   Globe,
   Loader2,
+  Megaphone,
   RefreshCw,
+  RotateCcw,
+  Save,
   Search,
+  ShieldCheck,
   Trophy,
+  Unlock,
   Users,
   X,
+  Zap,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useAppStore } from '../store/useAppStore'
 
 export const ADMIN_EMAIL = 'qudretqurbanli02@gmail.com'
 
@@ -29,6 +39,7 @@ interface AdminPlayerRow {
   username: string
   email?: string | null
   rating: number
+  coins: number | null
   wins: number
   losses: number
   streak: number
@@ -54,7 +65,19 @@ interface AdminPanelProps {
 }
 
 export function AdminPanel({ onClose }: AdminPanelProps) {
-  const [tab, setTab] = useState<'players' | 'rooms'>('players')
+  const {
+    user: currentUser,
+    economy,
+    isAdmin,
+    setIsAdmin,
+    adminPrivileges,
+    updateAdminPrivileges,
+    adminSetCoins,
+    adminSetRating,
+    adminUnlockAllItems,
+  } = useAppStore()
+
+  const [tab, setTab] = useState<'players' | 'rooms' | 'privileges'>('players')
   const [players, setPlayers] = useState<AdminPlayerRow[]>([])
   const [rooms, setRooms] = useState<AdminRoomRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -63,11 +86,23 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   const [roomFilter, setRoomFilter] = useState<'all' | 'active' | 'finished'>('all')
   const [notice, setNotice] = useState<string | null>(null)
 
+  // Inline edit state for any player
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
+  const [editUsername, setEditUsername] = useState('')
+  const [editRating, setEditRating] = useState('1000')
+  const [editCoins, setEditCoins] = useState('250')
+  const [editWins, setEditWins] = useState('0')
+  const [editLosses, setEditLosses] = useState('0')
+  const [editStreak, setEditStreak] = useState('0')
+  const [announceInput, setAnnounceInput] = useState(
+    adminPrivileges.globalAnnouncement ?? '',
+  )
+
   const showNotice = (msg: string) => {
     setNotice(msg)
     window.setTimeout(() => {
       setNotice((prev) => (prev === msg ? null : prev))
-    }, 2600)
+    }, 3200)
   }
 
   const loadAdminData = useCallback(async () => {
@@ -83,21 +118,33 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         .from('game_rooms')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(80),
+        .limit(100),
     ])
 
     if (profilesRes.data) {
       setPlayers(
-        profilesRes.data.map((row) => ({
-          id: String(row.id),
-          username: String(row.username ?? 'Oyunçu'),
-          email: row.email ? String(row.email) : null,
-          rating: Number(row.rating ?? 1000),
-          wins: Number(row.wins ?? 0),
-          losses: Number(row.losses ?? 0),
-          streak: Number(row.streak ?? 0),
-          updated_at: row.updated_at ? String(row.updated_at) : null,
-        })),
+        profilesRes.data.map((row) => {
+          const isSelf =
+            (currentUser?.id && String(row.id) === currentUser.id) ||
+            (row.email && String(row.email).trim().toLowerCase() === ADMIN_EMAIL)
+          const rawCoins =
+            typeof row.coins === 'number'
+              ? row.coins
+              : isSelf
+                ? economy.coins
+                : null
+          return {
+            id: String(row.id),
+            username: String(row.username ?? 'Oyunçu'),
+            email: row.email ? String(row.email) : null,
+            rating: Number(row.rating ?? 1000),
+            coins: rawCoins,
+            wins: Number(row.wins ?? 0),
+            losses: Number(row.losses ?? 0),
+            streak: Number(row.streak ?? 0),
+            updated_at: row.updated_at ? String(row.updated_at) : null,
+          }
+        }),
       )
     }
 
@@ -116,16 +163,33 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     }
 
     setLoading(false)
-  }, [])
+  }, [currentUser?.id, economy.coins])
 
   useEffect(() => {
     void loadAdminData()
   }, [loadAdminData])
 
+  const openPlayerEditor = (player: AdminPlayerRow) => {
+    if (editingPlayerId === player.id) {
+      setEditingPlayerId(null)
+      return
+    }
+    const isSelf =
+      player.id === currentUser?.id ||
+      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+    setEditingPlayerId(player.id)
+    setEditUsername(player.username)
+    setEditRating(String(player.rating))
+    setEditCoins(String(player.coins ?? (isSelf ? economy.coins : 250)))
+    setEditWins(String(player.wins))
+    setEditLosses(String(player.losses))
+    setEditStreak(String(player.streak))
+  }
+
   const handleAdjustRating = async (player: AdminPlayerRow, delta: number) => {
     if (!supabase) return
     setBusyId(player.id)
-    const nextRating = Math.max(500, player.rating + delta)
+    const nextRating = Math.max(100, Math.round(player.rating + delta))
 
     const { error } = await supabase
       .from('profiles')
@@ -140,10 +204,145 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       showNotice(`Xəta: ${error.message}`)
       return
     }
+
+    const isSelf =
+      player.id === currentUser?.id ||
+      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+    if (isSelf) {
+      adminSetRating(nextRating)
+    }
+
     setPlayers((prev) =>
       prev.map((p) => (p.id === player.id ? { ...p, rating: nextRating } : p)),
     )
+    if (editingPlayerId === player.id) setEditRating(String(nextRating))
     showNotice(`${player.username} ELO yeniləndi: ${nextRating}`)
+  }
+
+  const handleAdjustCoins = async (player: AdminPlayerRow, delta: number) => {
+    if (!supabase) return
+    setBusyId(player.id)
+    const isSelf =
+      player.id === currentUser?.id ||
+      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+    const currentCoins = player.coins ?? (isSelf ? economy.coins : 250)
+    const nextCoins = Math.max(0, Math.round(currentCoins + delta))
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        coins: nextCoins,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', player.id)
+
+    setBusyId(null)
+
+    if (isSelf) {
+      adminSetCoins(nextCoins)
+    }
+
+    if (error) {
+      if (error.message.includes('coins')) {
+        showNotice(
+          isSelf
+            ? `Öz balansınız yeniləndi (${nextCoins} qəpik). Digər oyunçular üçün Supabase-də 'coins' sütunu əlavə edin.`
+            : `Supabase 'profiles' cədvəlində 'coins' sütunu yoxdur: ALTER TABLE profiles ADD COLUMN coins integer DEFAULT 250;`,
+        )
+      } else {
+        showNotice(`Xəta: ${error.message}`)
+      }
+      return
+    }
+
+    setPlayers((prev) =>
+      prev.map((p) => (p.id === player.id ? { ...p, coins: nextCoins } : p)),
+    )
+    if (editingPlayerId === player.id) setEditCoins(String(nextCoins))
+    showNotice(`${player.username} qəpik balansı: ${nextCoins.toLocaleString()}`)
+  }
+
+  const handleSaveFullPlayerEdit = async (player: AdminPlayerRow) => {
+    if (!supabase) return
+    setBusyId(player.id)
+
+    const nextUsername = editUsername.trim() || player.username
+    const nextRating = Math.max(100, Math.round(Number(editRating) || player.rating))
+    const nextCoins = Math.max(0, Math.round(Number(editCoins) || 0))
+    const nextWins = Math.max(0, Math.round(Number(editWins) || 0))
+    const nextLosses = Math.max(0, Math.round(Number(editLosses) || 0))
+    const nextStreak = Math.max(0, Math.round(Number(editStreak) || 0))
+
+    const basePayload = {
+      username: nextUsername,
+      rating: nextRating,
+      wins: nextWins,
+      losses: nextLosses,
+      streak: nextStreak,
+      updated_at: new Date().toISOString(),
+    }
+
+    // Try with coins first, fallback without coins if column doesn't exist yet
+    let { error } = await supabase
+      .from('profiles')
+      .update({ ...basePayload, coins: nextCoins })
+      .eq('id', player.id)
+
+    let coinsSavedToDb = !error
+    if (error && error.message.includes('coins')) {
+      const retry = await supabase
+        .from('profiles')
+        .update(basePayload)
+        .eq('id', player.id)
+      error = retry.error
+      coinsSavedToDb = false
+    }
+
+    setBusyId(null)
+    if (error) {
+      showNotice(`Xəta: ${error.message}`)
+      return
+    }
+
+    const isSelf =
+      player.id === currentUser?.id ||
+      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+    if (isSelf) {
+      adminSetRating(nextRating)
+      adminSetCoins(nextCoins)
+      useAppStore.setState((s) =>
+        s.user
+          ? {
+              user: {
+                ...s.user,
+                username: nextUsername,
+                rating: nextRating,
+                wins: nextWins,
+                losses: nextLosses,
+                streak: nextStreak,
+              },
+            }
+          : s,
+      )
+    }
+
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === player.id
+          ? {
+              ...p,
+              username: nextUsername,
+              rating: nextRating,
+              coins: coinsSavedToDb || isSelf ? nextCoins : p.coins,
+              wins: nextWins,
+              losses: nextLosses,
+              streak: nextStreak,
+            }
+          : p,
+      ),
+    )
+    setEditingPlayerId(null)
+    showNotice(`${nextUsername} məlumatları tam yeniləndi!`)
   }
 
   const handleResetPlayerStats = async (player: AdminPlayerRow) => {
@@ -166,6 +365,14 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
       showNotice(`Xəta: ${error.message}`)
       return
     }
+
+    const isSelf =
+      player.id === currentUser?.id ||
+      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+    if (isSelf) {
+      adminSetRating(1000)
+    }
+
     setPlayers((prev) =>
       prev.map((p) =>
         p.id === player.id
@@ -235,7 +442,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     return players.filter(
       (p) =>
         p.username.toLowerCase().includes(q) ||
-        (p.email && p.email.toLowerCase().includes(q)),
+        (p.email && p.email.toLowerCase().includes(q)) ||
+        p.id.toLowerCase().includes(q),
     )
   }, [players, searchQuery])
 
@@ -276,7 +484,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               <div className="flex items-center gap-1.5">
                 <Crown className="w-4 h-4 text-amber-400" />
                 <h1 className="text-base font-black text-amber-300">
-                  Şəxsi Admin Panel
+                  Şəxsi Admin Panel (Tam Nəzarət)
                 </h1>
               </div>
               <p className="text-[11px] text-emerald-200/75">{ADMIN_EMAIL}</p>
@@ -294,7 +502,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto p-4 space-y-4 pb-10">
+      <main className="max-w-3xl mx-auto p-4 space-y-4 pb-12">
         {notice && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
@@ -345,8 +553,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           </div>
         </div>
 
-        {/* Bölmə Seçimi */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#041a13] border border-emerald-500/20">
+        {/* Bölmə Seçimi (3 Tab) */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-emerald-500/20">
           <button
             type="button"
             onClick={() => setTab('players')}
@@ -357,7 +565,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             }`}
           >
             <Users className="w-4 h-4" />
-            Oyunçular ({players.length})
+            <span>Oyunçular ({players.length})</span>
           </button>
 
           <button
@@ -370,11 +578,24 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
             }`}
           >
             <Globe className="w-4 h-4" />
-            Onlayn Otaqlar ({rooms.length})
+            <span>Otaqlar ({rooms.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('privileges')}
+            className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              tab === 'privileges'
+                ? 'bg-amber-400 text-[#052219]'
+                : 'text-emerald-200/75 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>İmtiyazlar</span>
           </button>
         </div>
 
-        {loading ? (
+        {loading && tab !== 'privileges' ? (
           <div className="py-12 flex justify-center">
             <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
           </div>
@@ -386,7 +607,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="İstifadəçi adı və ya Gmail ilə axtar..."
+                placeholder="Tam istifadəçi adı, Gmail və ya ID ilə axtar..."
                 className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#041a13] border border-emerald-500/25 text-sm text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -399,34 +620,46 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               <div className="space-y-2.5">
                 {filteredPlayers.map((player) => {
                   const isSelf =
+                    player.id === currentUser?.id ||
                     player.email?.trim().toLowerCase() === ADMIN_EMAIL
                   const isBusy = busyId === player.id
+                  const isEditing = editingPlayerId === player.id
+                  const displayCoins =
+                    player.coins ?? (isSelf ? economy.coins : null)
 
                   return (
                     <div
                       key={player.id}
                       className={`rounded-2xl border p-3.5 space-y-2.5 ${
                         isSelf
-                          ? 'bg-amber-400/15 border-amber-400/50'
+                          ? 'bg-amber-400/15 border-amber-400/55'
                           : 'bg-[#0b3f30]/85 border-emerald-500/20'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-extrabold text-white flex items-center gap-1.5">
-                            {player.username}
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{player.username}</span>
                             {isSelf && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] text-[10px] font-black">
-                                ADMIN
+                                ADMIN (SİZ)
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-emerald-200/75 mt-0.5">
+                          <div className="text-[11px] text-emerald-200/75 mt-0.5 truncate">
                             {player.email ?? 'E-poçt qeyd olunmayıb'}
                           </div>
-                          <div className="text-[11px] text-emerald-300/90 mt-1 font-semibold">
-                            {player.wins} qələbə • {player.losses} məğlubiyyət •
-                            Seriya: {player.streak}
+                          <div className="text-[11px] text-emerald-300/90 mt-1 font-semibold flex flex-wrap items-center gap-2">
+                            <span>
+                              {player.wins} qələbə • {player.losses} məğlubiyyət •
+                              Seriya: {player.streak}
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200 font-black">
+                              <Coins className="w-3 h-3 text-amber-300" />
+                              {displayCoins !== null
+                                ? `${displayCoins.toLocaleString()} qəpik`
+                                : '250 qəpik'}
+                            </span>
                           </div>
                         </div>
 
@@ -440,39 +673,172 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                         </div>
                       </div>
 
+                      {/* Sürətli ELO və Qəpik Müdaxiləsi */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleAdjustRating(player, 25)}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                          onClick={() => void handleAdjustRating(player, 50)}
+                          className="px-2 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
                         >
-                          +25 ELO
+                          +50 ELO
                         </button>
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleAdjustRating(player, -25)}
-                          className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                          onClick={() => void handleAdjustRating(player, -50)}
+                          className="px-2 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
                         >
-                          -25 ELO
+                          -50 ELO
                         </button>
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleResetPlayerStats(player)}
-                          className="ml-auto px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                          onClick={() => void handleAdjustCoins(player, 1000)}
+                          className="px-2 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-amber-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
                         >
-                          Sıfırla
+                          +1,000 Qəpik
                         </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleAdjustCoins(player, -500)}
+                          className="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          -500 Qəpik
+                        </button>
+
+                        <div className="ml-auto flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openPlayerEditor(player)}
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer ${
+                              isEditing
+                                ? 'bg-amber-400 text-[#052219] border-amber-300'
+                                : 'bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/40 text-sky-200'
+                            }`}
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Tam Redaktə</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleResetPlayerStats(player)}
+                            title="Statistikanı sıfırla"
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                          >
+                            Sıfırla
+                          </button>
+                        </div>
                       </div>
+
+                      {/* Genişləndirilmiş Tam Redaktə Formu */}
+                      {isEditing && (
+                        <div className="mt-2 p-3 rounded-2xl bg-black/45 border border-amber-400/40 space-y-2.5">
+                          <div className="text-[11px] font-black text-amber-300 uppercase">
+                            Oyunçu Məlumatlarına Birbaşa Müdaxilə
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-emerald-200/75 block mb-1">
+                                İstifadəçi Adı
+                              </label>
+                              <input
+                                type="text"
+                                value={editUsername}
+                                onChange={(e) => setEditUsername(e.target.value)}
+                                className="w-full px-3 py-1.5 rounded-xl bg-[#041a13] border border-white/15 text-xs font-bold text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-amber-300 block mb-1">
+                                ELO Reytinq Xalı
+                              </label>
+                              <input
+                                type="number"
+                                value={editRating}
+                                onChange={(e) => setEditRating(e.target.value)}
+                                className="w-full px-3 py-1.5 rounded-xl bg-[#041a13] border border-amber-400/35 text-xs font-bold text-amber-200"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-amber-300 block mb-1">
+                                Qəpik Balansı
+                              </label>
+                              <input
+                                type="number"
+                                value={editCoins}
+                                onChange={(e) => setEditCoins(e.target.value)}
+                                className="w-full px-3 py-1.5 rounded-xl bg-[#041a13] border border-amber-400/35 text-xs font-bold text-amber-200"
+                              />
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <div>
+                                <label className="text-[10px] font-bold text-emerald-300 block mb-1">
+                                  Qələbə
+                                </label>
+                                <input
+                                  type="number"
+                                  value={editWins}
+                                  onChange={(e) => setEditWins(e.target.value)}
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#041a13] border border-white/15 text-xs font-bold text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-bold text-rose-300 block mb-1">
+                                  Məğlub.
+                                </label>
+                                <input
+                                  type="number"
+                                  value={editLosses}
+                                  onChange={(e) => setEditLosses(e.target.value)}
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#041a13] border border-white/15 text-xs font-bold text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-bold text-sky-300 block mb-1">
+                                  Seriya
+                                </label>
+                                <input
+                                  type="number"
+                                  value={editStreak}
+                                  onChange={(e) => setEditStreak(e.target.value)}
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#041a13] border border-white/15 text-xs font-bold text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPlayerId(null)}
+                              className="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer"
+                            >
+                              Ləğv et
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleSaveFullPlayerEdit(player)}
+                              className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 text-[#052219] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>Yadda Saxla</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )
                 })}
               </div>
             )}
           </div>
-        ) : (
+        ) : tab === 'rooms' ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex gap-1.5">
@@ -589,6 +955,170 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 })}
               </div>
             )}
+          </div>
+        ) : (
+          /* 3. Xüsusi Admin İmtiyazları */
+          <div className="space-y-3">
+            <div className="rounded-2xl bg-[#0b3f30]/90 border border-amber-400/40 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-amber-300">
+                    Admin Rejimi Statusu
+                  </h3>
+                  <p className="text-[11px] text-emerald-200/75">
+                    Bütün canlı oyun və gizli reytinq imtiyazlarının aktivliyi
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAdmin(!isAdmin)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black border cursor-pointer ${
+                    isAdmin
+                      ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                      : 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                  }`}
+                >
+                  {isAdmin ? 'Aktiv ✓' : 'Bağlı'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateAdminPrivileges({
+                      xrayOpponentTiles: !adminPrivileges.xrayOpponentTiles,
+                    })
+                  }
+                  className={`p-3 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    adminPrivileges.xrayOpponentTiles
+                      ? 'bg-purple-500/20 border-purple-400/55 text-purple-100'
+                      : 'bg-black/40 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Eye className="w-4 h-4 text-purple-300" />
+                    <span>Oyun Zamanı Rəqib Daşlarını Gör (Bot &amp; Onlayn X-Ray)</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/40">
+                    {adminPrivileges.xrayOpponentTiles ? 'Açıq' : 'Bağlı'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateAdminPrivileges({
+                      godModeOverlay: !adminPrivileges.godModeOverlay,
+                    })
+                  }
+                  className={`p-3 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    adminPrivileges.godModeOverlay
+                      ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-100'
+                      : 'bg-black/40 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-amber-300" />
+                    <span>Canlı Oyun Müdaxilə Paneli (Xal, Gediş, Bazar Daşları)</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/40">
+                    {adminPrivileges.godModeOverlay ? 'Açıq' : 'Bağlı'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateAdminPrivileges({
+                      showFullLeaderboardNames:
+                        !adminPrivileges.showFullLeaderboardNames,
+                    })
+                  }
+                  className={`p-3 rounded-xl border flex items-center justify-between text-xs font-black cursor-pointer ${
+                    adminPrivileges.showFullLeaderboardNames
+                      ? 'bg-amber-400/20 border-amber-400/55 text-amber-100'
+                      : 'bg-black/40 border-white/10 text-white/60'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-amber-300" />
+                    <span>Reytinqdə Bütün Adları Tam Göstər (Yalnız Adminə)</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/40">
+                    {adminPrivileges.showFullLeaderboardNames ? 'Tam Adlar' : 'Gizli'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-white/10 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminUnlockAllItems()
+                    showNotice('Bütün VIP masalar və daş dəstləri açıldı!')
+                  }}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Unlock className="w-4 h-4" />
+                  <span>Bütün Mağaza Əşyalarını Aç</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminSetCoins(999999)
+                    showNotice('Öz qəpik balansınız 999,999 edildi!')
+                  }}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Limitsiz Qəpik (999K)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Qlobal Elan Banneri */}
+            <div className="rounded-2xl bg-[#0b3f30]/90 border border-amber-400/30 p-4 space-y-2.5">
+              <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                <Megaphone className="w-4 h-4" />
+                <span>Ana Ekranda Qlobal Elan</span>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={announceInput}
+                  onChange={(e) => setAnnounceInput(e.target.value)}
+                  placeholder="Bütün oyunçulara görünəcək elan..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#041a13] border border-white/15 text-xs font-semibold text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateAdminPrivileges({
+                      globalAnnouncement: announceInput.trim(),
+                    })
+                    showNotice('Qlobal elan yeniləndi!')
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#041d15] text-xs font-black shrink-0 cursor-pointer"
+                >
+                  Yayımla
+                </button>
+                {adminPrivileges.globalAnnouncement && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnnounceInput('')
+                      updateAdminPrivileges({ globalAnnouncement: '' })
+                      showNotice('Elan silindi')
+                    }}
+                    className="px-3 py-2 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-black shrink-0 cursor-pointer"
+                  >
+                    Sil
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </main>

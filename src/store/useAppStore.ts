@@ -322,6 +322,21 @@ function mapAuthError(rawMessage: string): string {
   return rawMessage
 }
 
+async function syncProfileCoinsSafe(userId: string, coins: number) {
+  if (!supabase) return
+  const { error } = await supabase
+    .from('profiles')
+    .update({ coins, updated_at: new Date().toISOString() })
+    .eq('id', userId)
+  if (error) {
+    // Fallback if coins column is not yet created in Supabase profiles
+    await supabase
+      .from('profiles')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', userId)
+  }
+}
+
 async function syncProfileFields(
   userId: string,
   fields: Record<string, unknown>,
@@ -875,45 +890,77 @@ export const useAppStore = create<AppState>((set, get) => ({
   adminAdjustCoins: (delta) =>
     set((state) => {
       const nextCoins = Math.max(0, Math.round(state.economy.coins + delta))
-      const nextEconomy = { ...state.economy, coins: nextCoins }
-      saveEconomyStorage(nextEconomy)
-      return { economy: nextEconomy }
+      const nextEcon = { ...state.economy, coins: nextCoins }
+      saveEconomyStorage(nextEcon)
+      if (state.user?.id && !state.user.isGuest) {
+        void syncProfileCoinsSafe(state.user.id, nextCoins)
+      }
+      return { economy: nextEcon }
     }),
   adminSetCoins: (amount) =>
     set((state) => {
       const nextCoins = Math.max(0, Math.round(amount))
-      const nextEconomy = { ...state.economy, coins: nextCoins }
-      saveEconomyStorage(nextEconomy)
-      return { economy: nextEconomy }
+      const nextEcon = { ...state.economy, coins: nextCoins }
+      saveEconomyStorage(nextEcon)
+      if (state.user?.id && !state.user.isGuest) {
+        void syncProfileCoinsSafe(state.user.id, nextCoins)
+      }
+      return { economy: nextEcon }
     }),
   adminAdjustRating: (delta) =>
     set((state) => {
-      void delta
-      return state
+      if (!state.user) return state
+      const nextRating = Math.max(100, Math.round(state.user.rating + delta))
+      const nextUser = { ...state.user, rating: nextRating }
+      if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
+      else if (state.user.id) void syncProfileFields(state.user.id, { rating: nextRating })
+      return { user: nextUser }
     }),
   adminSetRating: (value) =>
     set((state) => {
-      void value
-      return state
+      if (!state.user) return state
+      const nextRating = Math.max(100, Math.round(value))
+      const nextUser = { ...state.user, rating: nextRating }
+      if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
+      else if (state.user.id) void syncProfileFields(state.user.id, { rating: nextRating })
+      return { user: nextUser }
     }),
   adminUnlockAllItems: () =>
     set((state) => {
-      const nextEconomy = {
+      const nextEcon: EconomyState = {
         ...state.economy,
-        unlockedTables: ["emerald","dark-green","royal-blue","crimson","wood-table","obsidian","gold-empire","turquoise-palace","diamond-vip"],
-        unlockedTiles: ["ivory","classic-white","black-premium","royal-gold","walnut-wood","white-marble","cyber-neon","ruby-crystal","emerald-diamond","platinum-diamond"],
+        unlockedTables: [
+          'classic-green',
+          'royal-blue',
+          'mahogany-wood',
+          'obsidian-gold',
+          'pearl-marble',
+          'crimson-velvet',
+          'emerald-diamond',
+          'cyber-neon',
+        ],
+        unlockedTiles: [
+          'ivory-classic',
+          'midnight-obsidian',
+          'royal-gold',
+          'jade-emerald',
+          'ruby-crimson',
+          'sapphire-ice',
+          'cyber-holo',
+        ],
       }
-      saveEconomyStorage(nextEconomy)
-      return { economy: nextEconomy }
+      saveEconomyStorage(nextEcon)
+      return { economy: nextEcon }
     }),
   adminResetStats: () =>
     set((state) => {
-      const nextEconomy = {
-        ...state.economy,
-        
+      if (!state.user) return state
+      const nextUser = { ...state.user, rating: 1000, wins: 0, losses: 0, streak: 0 }
+      if (state.user.isGuest) window.localStorage.setItem(GUEST_USER_STORAGE_KEY, JSON.stringify(nextUser))
+      else if (state.user.id) {
+        void syncProfileFields(state.user.id, { rating: 1000, wins: 0, losses: 0, streak: 0 })
       }
-      saveEconomyStorage(nextEconomy)
-      return { economy: nextEconomy }
+      return { user: nextUser }
     }),
 
   getHasClaimableRewards: () => {

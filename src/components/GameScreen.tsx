@@ -186,7 +186,7 @@ function clearSavedBotMatch() {
 
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const _adminGodStore = useAppStore()
-  const _isAdminMatchUser = Boolean(_adminGodStore.isAdmin)
+  const _isAdminMatchUser = Boolean(_adminGodStore.isAdmin || _adminGodStore.user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com')
   const _adminPrivs = _adminGodStore.adminPrivileges
   const [_adminGodOpen, _setAdminGodOpen] = useState(false)
   const [_customPlayerPtsInput, _setCustomPlayerPtsInput] = useState('25')
@@ -1345,7 +1345,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 bottom={tile.b}
                 theme={tileTheme}
                 size="sm"
-                faceDown={!roundSummary}
+                faceDown={!roundSummary && !(_isAdminMatchUser && _adminPrivs.xrayOpponentTiles)}
               />
             </motion.div>
           ))}
@@ -2267,6 +2267,36 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 </div>
               )}
               
+
+              {_adminPrivs.xrayOpponentTiles && (
+                <div className="rounded-2xl bg-black/40 border border-sky-400/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-sky-300 uppercase">
+                      Bazardakı Daşlar ({bazaar.length}) — Götürmək üçün toxun
+                    </span>
+                  </div>
+                  {bazaar.length === 0 ? (
+                    <div className="text-[11px] text-white/60">Bazar boşdur.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {bazaar.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setBazaar((prev) => prev.filter((x) => x.id !== t.id))
+                            setBazaarSlots((prev) => prev.map((x) => (x?.id === t.id ? null : x)))
+                            setPlayerHand((prev) => [...prev, t])
+                          }}
+                          className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/45 text-xs font-black text-sky-100 cursor-pointer"
+                        >
+                          +[{t.a}|{t.b}]
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="rounded-2xl bg-black/40 border border-amber-400/20 p-3 flex items-center justify-between">
                 <div>
