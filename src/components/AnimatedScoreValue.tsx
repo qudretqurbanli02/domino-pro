@@ -7,6 +7,7 @@ interface AnimatedScoreValueProps {
   delayMs?: number
   durationMs?: number
   className?: string
+  showBadge?: boolean
   badgeSide?: 'left' | 'right'
   highlightColor?: string
 }
@@ -15,8 +16,9 @@ export function AnimatedScoreValue({
   value,
   initialFrom,
   delayMs = 0,
-  durationMs = 850,
+  durationMs = 900,
   className = '',
+  showBadge = true,
   badgeSide = 'right',
   highlightColor = '#fbbf24',
 }: AnimatedScoreValueProps) {
@@ -26,6 +28,11 @@ export function AnimatedScoreValue({
   const [isBumping, setIsBumping] = useState(false)
   const prevValueRef = useRef<number>(startVal)
   const badgeSeqRef = useRef(0)
+
+  useEffect(() => {
+    setDisplayValue(startVal)
+    prevValueRef.current = startVal
+  }, [startVal])
 
   useEffect(() => {
     const prev = prevValueRef.current
@@ -48,7 +55,9 @@ export function AnimatedScoreValue({
 
     const startTimer = window.setTimeout(() => {
       badgeSeqRef.current += 1
-      setDeltaBadge({ id: badgeSeqRef.current, amount: diff })
+      if (showBadge) {
+        setDeltaBadge({ id: badgeSeqRef.current, amount: diff })
+      }
       setIsBumping(true)
 
       const startTime = performance.now()
@@ -65,7 +74,7 @@ export function AnimatedScoreValue({
       rafId = window.requestAnimationFrame(step)
 
       bumpTimer = window.setTimeout(() => setIsBumping(false), durationMs + 150)
-      badgeTimer = window.setTimeout(() => setDeltaBadge(null), durationMs + 750)
+      badgeTimer = window.setTimeout(() => setDeltaBadge(null), durationMs + 700)
     }, delayMs)
 
     return () => {
@@ -74,7 +83,7 @@ export function AnimatedScoreValue({
       window.clearTimeout(bumpTimer)
       window.clearTimeout(badgeTimer)
     }
-  }, [value, delayMs, durationMs])
+  }, [value, delayMs, durationMs, showBadge])
 
   return (
     <span className="relative inline-flex items-center justify-center">
@@ -91,15 +100,20 @@ export function AnimatedScoreValue({
       </motion.span>
 
       <AnimatePresence>
-        {deltaBadge && (
+        {showBadge && deltaBadge && (
           <motion.span
             key={deltaBadge.id}
-            initial={{ opacity: 0, y: 6, scale: 0.7 }}
-            animate={{ opacity: [0, 1, 1, 0], y: [6, -12, -18, -24], scale: [0.7, 1.15, 1, 0.9] }}
+            initial={{ opacity: 0, y: 8, x: badgeSide === 'left' ? 14 : -14, scale: 0.75 }}
+            animate={{
+              opacity: [0, 1, 1, 0],
+              y: [8, -10, -16, -20],
+              x: [badgeSide === 'left' ? 14 : -14, 0, 0, 0],
+              scale: [0.75, 1.15, 1, 0.9],
+            }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 1.25, times: [0, 0.2, 0.75, 1], ease: 'easeOut' }}
-            className={`pointer-events-none absolute -top-2 ${
-              badgeSide === 'left' ? '-left-8' : '-right-8'
+            transition={{ duration: 1.15, times: [0, 0.25, 0.75, 1], ease: 'easeOut' }}
+            className={`pointer-events-none absolute -top-5 ${
+              badgeSide === 'left' ? 'left-0' : 'right-0'
             } z-30 px-1.5 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black shadow-[0_0_12px_rgba(251,191,36,0.9)] whitespace-nowrap`}
           >
             +{deltaBadge.amount}

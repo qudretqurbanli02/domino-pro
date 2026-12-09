@@ -1796,7 +1796,7 @@ export function OnlineGameScreen({
         <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
           <div className="text-center min-w-[34px]">
             <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={myScore} badgeSide="left" highlightColor="#34d399" /></div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={gs.roundSummary && showSummaryModal ? (gs.roundSummary.winner === myRole ? Math.max(0, myScore - gs.roundSummary.pointsAwarded) : myScore) : myScore} showBadge={false} highlightColor="#34d399" /></div>
           </div>
 
           <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -1848,7 +1848,7 @@ export function OnlineGameScreen({
             <div className="text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[56px]">
               {oppName.slice(0, 8)}
             </div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={oppScore} badgeSide="right" highlightColor="#fb7185" /></div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={gs.roundSummary && showSummaryModal ? (gs.roundSummary.winner === oppRole ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded) : oppScore) : oppScore} showBadge={false} highlightColor="#fb7185" /></div>
           </div>
         </div>
 
@@ -2573,8 +2573,8 @@ export function OnlineGameScreen({
                         ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
                         : myScore
                     }
-                    delayMs={350}
-                    durationMs={900}
+                    delayMs={(gs.roundSummary.reason === "domino" && gs.roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
+                    durationMs={850}
                     badgeSide="right"
                     highlightColor="#34d399"
                   />
@@ -2588,8 +2588,8 @@ export function OnlineGameScreen({
                         ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
                         : oppScore
                     }
-                    delayMs={350}
-                    durationMs={900}
+                    delayMs={(gs.roundSummary.reason === "domino" && gs.roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
+                    durationMs={850}
                     badgeSide="left"
                     highlightColor="#fb7185"
                   />

@@ -1202,7 +1202,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
           <div className="text-center min-w-[34px]">
             <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={playerScore} badgeSide="left" highlightColor="#34d399" /></div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={roundSummary && showSummaryModal ? (roundSummary.winner === "player" ? Math.max(0, playerScore - roundSummary.pointsAwarded) : playerScore) : playerScore} showBadge={false} highlightColor="#34d399" /></div>
           </div>
 
           <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -1252,7 +1252,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
           <div className="text-center min-w-[34px]">
             <div className="text-[10px] text-rose-300 font-bold leading-tight">RƏQİB</div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={opponentScore} badgeSide="right" highlightColor="#fb7185" /></div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={roundSummary && showSummaryModal ? (roundSummary.winner === "opponent" ? Math.max(0, opponentScore - roundSummary.pointsAwarded) : opponentScore) : opponentScore} showBadge={false} highlightColor="#fb7185" /></div>
           </div>
         </div>
 
@@ -1969,8 +1969,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                         ? Math.max(0, playerScore - roundSummary.pointsAwarded)
                         : playerScore
                     }
-                    delayMs={350}
-                    durationMs={900}
+                    delayMs={(roundSummary.reason === "domino" && roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
+                    durationMs={850}
                     badgeSide="right"
                     highlightColor="#34d399"
                   />
@@ -1984,8 +1984,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                         ? Math.max(0, opponentScore - roundSummary.pointsAwarded)
                         : opponentScore
                     }
-                    delayMs={350}
-                    durationMs={900}
+                    delayMs={(roundSummary.reason === "domino" && roundSummary.winner !== "draw" && loserRemainingTiles.length > 0 ? loserRemainingTiles.length * 90 + 480 : 300)}
+                    durationMs={850}
                     badgeSide="left"
                     highlightColor="#fb7185"
                   />
