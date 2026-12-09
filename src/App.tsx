@@ -1,4 +1,4 @@
-import { LuxuryLiveStagePreview, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { LuxuryLiveStagePreview, LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
 import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
 import { useCallback, useEffect, useState, useRef } from 'react'
@@ -2159,14 +2159,14 @@ export function App() {
                     <div className="grid grid-cols-2 gap-2.5">
                       {TABLE_THEMES.map((tbl, idx) => {
               const price = getTablePrice(idx)
-              const _tPrice = Number(price ?? 0)
-              const _tMeta = getLuxuryTableMeta(String(tbl.id), _tPrice)
+              const _tMeta = getLuxuryTableMeta(String(tbl.id), price)
                         const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
                         const selected = tableTheme === tbl.id
                         const isPreviewing = previewTableId === tbl.id
                         const surf = getTableSurfaceStyle(tbl.id, idx)
                         const isNewItem = ['gold-empire', 'turquoise-palace', 'diamond-vip'].includes(tbl.id)
                         const tier = getTierInfo(price, isNewItem)
+              void tier
 
                         return (
                           <div
@@ -2239,45 +2239,25 @@ export function App() {
                               )}
                             </div>
 
-                            <div>
-                              <div className="text-xs font-black text-white truncate">
-                                {tbl.name}
-                              </div>
-                              <div className="mt-1.5 flex items-center justify-between gap-1">
-                                {unlocked ? (
-                                  <span className="text-[11px] font-extrabold text-emerald-300">
-                                    {price === 0 ? 'Pulsuz' : 'Açıqdır'}
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                      <Coins className="w-3 h-3 shrink-0" />
-                                      {price.toLocaleString()}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        setShopNotice(null)
-                                        const res = unlockShopItem('table', tbl.id, price)
-                                        if (res.ok) {
-                                          setTableTheme(tbl.id)
-                                          setPreviewTableId(null)
-                                        } else {
-                                          setPreviewTableId(tbl.id)
-                                          setShopNotice(
-                                            `"${tbl.name}" üçün ${price.toLocaleString()} Qəpik lazımdır!`
-                                          )
-                                        }
-                                      }}
-                                      className="text-[10px] font-black px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#041d15] cursor-pointer"
-                                    >
-                                      Aç
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
+                            
+<div className="my-1.5 space-y-1">
+                        <LuxuryTableStage
+                          id={String(tbl.id)}
+                          price={price}
+                          onInspect={() =>
+                            _setLuxPreviewItem({
+                              kind: 'table',
+                              id: String(tbl.id),
+                              name: String(tbl.name),
+                              price,
+                            })
+                          }
+                        />
+                        <div className="text-[10px] font-bold text-amber-200/85 truncate">
+                          {_tMeta.subtitle}
+                        </div>
+                      </div>
+
                           </div>
                         )
                       })}
@@ -2300,13 +2280,13 @@ export function App() {
                     <div className="grid grid-cols-2 gap-2.5">
                       {TILE_THEMES.map((th, idx) => {
               const price = getTilePrice(idx)
-              const _dPrice = Number(price ?? 0)
-              const _dMeta = getLuxuryTileMeta(String(th.id), _dPrice)
+              const _dMeta = getLuxuryTileMeta(String(th.id), price)
                         const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
                         const selected = tileTheme === th.id
                         const isPreviewing = previewTileId === th.id
                         const isNewItem = ['ruby-crystal', 'emerald-diamond', 'platinum-diamond'].includes(th.id)
                         const tier = getTierInfo(price, isNewItem)
+              void tier
 
                         return (
                           <div
@@ -2337,63 +2317,25 @@ export function App() {
                               )}
                             </div>
 
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-center gap-1 flex-wrap">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md border text-[8px] font-black ${tier.badge}`}
-                                >
-                                  {tier.label}
-                                </span>
-                                {tier.isNew && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[8px] font-black">
-                                    YENİ
-                                  </span>
-                                )}
-                              </div>
+                            
+<div className="my-1.5 space-y-1">
+                        <LuxuryTileShowcase
+                          id={String(th.id)}
+                          price={price}
+                          onInspect={() =>
+                            _setLuxPreviewItem({
+                              kind: 'tile',
+                              id: String(th.id),
+                              name: String(th.name),
+                              price,
+                            })
+                          }
+                        />
+                        <div className="text-[10px] font-bold text-amber-200/85 truncate">
+                          {_dMeta.subtitle}
+                        </div>
+                      </div>
 
-                              <div className="text-xs font-black text-white truncate">
-                                {th.name}
-                              </div>
-
-                              <div className="pt-0.5 flex items-center justify-between gap-1">
-                                {selected && unlocked ? (
-                                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[10px] font-black">
-                                    Seçilib ✓
-                                  </span>
-                                ) : unlocked ? (
-                                  <span className="text-[11px] font-extrabold text-emerald-300">
-                                    {price === 0 ? 'Pulsuz' : 'Açıqdır'}
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
-                                      <Coins className="w-3 h-3 shrink-0" />
-                                      {price.toLocaleString()}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        setShopNotice(null)
-                                        const res = unlockShopItem('tile', th.id, price)
-                                        if (res.ok) {
-                                          setTileTheme(th.id)
-                                          setPreviewTileId(null)
-                                        } else {
-                                          setPreviewTileId(th.id)
-                                          setShopNotice(
-                                            `"${th.name}" üçün ${price.toLocaleString()} Qəpik lazımdır!`
-                                          )
-                                        }
-                                      }}
-                                      className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#041d15] cursor-pointer"
-                                    >
-                                      Aç
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
                           </div>
                         )
                       })}
