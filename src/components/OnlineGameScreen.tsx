@@ -25,6 +25,7 @@ import {
   EmojiPickerBar,
   OpponentReactionBubble,
 } from './EmojiReactionBar'
+import { calculateOpenEndsBonus, getVariantConfig, normalizeDominoVariant } from '../engine/variantRules'
 import {
   calculateHandPips,
   canPlayTile,
@@ -51,7 +52,7 @@ interface OnlineUndoFlight {
   direction: 'to-me' | 'to-opp'
 }
 
-const TARGET_MATCH_SCORE = 101
+const DEFAULT_targetMatchScore = 101
 const TURN_DURATION_SEC = 30
 
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
@@ -106,6 +107,7 @@ export function OnlineGameScreen({
   const {
     user,
     tileTheme,
+    dominoVariant,
     soundEnabled,
     setScreen,
     setActiveRoomId,
@@ -525,7 +527,10 @@ export function OnlineGameScreen({
   const isHost = room?.host_id === user?.id
   const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
   const oppRole: 'host' | 'guest' = isHost ? 'guest' : 'host'
-  const gs = room?.game_state ?? null
+  const gs = room?.status === 'waiting' ? null : (room?.game_state ?? null)
+  const activeVariant = normalizeDominoVariant(gs?.variant ?? room?.game_state?.variant ?? dominoVariant)
+  const onlineVariantCfg = useMemo(() => getVariantConfig(activeVariant), [activeVariant])
+  const targetMatchScore = onlineVariantCfg.targetScore ?? DEFAULT_targetMatchScore
 
   useEffect(() => {
     const currentReq = gs?.undoRequest ?? null
@@ -803,7 +808,7 @@ export function OnlineGameScreen({
     const didIWin = gs.closedByOpponent
       ? gs.abandonedBy === oppRole ||
         (!gs.abandonedBy && gs.roundSummary?.winner === myRole)
-      : myFinalScore >= TARGET_MATCH_SCORE
+      : myFinalScore >= targetMatchScore
     if (didIWin) playWinSound(soundEnabled)
     void recordMatchResult(didIWin)
   }, [gs, isHost, soundEnabled, recordMatchResult])
@@ -1093,21 +1098,21 @@ export function OnlineGameScreen({
 
     const nextHostScore =
       reason === 'timeout' && winner === 'host'
-        ? Math.max(baseState.hostScore, TARGET_MATCH_SCORE)
+        ? Math.max(baseState.hostScore, targetMatchScore)
         : winner === 'host'
           ? baseState.hostScore + points
           : baseState.hostScore
     const nextGuestScore =
       reason === 'timeout' && winner === 'guest'
-        ? Math.max(baseState.guestScore, TARGET_MATCH_SCORE)
+        ? Math.max(baseState.guestScore, targetMatchScore)
         : winner === 'guest'
           ? baseState.guestScore + points
           : baseState.guestScore
 
     const isMatchDone =
       reason === 'timeout' ||
-      nextHostScore >= TARGET_MATCH_SCORE ||
-      nextGuestScore >= TARGET_MATCH_SCORE
+      nextHostScore >= targetMatchScore ||
+      nextGuestScore >= targetMatchScore
 
     return {
       ...baseState,
@@ -1212,9 +1217,24 @@ export function OnlineGameScreen({
     const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
     lastLocalSeqRef.current = nextSeq
 
+    const bonusPts = calculateOpenEndsBonus(
+      activeVariant,
+      nextRoot,
+      nextLeftArm,
+      nextRightArm,
+    )
+    const nextHostScoreWithBonus = gs.hostScore + (isHost ? bonusPts : 0)
+    const nextGuestScoreWithBonus = gs.guestScore + (!isHost ? bonusPts : 0)
+    if (bonusPts > 0) {
+      showToast(`+${bonusPts} xal (${onlineVariantCfg.shortLabel})!`)
+    }
+
     let nextState: OnlineGameState = {
       ...gs,
+      variant: activeVariant,
       stateSeq: nextSeq,
+      hostScore: nextHostScoreWithBonus,
+      guestScore: nextGuestScoreWithBonus,
       hostHand: nextHostHand,
       guestHand: nextGuestHand,
       rootTile: nextRoot,
@@ -1231,7 +1251,14 @@ export function OnlineGameScreen({
       undoRequest: null,
     }
 
-    if (updatedMyHand.length === 0) {
+    if (
+      nextHostScoreWithBonus >= targetMatchScore ||
+      nextGuestScoreWithBonus >= targetMatchScore
+    ) {
+      const bonusWinner =
+        nextHostScoreWithBonus >= targetMatchScore ? 'host' : 'guest'
+      nextState = finalizeRoundState(nextState, bonusWinner, 'domino')
+    } else if (updatedMyHand.length === 0) {
       nextState = finalizeRoundState(nextState, myRole, 'domino')
     } else if (
       gs.bazaar.length === 0 &&
@@ -1404,8 +1431,19 @@ export function OnlineGameScreen({
       const nextGuestHand =
         timedOutRole === 'guest' ? activeHand : gs.guestHand
 
+      const timeoutBonusPts = chosenTile
+        ? calculateOpenEndsBonus(activeVariant, nextRoot, nextLeftArm, nextRightArm)
+        : 0
+      const nextHostScoreTimeout =
+        gs.hostScore + (timedOutRole === 'host' ? timeoutBonusPts : 0)
+      const nextGuestScoreTimeout =
+        gs.guestScore + (timedOutRole === 'guest' ? timeoutBonusPts : 0)
+
       let nextState: OnlineGameState = {
         ...gs,
+        variant: activeVariant,
+        hostScore: nextHostScoreTimeout,
+        guestScore: nextGuestScoreTimeout,
         hostHand: nextHostHand,
         guestHand: nextGuestHand,
         bazaar: activeBazaar,
@@ -1423,7 +1461,14 @@ export function OnlineGameScreen({
         undoRequest: null,
       }
 
-      if (activeHand.length === 0) {
+      if (
+        nextHostScoreTimeout >= targetMatchScore ||
+        nextGuestScoreTimeout >= targetMatchScore
+      ) {
+        const timeoutBonusWinner =
+          nextHostScoreTimeout >= targetMatchScore ? 'host' : 'guest'
+        nextState = finalizeRoundState(nextState, timeoutBonusWinner, 'domino')
+      } else if (activeHand.length === 0) {
         nextState = finalizeRoundState(nextState, timedOutRole, 'domino')
       } else if (
         activeBazaar.length === 0 &&
@@ -1700,6 +1745,7 @@ export function OnlineGameScreen({
         gs.roundNumber + 1,
         gs.hostScore,
         gs.guestScore,
+        activeVariant,
       ),
       chatMessages: gs.chatMessages ?? [],
     }
@@ -1711,7 +1757,7 @@ export function OnlineGameScreen({
     if (!room || !gs || !gs.matchOver || gs.closedByOpponent) return
 
     if (gs.rematchRequest === oppRole) {
-      const freshMatch = buildInitialOnlineGameState(1, 0, 0)
+      const freshMatch = buildInitialOnlineGameState(1, 0, 0, activeVariant)
       animatedRoundRef.current = null
       setShowSummaryModal(false)
       setRoom({ ...room, status: 'playing', game_state: freshMatch })
@@ -3449,8 +3495,8 @@ export function OnlineGameScreen({
                         onClick={() => {
                           void applyOnlinePatch(
                             isHost
-                              ? { hostScore: TARGET_MATCH_SCORE, matchOver: true }
-                              : { guestScore: TARGET_MATCH_SCORE, matchOver: true },
+                              ? { hostScore: targetMatchScore, matchOver: true }
+                              : { guestScore: targetMatchScore, matchOver: true },
                           )
                           setOnlineAdminOpen(false)
                         }}

@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
-import { dealRound } from '../engine/dominoEngine'
-import type { DominoTileData, PlacedArmTile } from '../types/domino'
+import { dealVariantRound, normalizeDominoVariant } from '../engine/variantRules'
+import type { DominoTileData, DominoVariantId, PlacedArmTile } from '../types/domino'
 
 export type ReactionEmojiId = 'laugh' | 'cool' | 'think' | 'wow' | 'clap' | 'stressed'
 
@@ -48,6 +48,7 @@ export interface OnlineRoundSummary {
 }
 
 export interface OnlineGameState {
+  variant?: DominoVariantId
   roundNumber: number
   stateSeq?: number
   hostScore: number
@@ -102,9 +103,12 @@ export function buildInitialOnlineGameState(
   roundNumber = 1,
   hostScore = 0,
   guestScore = 0,
+  variant: DominoVariantId = 'classic',
 ): OnlineGameState {
-  const dealt = dealRound()
+  const cleanVariant = normalizeDominoVariant(variant)
+  const dealt = dealVariantRound(cleanVariant)
   return {
+    variant: cleanVariant,
     roundNumber,
     hostScore,
     guestScore,
@@ -136,6 +140,7 @@ export async function createRoom(
   hostId: string,
   hostUsername: string,
   isPrivate: boolean,
+  variant: DominoVariantId = 'classic',
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
   if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
 
@@ -146,6 +151,7 @@ export async function createRoom(
     .eq('status', 'waiting')
 
   const roomCode = generateRoomCode()
+  const cleanVariant = normalizeDominoVariant(variant)
   const { data, error } = await supabase
     .from('game_rooms')
     .insert({
@@ -154,7 +160,7 @@ export async function createRoom(
       status: 'waiting',
       host_id: hostId,
       host_username: hostUsername,
-      game_state: null,
+      game_state: { variant: cleanVariant } as unknown as OnlineGameState,
     })
     .select('*')
     .single()
@@ -168,9 +174,11 @@ export async function createRoom(
 export async function findOrCreateQuickMatch(
   userId: string,
   username: string,
+  variant: DominoVariantId = 'classic',
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
   if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
 
+  const cleanVariant = normalizeDominoVariant(variant)
   const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
 
   const { data: openRooms } = await supabase
@@ -182,11 +190,16 @@ export async function findOrCreateQuickMatch(
     .neq('host_id', userId)
     .gte('created_at', fifteenMinAgo)
     .order('created_at', { ascending: true })
-    .limit(1)
+    .limit(10)
 
   if (openRooms && openRooms.length > 0) {
-    const target = openRooms[0] as GameRoomRow
-    const initialState = buildInitialOnlineGameState(1, 0, 0)
+    const typedRooms = openRooms as GameRoomRow[]
+    const exactMatch = typedRooms.find(
+      (r) => normalizeDominoVariant(r.game_state?.variant) === cleanVariant,
+    )
+    const target = exactMatch ?? typedRooms[0]
+    const roomVariant = normalizeDominoVariant(target.game_state?.variant ?? cleanVariant)
+    const initialState = buildInitialOnlineGameState(1, 0, 0, roomVariant)
 
     const { data: joined, error } = await supabase
       .from('game_rooms')
@@ -207,7 +220,7 @@ export async function findOrCreateQuickMatch(
     }
   }
 
-  return createRoom(userId, username, false)
+  return createRoom(userId, username, false, cleanVariant)
 }
 
 export async function joinRoomByCode(
@@ -241,7 +254,8 @@ export async function joinRoomByCode(
     return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
   }
 
-  const initialState = buildInitialOnlineGameState(1, 0, 0)
+  const roomVariant = normalizeDominoVariant(room.game_state?.variant)
+  const initialState = buildInitialOnlineGameState(1, 0, 0, roomVariant)
   const { data: updated, error } = await supabase
     .from('game_rooms')
     .update({
@@ -300,6 +314,7 @@ export async function closeRoom(roomId: string): Promise<void> {
     })
     .eq('id', roomId)
 }
+
 export function forfeitRoomKeepalive(
   roomId: string,
   currentState: OnlineGameState,

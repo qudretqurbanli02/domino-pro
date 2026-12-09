@@ -16,110 +16,46 @@ export interface VariantRuleConfig {
 }
 
 export const VARIANT_RULES: Record<DominoVariantId, VariantRuleConfig> = {
-  'classic-draw': {
-    id: 'classic-draw',
-    shortLabel: 'Classic Draw',
+  classic: {
+    id: 'classic',
+    shortLabel: 'Klassik',
     maxPip: 6,
     handSize: 7,
     allowBazaarDraw: true,
     targetScore: 101,
     scoreDivisor: null,
-    ruleSummary: 'Klassik 28 daşlıq domino. Gediş yoxdursa bazardan daş çəkilir.',
+    ruleSummary: '28 daşlıq standart domino. Gediş olmadıqda bazardan daş çəkilir (101 xal).',
   },
   azerbaijani: {
     id: 'azerbaijani',
-    shortLabel: 'Azərbaycan (101)',
+    shortLabel: 'Bizim 101',
     maxPip: 6,
     handSize: 7,
     allowBazaarDraw: true,
     targetScore: 101,
     scoreDivisor: null,
-    ruleSummary: '101 xala qədər milli domino. Bazardan çəkmə açıqdır.',
+    ruleSummary: 'Ənənəvi Azərbaycan 101 dominosu — rəqibin əlində qalan xalları toplayıb 101-ə çat.',
   },
-  block: {
-    id: 'block',
-    shortLabel: 'Bağlı (Block)',
-    maxPip: 6,
-    handSize: 7,
-    allowBazaarDraw: false,
-    targetScore: 101,
-    scoreDivisor: null,
-    ruleSummary: 'Bazardan daş çəkmək yoxdur! Gediş yoxdursa dərhal Pas edilir.',
-  },
-  'all-fives': {
-    id: 'all-fives',
-    shortLabel: 'All Fives (5-lik)',
+  telefon: {
+    id: 'telefon',
+    shortLabel: 'Telefon',
     maxPip: 6,
     handSize: 7,
     allowBazaarDraw: true,
     targetScore: 150,
     scoreDivisor: 5,
-    ruleSummary: 'Masanın açıq uclarının cəmi 5-ə bölünəndə dərhal xal qazanılır!',
-  },
-  russian: {
-    id: 'russian',
-    shortLabel: 'Kozel (101)',
-    maxPip: 6,
-    handSize: 7,
-    allowBazaarDraw: true,
-    targetScore: 101,
-    scoreDivisor: null,
-    ruleSummary: '101 xallıq Kozel qaydası. Əlindəki daşların cəmi az olan qazanır.',
-  },
-  'all-threes': {
-    id: 'all-threes',
-    shortLabel: 'All Threes (3-lük)',
-    maxPip: 6,
-    handSize: 7,
-    allowBazaarDraw: true,
-    targetScore: 120,
-    scoreDivisor: 3,
-    ruleSummary: 'Masanın açıq uclarının cəmi 3-ə bölünəndə dərhal xal qazanılır!',
-  },
-  'mexican-train': {
-    id: 'mexican-train',
-    shortLabel: 'Double-12 Arena',
-    maxPip: 12,
-    handSize: 10,
-    allowBazaarDraw: true,
-    targetScore: 150,
-    scoreDivisor: null,
-    ruleSummary: '91 daşlıq (0–12) böyük dəst və hərəyə 10 daş paylanır.',
-  },
-  'chicken-foot': {
-    id: 'chicken-foot',
-    shortLabel: 'Double-9 Arena',
-    maxPip: 9,
-    handSize: 9,
-    allowBazaarDraw: true,
-    targetScore: 120,
-    scoreDivisor: null,
-    ruleSummary: '55 daşlıq (0–9) orta-böyük dəst və hərəyə 9 daş paylanır.',
-  },
-  'double-9': {
-    id: 'double-9',
-    shortLabel: 'Double-9 Standard',
-    maxPip: 9,
-    handSize: 9,
-    allowBazaarDraw: true,
-    targetScore: 120,
-    scoreDivisor: null,
-    ruleSummary: '55 daşlıq (0–9) genişləndirilmiş dəst.',
-  },
-  'double-12': {
-    id: 'double-12',
-    shortLabel: 'Double-12 Pro',
-    maxPip: 12,
-    handSize: 10,
-    allowBazaarDraw: true,
-    targetScore: 150,
-    scoreDivisor: null,
-    ruleSummary: '91 daşlıq (0–12) peşəkar dəst.',
+    ruleSummary: 'Masanın açıq uclarının cəmi 5-ə bölündükdə dərhal xal qazanılır (150 xala qədər)!',
   },
 }
 
-export function getVariantConfig(variant: DominoVariantId): VariantRuleConfig {
-  return VARIANT_RULES[variant] ?? VARIANT_RULES['classic-draw']
+export function normalizeDominoVariant(raw?: string | null): DominoVariantId {
+  if (raw === 'azerbaijani') return 'azerbaijani'
+  if (raw === 'telefon' || raw === 'all-fives') return 'telefon'
+  return 'classic'
+}
+
+export function getVariantConfig(variant?: DominoVariantId | string | null): VariantRuleConfig {
+  return VARIANT_RULES[normalizeDominoVariant(variant)]
 }
 
 export function createCustomDominoSet(maxPip: number): DominoTileData[] {
@@ -141,7 +77,7 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr
 }
 
-export function dealVariantRound(variant: DominoVariantId) {
+export function dealVariantRound(variant?: DominoVariantId | string | null) {
   const cfg = getVariantConfig(variant)
   const deck = shuffleArray(createCustomDominoSet(cfg.maxPip))
 
@@ -168,11 +104,8 @@ export function dealVariantRound(variant: DominoVariantId) {
   return { playerHand, opponentHand, bazaar, starter }
 }
 
-/**
- * All Fives və All Threes üçün masanın açıq uclarının cəmindən ani xal hesablayır.
- */
 export function calculateOpenEndsBonus(
-  variant: DominoVariantId,
+  variant: DominoVariantId | string | null | undefined,
   rootTile: DominoTileData | null,
   leftArm: PlacedArmTile[],
   rightArm: PlacedArmTile[],
@@ -185,7 +118,6 @@ export function calculateOpenEndsBonus(
   if (leftArm.length === 0 && rightArm.length === 0) {
     total = rootTile.a + rootTile.b
   } else {
-    // Sol uc
     if (leftArm.length > 0) {
       const tip = leftArm[leftArm.length - 1]
       total += tip.inward === tip.outward ? tip.outward * 2 : tip.outward
@@ -193,7 +125,6 @@ export function calculateOpenEndsBonus(
       total += rootTile.a === rootTile.b ? rootTile.a * 2 : rootTile.a
     }
 
-    // Sağ uc
     if (rightArm.length > 0) {
       const tip = rightArm[rightArm.length - 1]
       total += tip.inward === tip.outward ? tip.outward * 2 : tip.outward

@@ -1152,7 +1152,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   tileTheme: 'ivory',
   tableTheme: 'emerald',
   botDifficulty: 'medium',
-  dominoVariant: 'classic-draw',
+  dominoVariant: 'classic',
   soundEnabled: true,
   activeRoomId: null,
 

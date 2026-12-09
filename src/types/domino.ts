@@ -1,4 +1,4 @@
-﻿export type LanguageCode = 'az' | 'en' | 'ru' | 'tr'
+export type LanguageCode = 'az' | 'en' | 'ru' | 'tr'
 
 export type ScreenId =
   | 'splash'
@@ -35,17 +35,7 @@ export type TableThemeId =
 
 export type BotDifficultyId = 'easy' | 'medium' | 'hard' | 'very-hard'
 
-export type DominoVariantId =
-  | 'classic-draw'
-  | 'azerbaijani'
-  | 'block'
-  | 'all-fives'
-  | 'russian'
-  | 'all-threes'
-  | 'mexican-train'
-  | 'chicken-foot'
-  | 'double-9'
-  | 'double-12'
+export type DominoVariantId = 'classic' | 'azerbaijani' | 'telefon'
 
 export interface DominoTileData {
   id: string

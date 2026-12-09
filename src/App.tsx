@@ -277,134 +277,43 @@ const DOMINO_VARIANTS: {
   pipBottom: number
 }[] = [
   {
-    id: 'azerbaijani',
-    title: 'Azərbaycan Domino (101)',
-    shortTitle: 'Azərbaycan 101',
+    id: 'classic',
+    title: 'Klassik Domino',
+    shortTitle: 'Klassik',
     set: 'Double-6 (28 daş)',
     tilesCount: '28 daş',
-    players: '2–4',
+    players: '2 oyunçu',
+    tag: 'Standart',
+    category: 'classic',
+    desc: '28 daşlıq standart domino — 101 xala qədər klassik qaydalar',
+    pipTop: 6,
+    pipBottom: 5,
+  },
+  {
+    id: 'azerbaijani',
+    title: 'Bizim 101',
+    shortTitle: 'Bizim 101',
+    set: 'Double-6 (28 daş)',
+    tilesCount: '28 daş',
+    players: '2 oyunçu',
     tag: 'Milli',
     category: 'classic',
-    desc: '101 xala qədər klassik milli qaydalar və taktiki gedışlər',
+    desc: 'Ənənəvi Azərbaycan 101 dominosu — rəqibin əlində qalan xalları topla',
     pipTop: 6,
     pipBottom: 6,
   },
   {
-    id: 'classic-draw',
-    title: 'Classic Draw Dominoes',
-    shortTitle: 'Classic Draw',
+    id: 'telefon',
+    title: 'Telefon (5-lik)',
+    shortTitle: 'Telefon',
     set: 'Double-6 (28 daş)',
     tilesCount: '28 daş',
-    players: '2–4',
-    tag: 'Populyar',
-    category: 'classic',
-    desc: 'Gedış olmadıqda bazardan daş çəkməklə ən populyar rejim',
-    pipTop: 6,
-    pipBottom: 5,
-  },
-  {
-    id: 'block',
-    title: 'Block Dominoes (Bağlı)',
-    shortTitle: 'Blok (Bağlı)',
-    set: 'Double-6 (28 daş)',
-    tilesCount: '28 daş',
-    players: '2–4',
-    tag: 'Klassik',
-    category: 'classic',
-    desc: 'Bazar yoxdur — gedış olmayanda növbə rəqibə keçir',
-    pipTop: 4,
-    pipBottom: 4,
-  },
-  {
-    id: 'all-fives',
-    title: 'All Fives (Muggins)',
-    shortTitle: 'All Fives (5-lik)',
-    set: 'Double-6 (28 daş)',
-    tilesCount: '28 daş',
-    players: '2–4',
+    players: '2 oyunçu',
     tag: 'Xallı',
     category: 'points',
-    desc: 'Açıq ucların cəmi 5-in misli olduqda dərhal xal qazan',
+    desc: 'Açıq ucların cəmi 5-ə bölündükdə dərhal xal qazan (150 xala qədər)',
     pipTop: 5,
     pipBottom: 5,
-  },
-  {
-    id: 'russian',
-    title: 'Russian Dominoes (Kozel)',
-    shortTitle: 'Kozel (Rus)',
-    set: 'Double-6 (28 daş)',
-    tilesCount: '28 daş',
-    players: '2–4',
-    tag: 'Regional',
-    category: 'classic',
-    desc: 'Sərt bloklama və xal hesabı ilə ənənəvi Kozel qaydaları',
-    pipTop: 1,
-    pipBottom: 1,
-  },
-  {
-    id: 'all-threes',
-    title: 'All Threes',
-    shortTitle: 'All Threes (3-lük)',
-    set: 'Double-6 (28 daş)',
-    tilesCount: '28 daş',
-    players: '2–4',
-    tag: 'Xallı',
-    category: 'points',
-    desc: 'Ucların cəmi 3-mə bölündükdə xal qazandıran sürətli rejim',
-    pipTop: 3,
-    pipBottom: 3,
-  },
-  {
-    id: 'double-9',
-    title: 'Double-9 Standard',
-    shortTitle: 'Double-9',
-    set: 'Double-9 (55 daş)',
-    tilesCount: '55 daş',
-    players: '2–4',
-    tag: 'Geniş',
-    category: 'large',
-    desc: '0-dan 9-a qədər 55 daşla daha uzun və dərin strategiya',
-    pipTop: 6,
-    pipBottom: 3,
-  },
-  {
-    id: 'chicken-foot',
-    title: 'Chicken Foot',
-    shortTitle: 'Chicken Foot',
-    set: 'Double-9 (55 daş)',
-    tilesCount: '55 daş',
-    players: '2–6',
-    tag: 'Böyük dəst',
-    category: 'large',
-    desc: 'Qoşa daşlar üzərində 3 istiqamətli budaqlanan oyun',
-    pipTop: 5,
-    pipBottom: 4,
-  },
-  {
-    id: 'mexican-train',
-    title: 'Mexican Train',
-    shortTitle: 'Mexican Train',
-    set: 'Double-12 (91 daş)',
-    tilesCount: '91 daş',
-    players: '2–8',
-    tag: 'Böyük dəst',
-    category: 'large',
-    desc: '91 daşlı böyük dəstdə şəxsi və ortaq qatar xətləri',
-    pipTop: 6,
-    pipBottom: 4,
-  },
-  {
-    id: 'double-12',
-    title: 'Double-12 Pro',
-    shortTitle: 'Double-12 Pro',
-    set: 'Double-12 (91 daş)',
-    tilesCount: '91 daş',
-    players: '2–6',
-    tag: 'Pro',
-    category: 'large',
-    desc: 'Peşəkarlar üçün 91 daşlı maksimum miqyaslı marafon',
-    pipTop: 6,
-    pipBottom: 2,
   },
 ]
 
@@ -553,7 +462,7 @@ export function App() {
     })
   }
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
-  const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all')
+  const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all'); void variantFilter; void setVariantFilter
   const [lobbyFocusMode, setLobbyFocusMode] = useState<'quick' | 'private'>('quick')
   const [launchFlow, setLaunchFlow] = useState<{ mode: 'bot' | 'online' | 'private'; step: 'difficulty' | 'variant' } | null>(null)
   const myRank = getPlayerRankInfo(user?.rating)
@@ -693,7 +602,7 @@ export function App() {
     if (!user || user.isGuest || !user.id) return
     setLobbyError(null)
     setLobbyBusy(true)
-    const res = await findOrCreateQuickMatch(user.id, user.username)
+    const res = await findOrCreateQuickMatch(user.id, user.username, dominoVariant)
     setLobbyBusy(false)
     if (res.error || !res.room) {
       setLobbyError(res.error ?? 'Otaq tapılmadı.')
@@ -744,7 +653,7 @@ export function App() {
     if (!user || user.isGuest || !user.id) return
     setLobbyError(null)
     setLobbyBusy(true)
-    const res = await createRoom(user.id, user.username, true)
+    const res = await createRoom(user.id, user.username, true, dominoVariant)
     setLobbyBusy(false)
     if (res.error || !res.room) {
       setLobbyError(res.error ?? 'Otaq yaradılmadı.')
@@ -1344,11 +1253,7 @@ export function App() {
             const winRate =
               totalGames > 0 ? Math.round(((user?.wins ?? 0) / totalGames) * 100) : 0
 
-            const filteredVariants =
-              variantFilter === 'all'
-                ? DOMINO_VARIANTS
-                : DOMINO_VARIANTS.filter((v) => v.category === variantFilter)
-
+            
             const handleSelectVariant = (variantId: typeof dominoVariant) => {
               const mode = launchFlow?.mode ?? 'online'
               setDominoVariant(variantId)
@@ -1507,34 +1412,9 @@ export function App() {
                         <Layers className="w-7 h-7 text-amber-300/80 shrink-0 hidden sm:block" />
                       </div>
 
-                      {/* Kateqoriya Filtrləri */}
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        {(
-                          [
-                            { id: 'all', label: 'Hamısı (10)' },
-                            { id: 'classic', label: 'Klassik' },
-                            { id: 'points', label: 'Xallı' },
-                            { id: 'large', label: 'Böyük dəst' },
-                          ] as const
-                        ).map((cat) => (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setVariantFilter(cat.id)}
-                            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
-                              variantFilter === cat.id
-                                ? 'bg-amber-400 text-[#041d15]'
-                                : 'bg-white/[0.06] hover:bg-white/[0.12] text-emerald-100/80'
-                            }`}
-                          >
-                            {cat.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Oyun Növləri Siyahısı */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {filteredVariants.map((variant) => {
+                      {/* Oyun Növləri Siyahısı (Klassik, Bizim 101, Telefon) */}
+                      <div className="grid grid-cols-1 gap-2.5">
+                        {DOMINO_VARIANTS.map((variant) => {
                           const isCurrent = dominoVariant === variant.id
                           return (
                             <button
@@ -1682,7 +1562,7 @@ export function App() {
                       </span>
                     </div>
                     <span className="text-[11px] font-bold text-emerald-200/65">
-                      10 oyun növü aktivdir
+                      Klassik • Bizim 101 • Telefon
                     </span>
                   </div>
 
@@ -1810,11 +1690,7 @@ export function App() {
           )}
 
           {screen === 'online-lobby' && (<motion.div key="online-lobby" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><button type="button" onClick={() => setScreen('home')} className="w-10 h-10 rounded-2xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"><ArrowLeft className="w-4 h-4" /></button><div><h2 className="text-lg font-black text-white leading-tight">{lobbyFocusMode === 'private' ? 'Dostla Oyna' : 'Canlı Onlayn Oyun'}</h2><p className="text-[11px] font-medium text-emerald-200/70">{lobbyFocusMode === 'private' ? 'Şəxsi 1v1 masa yaradın və ya kodla qoşulun' : 'Real rəqiblərlə canlı 1v1 yarışın'}</p></div></div>{lobbyFocusMode === 'private' && (<span className="px-2.5 py-1 rounded-full bg-sky-400/15 border border-sky-400/35 text-[10px] font-black uppercase tracking-wider text-sky-300 shrink-0">Şəxsi Masa</span>)}</div>{user?.isGuest ? (<div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3"><Globe className="w-10 h-10 text-amber-300 mx-auto" /><h3 className="text-base font-extrabold text-white">Onlayn oyun üçün hesab lazımdır</h3><p className="text-xs text-emerald-200/80 leading-relaxed">Qonaq rejimində yalnız botlara qarşı oynaya bilərsiniz. Real rəqiblərlə və dostlarla canlı oynamaq üçün pulsuz hesab yaradın.</p><button type="button" onClick={() => void logout()} className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer">Hesab yarat / Daxil ol</button></div>) : (<>{lobbyError && (<div className="rounded-2xl bg-rose-500/20 border border-rose-400/50 px-4 py-3 text-xs font-bold text-rose-200">{lobbyError}</div>)}{lobbyFocusMode !== 'private' && (<div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition"><div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300"><Globe className="w-6 h-6" /></div><div><div className="font-extrabold text-white">Sürətli Onlayn Rəqib Tap</div><div className="text-xs text-emerald-200/75">Hazırda gözləyən oyunçu ilə avtomatik qoşulun</div></div></div><button type="button" disabled={lobbyBusy} onClick={() => void handleStartQuickMatch()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer">{lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}<Play className="w-4 h-4 fill-current" />Rəqib Axtar və Başla</button></div>)}{lobbyFocusMode === 'private' && (() => { const selectedVariant = DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]; return (<div className="space-y-3.5"><div className="rounded-2xl bg-gradient-to-r from-[#0b3f30]/95 via-[#083024] to-[#062219] border border-amber-400/30 p-3.5 flex items-center justify-between gap-3 shadow-[0_10px_24px_rgba(0,0,0,0.28)]"><div className="flex items-center gap-3 min-w-0"><div className="shrink-0 scale-90 origin-left pointer-events-none"><DominoTile top={selectedVariant.pipTop} bottom={selectedVariant.pipBottom} theme={tileTheme} size="sm" /></div><div className="min-w-0"><div className="flex items-center gap-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-amber-300/90">Seçilmiş Qayda</span><span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[9px] font-black text-amber-300">{selectedVariant.tag}</span></div><div className="text-sm font-black text-white truncate mt-0.5">{selectedVariant.title}</div><div className="text-[11px] font-semibold text-emerald-200/75">{selectedVariant.tilesCount} • {selectedVariant.players} oyunçu</div></div></div><button type="button" onClick={() => { setLaunchFlow({ mode: 'private', step: 'variant' }); setScreen('home') }} className="px-3 py-2 rounded-xl bg-white/[0.07] hover:bg-amber-400/20 border border-white/15 hover:border-amber-400/45 text-xs font-extrabold text-amber-200 transition shrink-0 cursor-pointer">Dəyiş</button></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div className="rounded-3xl bg-gradient-to-br from-[#0d3d49]/95 via-[#082c35]/95 to-[#051b21] border border-sky-400/35 p-4.5 flex flex-col justify-between gap-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.3)]"><div className="flex items-start gap-3"><div className="w-11 h-11 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center text-sky-300 shrink-0"><Link2 className="w-5 h-5" /></div><div><div className="text-sm font-black text-white">Yeni Şəxsi Masa</div><p className="text-[11px] text-sky-100/75 mt-0.5 leading-snug">6 simvollu otaq kodu və dəvət linki yaradın (WhatsApp, Telegram və s.)</p></div></div><button type="button" disabled={lobbyBusy} onClick={() => void handleCreatePrivateRoom()} className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-[#041922] font-black text-xs shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 disabled:opacity-60 transition active:scale-[0.98] cursor-pointer">{lobbyBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}Şəxsi Otaq Yarat</button></div><form onSubmit={handleJoinByCode} className="rounded-3xl bg-gradient-to-br from-[#0b3f30]/95 via-[#083024]/95 to-[#052018] border border-amber-400/30 p-4.5 flex flex-col justify-between gap-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.3)]"><div className="flex items-start gap-3"><div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0"><DoorOpen className="w-5 h-5" /></div><div><div className="text-sm font-black text-white">Kodla Otağa Qoşul</div><p className="text-[11px] text-emerald-100/75 mt-0.5 leading-snug">Dostunuzun paylaşdığı 6 simvollu otaq kodunu daxil edin</p></div></div><div className="flex gap-2"><input type="text" maxLength={8} value={joinCodeInput} onChange={(e) => setJoinCodeInput(e.target.value.replace(/\s+/g, '').toUpperCase())} placeholder="A7K9P2" className="flex-1 min-w-0 rounded-2xl bg-[#041a13] border border-emerald-500/30 px-3.5 py-2.5 text-sm font-black tracking-[0.2em] text-amber-300 uppercase placeholder-emerald-400/35 focus:outline-none focus:border-amber-400" /><button type="submit" disabled={lobbyBusy || joinCodeInput.trim().length < 4} className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-black text-xs shadow disabled:opacity-45 transition active:scale-[0.98] cursor-pointer shrink-0">Qoşul</button></div></form></div><div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.28)]"><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0"><Users className="w-5 h-5" /></div><div className="min-w-0"><div className="flex items-center gap-2"><span className="font-black text-white text-sm">Oyundakı Dostlar</span><span className="px-2 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-[10px] font-black text-emerald-200">{socialData.friends.length}</span></div><div className="text-[11px] text-emerald-200/75 truncate">Birbaşa oyundaxili dəvət göndərin və masaya keçin</div></div></div><button type="button" onClick={() => setScreen('friends')} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/40 text-[11px] font-extrabold text-amber-200 transition shrink-0 cursor-pointer"><UserPlus className="w-3.5 h-3.5" /><span>Dost tap</span></button></div>{socialLoading && socialData.friends.length === 0 ? (<div className="py-6 flex items-center justify-center"><Loader2 className="w-5 h-5 text-amber-300 animate-spin" /></div>) : socialData.friends.length === 0 ? (<div className="rounded-2xl bg-[#052219]/85 border border-emerald-500/20 p-5 text-center space-y-3"><div className="text-xs text-emerald-200/80 leading-relaxed">Hələ əlavə edilmiş dostunuz yoxdur. Oyunçu adı ilə dost əlavə edib bir toxunuşla oyuna dəvət edə bilərsiniz.</div><button type="button" onClick={() => setScreen('friends')} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300 text-xs font-black transition cursor-pointer"><UserPlus className="w-3.5 h-3.5" />Dost Əlavə Et</button></div>) : (<div className="max-h-64 overflow-y-auto space-y-2 pr-0.5">{socialData.friends.map((friend) => { const unreadCount = unreadByFriend[friend.profile.id] ?? 0; return (<div key={friend.friendshipId} className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-[#052219]/90 hover:bg-[#072c21] border border-emerald-500/20 transition"><button type="button" onClick={() => setSelectedFriend(friend)} className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"><PlayerAvatar username={friend.profile.username} avatarId={friend.profile.avatar_id} avatarUrl={friend.profile.avatar_url} frameId={friend.profile.frame_id} size="sm" /><div className="min-w-0"><div className="text-sm font-extrabold text-white truncate">{friend.profile.username}</div><div className="text-[11px] text-amber-300/90 font-bold">{friend.profile.rating} ELO</div></div></button><div className="flex items-center gap-1.5 shrink-0"><button type="button" onClick={() => setSelectedFriend(friend)} title="Çatı aç" className="relative p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-200 hover:text-amber-300 transition cursor-pointer"><MessageCircle className="w-4 h-4" />{unreadCount > 0 && (<span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#052219] text-[9px] font-black flex items-center justify-center">{unreadCount}</span>)}</button><button type="button" disabled={lobbyBusy} onClick={() => void handleCreatePrivateRoom(friend.profile.id)} className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow disabled:opacity-50 transition active:scale-[0.98] cursor-pointer"><Swords className="w-3.5 h-3.5" />Dəvət et</button></div></div>) })}</div>)}</div></div>) })()}</>)}</motion.div>)} {screen === 'domino-types' && (() => {
-            const filteredVariants =
-              variantFilter === 'all'
-                ? DOMINO_VARIANTS
-                : DOMINO_VARIANTS.filter((v) => v.category === variantFilter)
-
+            
             return (
               <motion.div
                 key="domino-types"
@@ -1836,38 +1712,15 @@ export function App() {
                         Domino Növünü Seç
                       </h2>
                       <p className="text-[11px] text-emerald-200/65">
-                        10 fərqli domino qaydası və daş dəsti
+                        Klassik, Bizim 101 və Telefon domino rejimləri
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Kateqoriya Filtrləri */}
-                <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-[#041a13] border border-emerald-500/20">
-                  {[
-                    { id: 'all' as const, label: 'Hamısı (10)' },
-                    { id: 'classic' as const, label: 'Klassik' },
-                    { id: 'points' as const, label: 'Xallı' },
-                    { id: 'large' as const, label: '55–91 Daş' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setVariantFilter(tab.id)}
-                      className={`py-2 px-1 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
-                        variantFilter === tab.id
-                          ? 'bg-amber-400 text-[#052219] shadow'
-                          : 'text-emerald-200/75 hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Domino Növləri Kartları */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {filteredVariants.map((variant) => {
+                {/* Domino Növləri Kartları (Klassik, Bizim 101, Telefon) */}
+                <div className="grid grid-cols-1 gap-3">
+                  {DOMINO_VARIANTS.map((variant) => {
                     const active = dominoVariant === variant.id
                     return (
                       <button
