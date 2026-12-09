@@ -270,6 +270,10 @@ export function OnlineGameScreen({
     }, 2600)
   }, [])
 
+  useEffect(() => {
+    if (voiceError) showToast(voiceError)
+  }, [voiceError, showToast])
+
   const applyRoomUpdate = useCallback(
     (incoming: GameRoomRow) => {
       setRoom((prev) => {
@@ -2418,11 +2422,11 @@ export function OnlineGameScreen({
               {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+              <div className="text-xs font-bold text-white flex items-center gap-1">
                 <span className="truncate">{user?.username}</span>
                 {isMyTurn && (
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                    className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black ${
                       isLowTime
                         ? 'bg-rose-500 text-white animate-pulse'
                         : 'bg-emerald-500/25 text-emerald-300'
@@ -2432,8 +2436,9 @@ export function OnlineGameScreen({
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-amber-300">
-                {calculateHandPips(displayedMyHand)} {t('pts')} • {t('target_score')}
+              <div className="text-[10px] text-amber-300 whitespace-nowrap">
+                {calculateHandPips(displayedMyHand)} {t('pts')}
+                <span className="hidden sm:inline"> • {t('target_score')}</span>
               </div>
             </div>
           </div>
@@ -2444,13 +2449,13 @@ export function OnlineGameScreen({
                 type="button"
                 disabled={gs.undoRequest?.status === 'pending'}
                 onClick={() => void handleRequestUndo()}
-                className="px-2.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-xs font-extrabold flex items-center gap-1 disabled:opacity-60 cursor-pointer"
+                className="px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 title="Dostdan gedişi geri almaq üçün icazə istə"
               >
-                <Undo2 className="w-3.5 h-3.5" />
+                <Undo2 className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {gs.undoRequest?.status === 'pending'
-                    ? 'Gözlənilir...'
+                    ? 'Gözlə...'
                     : 'Geri al'}
                 </span>
               </button>
@@ -2464,10 +2469,10 @@ export function OnlineGameScreen({
               <button
                 type="button"
                 onClick={() => void toggleMic()}
-                className={`relative p-2 rounded-xl border text-xs font-extrabold flex items-center justify-center cursor-pointer transition ${
+                className={`relative p-1.5 sm:p-2 rounded-xl border text-xs font-extrabold flex items-center justify-center cursor-pointer transition ${
                   isMicOn
                     ? isLocalSpeaking
-                      ? 'bg-emerald-400 border-emerald-200 text-[#052219] shadow-[0_0_16px_rgba(52,211,153,0.75)] scale-105'
+                      ? 'bg-emerald-400 border-emerald-200 text-[#052219] shadow-[0_0_14px_rgba(52,211,153,0.75)]'
                       : 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-400/60 text-emerald-200'
                     : 'bg-black/45 hover:bg-black/65 border-white/15 text-rose-300/90'
                 }`}
@@ -2480,7 +2485,7 @@ export function OnlineGameScreen({
                 )}
                 {isOppMicOn && (
                   <span
-                    className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ring-2 ring-[#052219] ${
+                    className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-[#052219] ${
                       isOppSpeaking ? 'bg-emerald-400 animate-ping' : 'bg-emerald-400'
                     }`}
                   />
@@ -2495,53 +2500,55 @@ export function OnlineGameScreen({
                 setUnreadChatCount(0)
                 setIncomingChatToast(null)
               }}
-              className="relative px-2.5 py-2 rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 text-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              className="relative p-1.5 sm:px-2.5 sm:py-2 rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 text-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
               title="Rəqibə mesaj yaz"
             >
               <MessageCircle className="w-4 h-4 text-amber-300" />
               <span className="hidden sm:inline">Çat</span>
               {unreadChatCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-md animate-bounce">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-md animate-bounce">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
             </button>
 
-            {mustDrawFromBazaar && (
-              <button
-                type="button"
-                onClick={() => setIsBazaarOpen(true)}
-                className="px-3 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-black flex items-center gap-1 shadow-lg animate-bounce cursor-pointer"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                {t('draw_tile')} ({gs.bazaar.length})
-              </button>
-            )}
-
-            {isMyTurn && !playerCanMove && gs.bazaar.length === 0 && (
+            {isMyTurn && !playerCanMove && gs.bazaar.length === 0 ? (
               <button
                 type="button"
                 onClick={() => void handlePassTurn()}
-                className="px-3 py-2 rounded-xl bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+                className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-rose-500 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer whitespace-nowrap"
               >
                 <SkipForward className="w-3.5 h-3.5" />
                 {t('pass_turn')}
               </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!mustDrawFromBazaar}
+                onClick={() => {
+                  if (mustDrawFromBazaar) setIsBazaarOpen(true)
+                }}
+                className={`px-2 py-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap transition ${
+                  mustDrawFromBazaar
+                    ? 'bg-amber-400 text-[#052219] font-black shadow-lg animate-bounce cursor-pointer'
+                    : 'bg-black/40 border border-white/10 text-emerald-100'
+                }`}
+              >
+                {mustDrawFromBazaar ? (
+                  <>
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{t('draw_tile')} ({gs.bazaar.length})</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{t('bazaar')}:</span>
+                    <strong className="text-amber-300">
+                      {dealPhase === 'dealing' ? visibleBazaarCount : displayedBazaarCount}
+                    </strong>
+                  </>
+                )}
+              </button>
             )}
-
-            <button
-              type="button"
-              disabled={!mustDrawFromBazaar}
-              onClick={() => {
-                if (mustDrawFromBazaar) setIsBazaarOpen(true)
-              }}
-              className={`px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-xs text-emerald-100 ${
-                mustDrawFromBazaar ? 'hover:border-amber-400/60 cursor-pointer' : ''
-              }`}
-            >
-              {t('bazaar')}:{' '}
-              <strong className="text-amber-300">{dealPhase === 'dealing' ? visibleBazaarCount : displayedBazaarCount}</strong>
-            </button>
           </div>
         </div>
 
@@ -3519,28 +3526,6 @@ export function OnlineGameScreen({
         <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       )}
 
-      {/* Yalnız dost danışarkən və ya mikrofon xətası olanda görünən yığcam nişan */}
-      {room.is_private && (voiceError || isOppSpeaking) && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
-          <div
-            className={`px-3 py-1 rounded-full text-[11px] font-extrabold backdrop-blur-md border shadow-lg flex items-center gap-1.5 ${
-              voiceError
-                ? 'bg-rose-950/90 border-rose-400/50 text-rose-200'
-                : 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                voiceError
-                  ? 'bg-rose-400'
-                  : 'bg-emerald-400 animate-ping'
-              }`}
-            />
-            <span>{voiceError ? voiceError : `${oppName} danışır...`}</span>
           </div>
-        </div>
-      )}
-
-    </div>
   )
 }
