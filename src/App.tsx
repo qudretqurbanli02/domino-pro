@@ -1,4 +1,4 @@
-import { LuxuryLiveStagePreview, LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
 import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
 import { useCallback, useEffect, useState, useRef } from 'react'
@@ -1832,8 +1832,6 @@ export function App() {
                           <p className="text-[11px] text-emerald-100/75 leading-snug line-clamp-2">
                             {variant.desc}
                           </p>
-
-                          <LuxuryLiveStagePreview tableId={'emerald'} tileId={'classic-white'} />
                         </div>
                       </button>
                     )
@@ -1861,6 +1859,7 @@ export function App() {
                   badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35',
                   isNew,
                 }
+            void getTierInfo
               }
               if (price < 1500) {
                 return {
@@ -2013,7 +2012,7 @@ export function App() {
                 </div>
 
                 {/* Sticky Canlı Masa & Daş Səhnəsi */}
-                <div className="sticky top-0 z-20 rounded-3xl bg-[#052018]/95 backdrop-blur-md border border-amber-400/35 p-3 shadow-[0_14px_30px_rgba(0,0,0,0.65)] space-y-2.5">
+                <div className="sticky top-0 z-30 rounded-3xl bg-[#052018]/95 backdrop-blur-md border border-amber-400/45 p-3 shadow-[0_16px_34px_rgba(0,0,0,0.75)] space-y-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5" />
@@ -2024,34 +2023,55 @@ export function App() {
                     </span>
                   </div>
 
-                  <div
-                    className="relative h-32 rounded-2xl p-2 shadow-inner overflow-hidden flex items-center justify-center"
-                    style={{
-                      background: stageTableStyle.felt,
-                      border: `2.5px solid ${stageTableStyle.rail}`,
-                    }}
-                  >
-                    <div
-                      className="absolute inset-2 rounded-xl pointer-events-none opacity-50"
-                      style={{ border: `1px dashed ${stageTableStyle.accent}` }}
-                    />
+                  {(() => {
+                    const _liveTbl = getLuxuryTableMeta(stageTableObj.id, stageTablePrice)
+                    const _liveTile = getLuxuryTileMeta(stageTileObj.id, stageTilePrice)
+                    return (
+                      <div
+                        className={`relative h-32 rounded-2xl p-2 shadow-inner overflow-hidden flex items-center justify-center promax-felt-pattern ${
+                          _liveTbl.hasShimmer ? 'promax-shine-overlay' : ''
+                        }`}
+                        style={{
+                          background: _liveTbl.surfaceBg,
+                          border: `2.5px solid ${stageTableStyle.rail}`,
+                          boxShadow: _liveTbl.tableBaseShadow,
+                        }}
+                      >
+                        <div
+                          className="absolute inset-2 rounded-xl pointer-events-none opacity-65 promax-table-3d"
+                          style={{ border: `1px solid ${_liveTbl.innerBorderColor}` }}
+                        />
 
-                    <div className="relative z-10 flex items-center gap-2.5 drop-shadow-[0_12px_20px_rgba(0,0,0,0.68)]">
-                      <div className="-rotate-6 scale-90">
-                        <DominoTile top={6} bottom={6} theme={stageTileObj.id} size="md" />
-                      </div>
-                      <div className="rotate-6 scale-90">
-                        <DominoTile top={6} bottom={5} theme={stageTileObj.id} size="md" />
-                      </div>
-                    </div>
+                        <span
+                          className={`absolute top-2 left-2 z-[2] px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${_liveTbl.badgeClass}`}
+                        >
+                          {_liveTbl.badgeLabel}
+                        </span>
 
-                    {(!stageTableUnlocked || !stageTileUnlocked) && (
-                      <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-black/75 border border-amber-400/50 text-[10px] font-black text-amber-300 flex items-center gap-1">
-                        <Lock className="w-3 h-3" />
-                        <span>Sınaq Baxışı</span>
+                        <div className="relative z-[1] flex items-center gap-2.5 drop-shadow-[0_12px_20px_rgba(0,0,0,0.68)] promax-float-tile">
+                          <div className="-rotate-6 scale-90">
+                            <DominoTile top={6} bottom={6} theme={stageTileObj.id} size="md" />
+                          </div>
+                          <div className="rotate-6 scale-90">
+                            <DominoTile top={6} bottom={5} theme={stageTileObj.id} size="md" />
+                          </div>
+                        </div>
+
+                        <span
+                          className={`absolute bottom-2 left-2 z-[2] px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${_liveTile.badgeClass}`}
+                        >
+                          {_liveTile.badgeLabel}
+                        </span>
+
+                        {(!stageTableUnlocked || !stageTileUnlocked) && (
+                          <div className="absolute top-2 right-2 z-[2] px-2.5 py-0.5 rounded-full bg-black/80 border border-amber-400/50 text-[9.5px] font-black text-amber-300 flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>Sınaq Baxışı</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    )
+                  })()}
 
                   {!stageTableUnlocked && (
                     <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl bg-black/45 border border-amber-400/35">
@@ -2158,15 +2178,12 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TABLE_THEMES.map((tbl, idx) => {
-              const price = getTablePrice(idx)
-              const _tMeta = getLuxuryTableMeta(String(tbl.id), price)
+                        const price = getTablePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
                         const selected = tableTheme === tbl.id
                         const isPreviewing = previewTableId === tbl.id
-                        const surf = getTableSurfaceStyle(tbl.id, idx)
                         const isNewItem = ['gold-empire', 'turquoise-palace', 'diamond-vip'].includes(tbl.id)
-                        const tier = getTierInfo(price, isNewItem)
-              void tier
+                        const _tMeta = getLuxuryTableMeta(tbl.id, price)
 
                         return (
                           <div
@@ -2180,88 +2197,58 @@ export function App() {
                                 setPreviewTableId(tbl.id)
                               }
                             }}
-                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex flex-col justify-between gap-2.5 ${
+                            className={`relative z-0 p-2.5 rounded-3xl text-left transition cursor-pointer flex flex-col justify-between gap-2 ${_tMeta.cardClass} ${
                               selected
-                                ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
+                                ? 'ring-2 ring-amber-400'
                                 : isPreviewing
-                                  ? 'bg-[#0b3e2f] border-sky-400/80 shadow-[0_6px_18px_rgba(56,189,248,0.2)]'
-                                  : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
+                                  ? 'ring-2 ring-sky-400'
+                                  : ''
                             }`}
                           >
-                            <div
-                              className={`w-full h-18 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-inner ${_tMeta.cardClass} transition-all duration-300 hover:scale-[1.015]`}
-                              style={{
-                                background: surf.felt,
-                                border: `2px solid ${surf.rail}`,
-                              }}
-                            >
-                              <div
-                                className="absolute inset-1.5 rounded-xl pointer-events-none opacity-45"
-                                style={{ border: `1px dashed ${surf.accent}` }}
-                              />
+                            <LuxuryTableStage
+                              id={tbl.id}
+                              price={price}
+                              unlocked={unlocked}
+                              selected={selected}
+                              isNew={isNewItem}
+                              onInspect={() =>
+                                _setLuxPreviewItem({
+                                  kind: 'table',
+                                  id: tbl.id,
+                                  name: tbl.name,
+                                  price,
+                                })
+                              }
+                            />
 
-                              <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md border text-[8px] font-black backdrop-blur-sm ${tier.badge}`}
-                                >
-                                  {tier.label}
-                                </span>
-                                {tier.isNew && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#041d15] text-[8px] font-black">
-                                    YENİ
+                            <div className="px-0.5 space-y-1">
+                              <div className="text-xs font-black text-white truncate leading-tight">
+                                {tbl.name}
+                              </div>
+                              <div className="text-[10px] font-semibold text-emerald-100/75 truncate leading-tight">
+                                {_tMeta.subtitle}
+                              </div>
+
+                              <div className="pt-0.5 flex items-center justify-between gap-1">
+                                {selected && unlocked ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/45 text-[10px] font-black text-amber-300">
+                                    Seçilib ✓
+                                  </span>
+                                ) : unlocked ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-black text-emerald-300">
+                                    {price === 0 ? 'Pulsuz' : 'Alınıb ✓'}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/50 border border-amber-400/45 text-[10px] font-black text-amber-300 tabular-nums">
+                                    <Coins className="w-3 h-3 text-amber-400 shrink-0" />
+                                    <span>{price.toLocaleString()}</span>
                                   </span>
                                 )}
                               </div>
-
-                              <div className="flex items-center gap-1.5 mt-2">
-                                <div className="w-4 h-6 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow flex flex-col justify-between p-0.5">
-                                  <span className="w-1 h-1 rounded-full bg-rose-600 self-end" />
-                                  <span className="h-[1px] bg-stone-300 w-full" />
-                                  <span className="w-1 h-1 rounded-full bg-stone-800 self-start" />
-                                </div>
-                                <div className="w-4 h-6 rounded-[3px] bg-[#fffdf7] border border-stone-300 shadow flex flex-col justify-between p-0.5">
-                                  <span className="w-1 h-1 rounded-full bg-stone-800 self-center" />
-                                  <span className="h-[1px] bg-stone-300 w-full" />
-                                  <span className="w-1 h-1 rounded-full bg-rose-600 self-center" />
-                                </div>
-                              </div>
-
-                              {!unlocked && (
-                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 border border-amber-400/50 flex items-center justify-center">
-                                  <Lock className="w-3 h-3 text-amber-300" />
-                                </div>
-                              )}
-
-                              {selected && unlocked && (
-                                <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[9px] font-black shadow">
-                                  Aktiv
-                                </span>
-                              )}
                             </div>
-
-                            
-<div className="my-1.5 space-y-1">
-                        <LuxuryTableStage
-                          id={String(tbl.id)}
-                          price={price}
-                          onInspect={() =>
-                            _setLuxPreviewItem({
-                              kind: 'table',
-                              id: String(tbl.id),
-                              name: String(tbl.name),
-                              price,
-                            })
-                          }
-                        />
-                        <div className="text-[10px] font-bold text-amber-200/85 truncate">
-                          {_tMeta.subtitle}
-                        </div>
-                      </div>
-
                           </div>
                         )
-                      })}
-                    </div>
+                      })}</div>
                   </div>
                 )}
 
@@ -2279,14 +2266,12 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TILE_THEMES.map((th, idx) => {
-              const price = getTilePrice(idx)
-              const _dMeta = getLuxuryTileMeta(String(th.id), price)
+                        const price = getTilePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
                         const selected = tileTheme === th.id
                         const isPreviewing = previewTileId === th.id
                         const isNewItem = ['ruby-crystal', 'emerald-diamond', 'platinum-diamond'].includes(th.id)
-                        const tier = getTierInfo(price, isNewItem)
-              void tier
+                        const _dMeta = getLuxuryTileMeta(th.id, price)
 
                         return (
                           <div
@@ -2300,46 +2285,58 @@ export function App() {
                                 setPreviewTileId(th.id)
                               }
                             }}
-                            className={`p-3 rounded-3xl border text-left transition cursor-pointer flex items-center gap-2.5 ${
+                            className={`relative z-0 p-2.5 rounded-3xl text-left transition cursor-pointer flex flex-col justify-between gap-2 ${_dMeta.cardClass} ${
                               selected
-                                ? 'bg-[#0d4a38] border-amber-400 shadow-[0_8px_22px_rgba(251,191,36,0.22)]'
+                                ? 'ring-2 ring-amber-400'
                                 : isPreviewing
-                                  ? 'bg-[#0b3e2f] border-sky-400/80 shadow-[0_6px_18px_rgba(56,189,248,0.2)]'
-                                  : 'bg-[#093629]/90 hover:bg-[#0c4434] border-white/10'
+                                  ? 'ring-2 ring-sky-400'
+                                  : ''
                             }`}
                           >
-                            <div className="relative shrink-0 pointer-events-none">
-                              <DominoTile top={6} bottom={6} theme={th.id} size="sm" />
-                              {!unlocked && (
-                                <div className={`absolute -top-1 -right-1 w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center ${_dMeta.cardClass} transition-all duration-300 hover:scale-[1.015]`}>
-                                  <Lock className="w-2.5 h-2.5 text-amber-300" />
-                                </div>
-                              )}
+                            <LuxuryTileShowcase
+                              id={th.id}
+                              price={price}
+                              unlocked={unlocked}
+                              selected={selected}
+                              isNew={isNewItem}
+                              onInspect={() =>
+                                _setLuxPreviewItem({
+                                  kind: 'tile',
+                                  id: th.id,
+                                  name: th.name,
+                                  price,
+                                })
+                              }
+                            />
+
+                            <div className="px-0.5 space-y-1">
+                              <div className="text-xs font-black text-white truncate leading-tight">
+                                {th.name}
+                              </div>
+                              <div className="text-[10px] font-semibold text-emerald-100/75 truncate leading-tight">
+                                {_dMeta.subtitle}
+                              </div>
+
+                              <div className="pt-0.5 flex items-center justify-between gap-1">
+                                {selected && unlocked ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/45 text-[10px] font-black text-amber-300">
+                                    Seçilib ✓
+                                  </span>
+                                ) : unlocked ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-black text-emerald-300">
+                                    {price === 0 ? 'Pulsuz' : 'Alınıb ✓'}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/50 border border-amber-400/45 text-[10px] font-black text-amber-300 tabular-nums">
+                                    <Coins className="w-3 h-3 text-amber-400 shrink-0" />
+                                    <span>{price.toLocaleString()}</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
-
-                            
-<div className="my-1.5 space-y-1">
-                        <LuxuryTileShowcase
-                          id={String(th.id)}
-                          price={price}
-                          onInspect={() =>
-                            _setLuxPreviewItem({
-                              kind: 'tile',
-                              id: String(th.id),
-                              name: String(th.name),
-                              price,
-                            })
-                          }
-                        />
-                        <div className="text-[10px] font-bold text-amber-200/85 truncate">
-                          {_dMeta.subtitle}
-                        </div>
-                      </div>
-
                           </div>
                         )
-                      })}
-                    </div>
+                      })}</div>
                   </div>
                 )}
               </motion.div>

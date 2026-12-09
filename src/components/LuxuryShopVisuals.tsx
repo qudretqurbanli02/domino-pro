@@ -1,4 +1,4 @@
-import { Crown, Eye, Sparkles, X, Check } from 'lucide-react'
+import { Crown, Eye, Lock, Sparkles, X, Check } from 'lucide-react'
 import {
   getLuxuryTableMeta,
   getLuxuryTileMeta,
@@ -76,20 +76,26 @@ export function LuxuryTableStage({
   id,
   price = 0,
   large = false,
+  unlocked = true,
+  selected = false,
+  isNew = false,
   onInspect,
 }: {
   id: string
   price?: number
   large?: boolean
+  unlocked?: boolean
+  selected?: boolean
+  isNew?: boolean
   onInspect?: () => void
 }) {
   const meta: LuxuryTableVisualMeta = getLuxuryTableMeta(id, price)
-  const heightClass = large ? 'h-48' : 'h-28'
+  const heightClass = large ? 'h-48' : 'h-24'
 
   return (
     <div
       style={{ background: meta.outerTrimGradient, boxShadow: meta.tableBaseShadow }}
-      className={`relative w-full ${heightClass} rounded-2xl p-[3px] overflow-hidden select-none ${
+      className={`relative z-0 w-full ${heightClass} rounded-2xl p-[2.5px] overflow-hidden select-none ${
         meta.hasShimmer ? 'promax-shine-overlay' : ''
       }`}
     >
@@ -111,42 +117,42 @@ export function LuxuryTableStage({
 
         <span
           style={{ borderColor: meta.cornerAccentColor }}
-          className="absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 rounded-tl-md pointer-events-none"
+          className="absolute top-1.5 left-1.5 w-3 h-3 border-t-2 border-l-2 rounded-tl-md pointer-events-none"
         />
         <span
           style={{ borderColor: meta.cornerAccentColor }}
-          className="absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 rounded-tr-md pointer-events-none"
+          className="absolute top-1.5 right-1.5 w-3 h-3 border-t-2 border-r-2 rounded-tr-md pointer-events-none"
         />
         <span
           style={{ borderColor: meta.cornerAccentColor }}
-          className="absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 rounded-bl-md pointer-events-none"
+          className="absolute bottom-1.5 left-1.5 w-3 h-3 border-b-2 border-l-2 rounded-bl-md pointer-events-none"
         />
         <span
           style={{ borderColor: meta.cornerAccentColor }}
-          className="absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 rounded-br-md pointer-events-none"
+          className="absolute bottom-1.5 right-1.5 w-3 h-3 border-b-2 border-r-2 rounded-br-md pointer-events-none"
         />
 
-        <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 mt-1">
+        <div className="relative z-[1] flex flex-col items-center justify-center gap-1 mt-2">
           <div
             style={{ borderColor: meta.innerBorderColor }}
-            className="px-2.5 py-0.5 rounded-full border bg-black/40 backdrop-blur-[2px] flex items-center gap-1 shadow"
+            className="px-2 py-0.5 rounded-full border bg-black/45 flex items-center gap-1 shadow"
           >
-            <Crown className="w-3 h-3 text-amber-300" />
-            <span className="text-[8.5px] font-black tracking-[0.15em] uppercase text-white/95">
+            <Crown className="w-2.5 h-2.5 text-amber-300" />
+            <span className="text-[7.5px] font-black tracking-[0.14em] uppercase text-white/95">
               {meta.crestText}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 mt-0.5">
+          <div className="flex items-center gap-1.5">
             <div
               style={{
                 background: meta.miniTileBg,
                 borderColor: meta.miniTileBorder,
               }}
-              className="w-9 h-4 rounded-[5px] border shadow-[0_3px_0_rgba(0,0,0,0.45),0_5px_10px_rgba(0,0,0,0.5)] flex items-center justify-around px-1"
+              className="w-8 h-3.5 rounded-[4px] border shadow-[0_2px_0_rgba(0,0,0,0.45)] flex items-center justify-around px-1"
             >
               <span style={{ backgroundColor: meta.miniPipColor }} className="w-1.5 h-1.5 rounded-full" />
-              <span className="w-[1px] h-2.5 bg-amber-600/60" />
+              <span className="w-[1px] h-2 bg-amber-600/60" />
               <span style={{ backgroundColor: meta.miniPipColor }} className="w-1.5 h-1.5 rounded-full" />
             </div>
             <div
@@ -154,26 +160,42 @@ export function LuxuryTableStage({
                 background: meta.miniTileBg,
                 borderColor: meta.miniTileBorder,
               }}
-              className="w-9 h-4 rounded-[5px] border shadow-[0_3px_0_rgba(0,0,0,0.45),0_5px_10px_rgba(0,0,0,0.5)] flex items-center justify-around px-1"
+              className="w-8 h-3.5 rounded-[4px] border shadow-[0_2px_0_rgba(0,0,0,0.45)] flex items-center justify-around px-1"
             >
               <span style={{ backgroundColor: meta.miniPipColor }} className="w-1.5 h-1.5 rounded-full" />
-              <span className="w-[1px] h-2.5 bg-amber-600/60" />
+              <span className="w-[1px] h-2 bg-amber-600/60" />
               <span style={{ backgroundColor: meta.miniPipColor }} className="w-1.5 h-1.5 rounded-full" />
             </div>
           </div>
         </div>
 
-        <span
-          className={`absolute top-1.5 left-1.5 z-20 px-2 py-0.5 rounded-full text-[8.5px] font-black tracking-wide uppercase ${meta.badgeClass}`}
-        >
-          {meta.badgeLabel}
-        </span>
+        <div className="absolute top-1.5 left-1.5 z-[2] flex items-center gap-1">
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[7.5px] font-black tracking-wide uppercase ${meta.badgeClass}`}
+          >
+            {meta.badgeLabel}
+          </span>
+          {isNew && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[7.5px] font-black uppercase shadow">
+              YENİ
+            </span>
+          )}
+        </div>
+
+        {!unlocked && (
+          <div className="absolute top-1.5 right-1.5 z-[2] w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center">
+            <Lock className="w-2.5 h-2.5 text-amber-300" />
+          </div>
+        )}
+
+        {selected && unlocked && (
+          <span className="absolute top-1.5 right-1.5 z-[2] px-1.5 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[8px] font-black shadow">
+            Aktiv
+          </span>
+        )}
 
         {meta.hasSparkles && (
-          <>
-            <Sparkles className="w-3.5 h-3.5 text-amber-200 absolute bottom-2 left-2.5 promax-sparkle pointer-events-none" />
-            <Sparkles className="w-3 h-3 text-sky-200 absolute top-2 right-2.5 promax-sparkle pointer-events-none" />
-          </>
+          <Sparkles className="w-3 h-3 text-amber-200 absolute bottom-1.5 left-2 z-[1] promax-sparkle pointer-events-none" />
         )}
 
         {onInspect && meta.tier !== 'standard' && (
@@ -184,10 +206,10 @@ export function LuxuryTableStage({
               onInspect()
             }}
             title="3D Detallı Baxış"
-            className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 hover:bg-black/95 text-amber-200 border border-amber-300/55 text-[9px] font-bold backdrop-blur-sm"
+            className="absolute bottom-1.5 right-1.5 z-[2] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/80 hover:bg-black text-amber-200 border border-amber-300/55 text-[8px] font-bold cursor-pointer"
           >
             <Eye className="w-2.5 h-2.5 text-amber-300" />
-            <span>3D Bax</span>
+            <span>3D</span>
           </button>
         )}
       </div>
@@ -199,46 +221,68 @@ export function LuxuryTileShowcase({
   id,
   price = 0,
   large = false,
+  unlocked = true,
+  selected = false,
+  isNew = false,
   onInspect,
 }: {
   id: string
   price?: number
   large?: boolean
+  unlocked?: boolean
+  selected?: boolean
+  isNew?: boolean
   onInspect?: () => void
 }) {
   const meta: LuxuryTileVisualMeta = getLuxuryTileMeta(id, price)
-  const heightClass = large ? 'h-48' : 'h-28'
-  const tileW = large ? 'w-14' : 'w-9'
-  const tileH = large ? 'h-28' : 'h-[72px]'
+  const heightClass = large ? 'h-48' : 'h-24'
+  const tileW = large ? 'w-14' : 'w-8'
+  const tileH = large ? 'h-28' : 'h-[62px]'
 
   return (
     <div
       style={{ background: meta.stageBg }}
-      className={`relative w-full ${heightClass} rounded-2xl border border-white/15 flex items-center justify-center overflow-hidden select-none ${
+      className={`relative z-0 w-full ${heightClass} rounded-2xl border border-white/15 flex items-center justify-center overflow-hidden select-none ${
         meta.hasShimmer ? 'promax-shine-overlay' : ''
       }`}
     >
-      <span
-        className={`absolute top-1.5 left-1.5 z-20 px-2 py-0.5 rounded-full text-[8.5px] font-black tracking-wide uppercase ${meta.badgeClass}`}
-      >
-        {meta.badgeLabel}
-      </span>
+      <div className="absolute top-1.5 left-1.5 z-[2] flex items-center gap-1">
+        <span
+          className={`px-1.5 py-0.5 rounded-full text-[7.5px] font-black tracking-wide uppercase ${meta.badgeClass}`}
+        >
+          {meta.badgeLabel}
+        </span>
+        {isNew && (
+          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[7.5px] font-black uppercase shadow">
+            YENİ
+          </span>
+        )}
+      </div>
 
-      {meta.hasSparkles && (
-        <>
-          <Sparkles className="w-3.5 h-3.5 text-amber-200 absolute top-2 right-2.5 promax-sparkle pointer-events-none" />
-          <Sparkles className="w-3 h-3 text-cyan-200 absolute bottom-2 left-2.5 promax-sparkle pointer-events-none" />
-        </>
+      {!unlocked && (
+        <div className="absolute top-1.5 right-1.5 z-[2] w-5 h-5 rounded-full bg-black/80 border border-amber-400/60 flex items-center justify-center">
+          <Lock className="w-2.5 h-2.5 text-amber-300" />
+        </div>
       )}
 
-      <div className={`relative z-10 flex items-center gap-2.5 mt-2 ${meta.tier !== 'standard' ? 'promax-float-tile' : ''}`}>
+      {selected && unlocked && (
+        <span className="absolute top-1.5 right-1.5 z-[2] px-1.5 py-0.5 rounded-full bg-amber-400 text-[#041d15] text-[8px] font-black shadow">
+          Aktiv
+        </span>
+      )}
+
+      {meta.hasSparkles && (
+        <Sparkles className="w-3 h-3 text-amber-200 absolute bottom-1.5 left-2 z-[1] promax-sparkle pointer-events-none" />
+      )}
+
+      <div className={`relative z-[1] flex items-center gap-2 mt-2.5 ${meta.tier !== 'standard' ? 'promax-float-tile' : ''}`}>
         <div
           style={{
             background: meta.tileFaceBg,
             borderColor: meta.tileBorderColor,
             boxShadow: meta.tileBevelShadow,
           }}
-          className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between -rotate-6 transition-transform ${
+          className={`relative ${tileW} ${tileH} rounded-lg border-2 p-0.5 flex flex-col justify-between -rotate-6 ${
             meta.isMarble ? 'promax-marble-veins' : ''
           }`}
         >
@@ -249,7 +293,7 @@ export function LuxuryTileShowcase({
             <div style={{ background: meta.dividerColor }} className="w-full h-full rounded-full" />
             <span
               style={{ backgroundColor: meta.spinnerColor }}
-              className="absolute w-1.5 h-1.5 rounded-full border border-black/30"
+              className="absolute w-1 h-1 rounded-full border border-black/30"
             />
           </div>
           <div className="flex-1">
@@ -263,7 +307,7 @@ export function LuxuryTileShowcase({
             borderColor: meta.tileBorderColor,
             boxShadow: meta.tileBevelShadow,
           }}
-          className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between rotate-6 transition-transform ${
+          className={`relative ${tileW} ${tileH} rounded-lg border-2 p-0.5 flex flex-col justify-between rotate-6 ${
             meta.isMarble ? 'promax-marble-veins' : ''
           }`}
         >
@@ -274,7 +318,7 @@ export function LuxuryTileShowcase({
             <div style={{ background: meta.dividerColor }} className="w-full h-full rounded-full" />
             <span
               style={{ backgroundColor: meta.spinnerColor }}
-              className="absolute w-1.5 h-1.5 rounded-full border border-black/30"
+              className="absolute w-1 h-1 rounded-full border border-black/30"
             />
           </div>
           <div className="flex-1">
@@ -291,142 +335,13 @@ export function LuxuryTileShowcase({
             onInspect()
           }}
           title="3D Detallı Baxış"
-          className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 hover:bg-black/95 text-amber-200 border border-amber-300/55 text-[9px] font-bold backdrop-blur-sm"
+          className="absolute bottom-1.5 right-1.5 z-[2] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/80 hover:bg-black text-amber-200 border border-amber-300/55 text-[8px] font-bold cursor-pointer"
         >
           <Eye className="w-2.5 h-2.5 text-amber-300" />
-          <span>3D Bax</span>
+          <span>3D</span>
         </button>
       )}
     </div>
-  )
-}
-
-export function LuxuryLiveStagePreview(props: {
-  id?: string
-  tableId?: string
-  tileId?: string
-  kind?: 'table' | 'tile' | string
-  type?: 'table' | 'tile' | string
-  price?: number
-  large?: boolean
-  onInspect?: () => void
-  [key: string]: unknown
-}) {
-  if (props.tableId !== undefined || props.tileId !== undefined) {
-    const tMeta = getLuxuryTableMeta(String(props.tableId ?? 'classic'), Number(props.price ?? 0))
-    const dMeta = getLuxuryTileMeta(String(props.tileId ?? 'classic-white'), Number(props.price ?? 0))
-
-    return (
-      <div
-        style={{ background: tMeta.outerTrimGradient, boxShadow: tMeta.tableBaseShadow }}
-        className="relative w-full h-36 rounded-2xl p-[3px] overflow-hidden select-none promax-shine-overlay"
-      >
-        <div
-          style={{ background: tMeta.surfaceBg }}
-          className="relative w-full h-full rounded-[13px] promax-felt-pattern flex items-center justify-center overflow-hidden"
-        >
-          <div
-            style={{
-              background: `radial-gradient(circle at 50% 45%, ${tMeta.spotlightColor}, transparent 72%)`,
-            }}
-            className="absolute inset-0 pointer-events-none"
-          />
-
-          <div
-            style={{ borderColor: tMeta.innerBorderColor }}
-            className="absolute inset-2 rounded-xl border pointer-events-none promax-table-3d"
-          />
-
-          <span
-            className={`absolute top-2 left-2 z-20 px-2 py-0.5 rounded-full text-[8.5px] font-black tracking-wide uppercase ${tMeta.badgeClass}`}
-          >
-            {tMeta.badgeLabel}
-          </span>
-
-          <span
-            className={`absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full text-[8.5px] font-black tracking-wide uppercase ${dMeta.badgeClass}`}
-          >
-            {dMeta.badgeLabel}
-          </span>
-
-          <div className="relative z-10 flex items-center gap-3 mt-3 promax-float-tile">
-            <div
-              style={{
-                background: dMeta.tileFaceBg,
-                borderColor: dMeta.tileBorderColor,
-                boxShadow: dMeta.tileBevelShadow,
-              }}
-              className={`relative w-9 h-[72px] rounded-xl border-2 p-1 flex flex-col justify-between -rotate-6 ${
-                dMeta.isMarble ? 'promax-marble-veins' : ''
-              }`}
-            >
-              <div className="flex-1">
-                <MiniPipGrid value={6} pipColor={dMeta.pipColor} pipGlow={dMeta.pipGlow} />
-              </div>
-              <div className="relative h-[2px] w-full my-0.5 flex items-center justify-center">
-                <div style={{ background: dMeta.dividerColor }} className="w-full h-full rounded-full" />
-                <span
-                  style={{ backgroundColor: dMeta.spinnerColor }}
-                  className="absolute w-1.5 h-1.5 rounded-full border border-black/30"
-                />
-              </div>
-              <div className="flex-1">
-                <MiniPipGrid value={6} pipColor={dMeta.pipColor} pipGlow={dMeta.pipGlow} />
-              </div>
-            </div>
-
-            <div
-              style={{
-                background: dMeta.tileFaceBg,
-                borderColor: dMeta.tileBorderColor,
-                boxShadow: dMeta.tileBevelShadow,
-              }}
-              className={`relative w-9 h-[72px] rounded-xl border-2 p-1 flex flex-col justify-between rotate-6 ${
-                dMeta.isMarble ? 'promax-marble-veins' : ''
-              }`}
-            >
-              <div className="flex-1">
-                <MiniPipGrid value={5} pipColor={dMeta.pipColor} pipGlow={dMeta.pipGlow} />
-              </div>
-              <div className="relative h-[2px] w-full my-0.5 flex items-center justify-center">
-                <div style={{ background: dMeta.dividerColor }} className="w-full h-full rounded-full" />
-                <span
-                  style={{ backgroundColor: dMeta.spinnerColor }}
-                  className="absolute w-1.5 h-1.5 rounded-full border border-black/30"
-                />
-              </div>
-              <div className="flex-1">
-                <MiniPipGrid value={3} pipColor={dMeta.pipColor} pipGlow={dMeta.pipGlow} />
-              </div>
-            </div>
-          </div>
-
-          <Sparkles className="w-3.5 h-3.5 text-amber-200 absolute bottom-2 left-2.5 promax-sparkle pointer-events-none" />
-          <Sparkles className="w-3.5 h-3.5 text-sky-200 absolute bottom-2 right-2.5 promax-sparkle pointer-events-none" />
-        </div>
-      </div>
-    )
-  }
-
-  const resolvedId = String(props.id ?? 'classic')
-  const mode = String(props.kind ?? props.type ?? 'table').toLowerCase()
-  if (mode === 'tile') {
-    return (
-      <LuxuryTileShowcase
-        id={resolvedId}
-        price={Number(props.price ?? 0)}
-        large={Boolean(props.large)}
-        onInspect={props.onInspect}
-      />
-    )
-  }
-  return (
-    <LuxuryTableStage
-      id={resolvedId}
-      price={Number(props.price ?? 0)}
-      large={Boolean(props.large)}
-      onInspect={props.onInspect}
-    />
   )
 }
 
@@ -470,7 +385,7 @@ export function LuxuryPreviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -491,12 +406,12 @@ export function LuxuryPreviewModal({
             <span className="text-white/70">Oyun Daxili Effekt:</span>
             <span className="font-bold text-emerald-300">3D Lüks Tekstura + Parıltı</span>
           </div>
-          {item.price > 0 && (
-            <div className="flex items-center justify-between">
-              <span className="text-white/70">Qiymət:</span>
-              <span className="font-black text-amber-300">{item.price.toLocaleString()} Qəpik</span>
-            </div>
-          )}
+          <div className="flex items-center justify-between">
+            <span className="text-white/70">Qiymət:</span>
+            <span className="font-black text-amber-300">
+              {item.price === 0 ? 'Pulsuz' : `${item.price.toLocaleString()} Qəpik`}
+            </span>
+          </div>
         </div>
 
         <button
