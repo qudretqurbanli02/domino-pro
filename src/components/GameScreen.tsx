@@ -20,6 +20,7 @@ import {
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
 import { GameBoard, type TileFlightOrigin } from './GameBoard'
+import { AnimatedScoreValue } from './AnimatedScoreValue'
 import { BazaarModal } from './BazaarModal'
 import {
   EmojiPickerBar,
@@ -1201,7 +1202,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
           <div className="text-center min-w-[34px]">
             <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
-            <div className="text-sm font-black text-white tabular-nums leading-tight">{playerScore}</div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={playerScore} badgeSide="left" highlightColor="#34d399" /></div>
           </div>
 
           <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -1251,7 +1252,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
           <div className="text-center min-w-[34px]">
             <div className="text-[10px] text-rose-300 font-bold leading-tight">RƏQİB</div>
-            <div className="text-sm font-black text-white tabular-nums leading-tight">{opponentScore}</div>
+            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={opponentScore} badgeSide="right" highlightColor="#fb7185" /></div>
           </div>
         </div>
 
@@ -1959,8 +1960,36 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 </strong>
               </div>
               <div className="pt-1.5 border-t border-emerald-500/20 flex justify-between text-sm font-black">
-                <span className="text-emerald-300">SİZ: {playerScore}</span>
-                <span className="text-rose-300">BOT: {opponentScore}</span>
+                <span className="text-emerald-300 inline-flex items-center gap-1">
+                  SİZ:{' '}
+                  <AnimatedScoreValue
+                    value={playerScore}
+                    initialFrom={
+                      roundSummary.winner === 'player'
+                        ? Math.max(0, playerScore - roundSummary.pointsAwarded)
+                        : playerScore
+                    }
+                    delayMs={350}
+                    durationMs={900}
+                    badgeSide="right"
+                    highlightColor="#34d399"
+                  />
+                </span>
+                <span className="text-rose-300 inline-flex items-center gap-1">
+                  BOT:{' '}
+                  <AnimatedScoreValue
+                    value={opponentScore}
+                    initialFrom={
+                      roundSummary.winner === 'opponent'
+                        ? Math.max(0, opponentScore - roundSummary.pointsAwarded)
+                        : opponentScore
+                    }
+                    delayMs={350}
+                    durationMs={900}
+                    badgeSide="left"
+                    highlightColor="#fb7185"
+                  />
+                </span>
               </div>
             </div>
 

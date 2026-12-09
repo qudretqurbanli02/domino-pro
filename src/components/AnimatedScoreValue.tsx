@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+
+interface AnimatedScoreValueProps {
+  value: number
+  initialFrom?: number
+  delayMs?: number
+  durationMs?: number
+  className?: string
+  badgeSide?: 'left' | 'right'
+  highlightColor?: string
+}
+
+export function AnimatedScoreValue({
+  value,
+  initialFrom,
+  delayMs = 0,
+  durationMs = 850,
+  className = '',
+  badgeSide = 'right',
+  highlightColor = '#fbbf24',
+}: AnimatedScoreValueProps) {
+  const startVal = initialFrom !== undefined ? initialFrom : value
+  const [displayValue, setDisplayValue] = useState<number>(startVal)
+  const [deltaBadge, setDeltaBadge] = useState<{ id: number; amount: number } | null>(null)
+  const [isBumping, setIsBumping] = useState(false)
+  const prevValueRef = useRef<number>(startVal)
+  const badgeSeqRef = useRef(0)
+
+  useEffect(() => {
+    const prev = prevValueRef.current
+    if (value === prev) {
+      setDisplayValue(value)
+      return
+    }
+
+    const diff = value - prev
+    prevValueRef.current = value
+
+    if (diff < 0) {
+      setDisplayValue(value)
+      return
+    }
+
+    let rafId = 0
+    let bumpTimer = 0
+    let badgeTimer = 0
+
+    const startTimer = window.setTimeout(() => {
+      badgeSeqRef.current += 1
+      setDeltaBadge({ id: badgeSeqRef.current, amount: diff })
+      setIsBumping(true)
+
+      const startTime = performance.now()
+      const step = (now: number) => {
+        const progress = Math.min(1, (now - startTime) / durationMs)
+        const eased = 1 - Math.pow(1 - progress, 3)
+        setDisplayValue(Math.round(prev + diff * eased))
+        if (progress < 1) {
+          rafId = window.requestAnimationFrame(step)
+        } else {
+          setDisplayValue(value)
+        }
+      }
+      rafId = window.requestAnimationFrame(step)
+
+      bumpTimer = window.setTimeout(() => setIsBumping(false), durationMs + 150)
+      badgeTimer = window.setTimeout(() => setDeltaBadge(null), durationMs + 750)
+    }, delayMs)
+
+    return () => {
+      window.clearTimeout(startTimer)
+      window.cancelAnimationFrame(rafId)
+      window.clearTimeout(bumpTimer)
+      window.clearTimeout(badgeTimer)
+    }
+  }, [value, delayMs, durationMs])
+
+  return (
+    <span className="relative inline-flex items-center justify-center">
+      <motion.span
+        animate={
+          isBumping
+            ? { scale: [1, 1.32, 1], color: ['#ffffff', highlightColor, '#ffffff'] }
+            : { scale: 1 }
+        }
+        transition={{ duration: 0.55, ease: 'easeOut' }}
+        className={`inline-block tabular-nums ${className}`}
+      >
+        {displayValue}
+      </motion.span>
+
+      <AnimatePresence>
+        {deltaBadge && (
+          <motion.span
+            key={deltaBadge.id}
+            initial={{ opacity: 0, y: 6, scale: 0.7 }}
+            animate={{ opacity: [0, 1, 1, 0], y: [6, -12, -18, -24], scale: [0.7, 1.15, 1, 0.9] }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 1.25, times: [0, 0.2, 0.75, 1], ease: 'easeOut' }}
+            className={`pointer-events-none absolute -top-2 ${
+              badgeSide === 'left' ? '-left-8' : '-right-8'
+            } z-30 px-1.5 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black shadow-[0_0_12px_rgba(251,191,36,0.9)] whitespace-nowrap`}
+          >
+            +{deltaBadge.amount}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+  )
+}
