@@ -796,6 +796,9 @@ export function OnlineGameScreen({
     recordedMatchRef.current = true
 
     const myFinalScore = isHost ? gs.hostScore : gs.guestScore
+    if (gs.closedByOpponent && (isAdminOnline || gs.roundSummary?.winner === 'draw')) {
+      return
+    }
     const didIWin = gs.closedByOpponent
       ? gs.abandonedBy === oppRole ||
         (!gs.abandonedBy && gs.roundSummary?.winner === myRole)
@@ -824,7 +827,8 @@ export function OnlineGameScreen({
     roomId: string
     gs: OnlineGameState | null
     myRole: 'host' | 'guest'
-  }>({ active: false, roomId: '', gs: null, myRole: 'host' })
+    isAdmin: boolean
+  }>({ active: false, roomId: '', gs: null, myRole: 'host', isAdmin: false })
 
   latestAbandonCtxRef.current = {
     active: Boolean(
@@ -837,6 +841,7 @@ export function OnlineGameScreen({
     roomId: room?.id ?? '',
     gs,
     myRole,
+    isAdmin: isAdminOnline,
   }
 
   useEffect(() => {
@@ -854,7 +859,7 @@ export function OnlineGameScreen({
       } catch {
         // ignore storage errors
       }
-      forfeitRoomKeepalive(ctx.roomId, ctx.gs, ctx.myRole)
+      forfeitRoomKeepalive(ctx.roomId, ctx.gs, ctx.myRole, ctx.isAdmin)
     }
     window.addEventListener('pagehide', handlePageHide)
     return () => window.removeEventListener('pagehide', handlePageHide)
@@ -904,19 +909,19 @@ export function OnlineGameScreen({
       // ignore storage errors
     }
     if (room && gs && !gs.matchOver && !gs.closedByOpponent) {
-      if (!recordedMatchRef.current) {
-        recordedMatchRef.current = true
+      recordedMatchRef.current = true
+      if (!isAdminOnline) {
         void recordMatchResult(false)
       }
       const nextState: OnlineGameState = {
         ...gs,
         stateSeq: (gs.stateSeq ?? 0) + 1,
         closedByOpponent: true,
-        abandonedBy: myRole,
+        abandonedBy: isAdminOnline ? null : myRole,
         matchOver: true,
         rematchRequest: null,
         roundSummary: {
-          winner: oppRole,
+          winner: isAdminOnline ? 'draw' : oppRole,
           reason: 'forfeit',
           pointsAwarded: 0,
           hostRemainingPips: calculateHandPips(gs.hostHand),
@@ -2547,7 +2552,8 @@ export function OnlineGameScreen({
             </p>
             <p className="text-xs text-emerald-200/80 mt-0.5">
               {gs.roundSummary.reason === 'forfeit'
-                ? gs.roundSummary.winner === myRole
+                ? gs.roundSummary.winner === 'draw'
+                  ? `${oppName} oyunu tərk etdiyi üçün otaq bağlandı.` : gs.roundSummary.winner === myRole
                   ? `${oppName} oyunu tərk etdiyi üçün oyun dağıldı və texniki qələbə qazandınız!`
                   : 'Oyunu tərk etdiyiniz üçün məğlub sayıldınız.'
                 : gs.roundSummary.reason === 'timeout'
@@ -2760,7 +2766,7 @@ export function OnlineGameScreen({
                 Oyundan çıxmaq istəyirsiniz?
               </h3>
               <p className="text-xs text-emerald-100/80 leading-relaxed">
-                Davam edən onlayn oyundan çıxsanız, rəqibə bildiriş gedəcək, oyun dağılacaq və siz məğlub sayılacaqsınız.
+                {isAdminOnline ? 'Admin imtiyazı aktivdir: oyundan çıxsanız otaq bağlanacaq, lakin sizə məğlubiyyət yazılmayacaq.' : 'Davam edən onlayn oyundan çıxsanız, rəqibə bildiriş gedəcək, oyun dağılacaq və siz məğlub sayılacaqsınız.'}
               </p>
             </div>
 

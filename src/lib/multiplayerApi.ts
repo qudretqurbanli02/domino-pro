@@ -304,12 +304,17 @@ export function forfeitRoomKeepalive(
   roomId: string,
   currentState: OnlineGameState,
   leaverRole: 'host' | 'guest',
+  isAdminLeaver = false,
 ): void {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
   const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
   if (!supabaseUrl || !supabaseAnonKey || !roomId) return
 
-  const winnerRole: 'host' | 'guest' = leaverRole === 'host' ? 'guest' : 'host'
+  const winnerRole: 'host' | 'guest' | 'draw' = isAdminLeaver
+    ? 'draw'
+    : leaverRole === 'host'
+      ? 'guest'
+      : 'host'
   const hostPips = currentState.hostHand.reduce((sum, t) => sum + t.a + t.b, 0)
   const guestPips = currentState.guestHand.reduce((sum, t) => sum + t.a + t.b, 0)
 
@@ -317,7 +322,7 @@ export function forfeitRoomKeepalive(
     ...currentState,
     stateSeq: (currentState.stateSeq ?? 0) + 1,
     closedByOpponent: true,
-    abandonedBy: leaverRole,
+    abandonedBy: isAdminLeaver ? null : leaverRole,
     matchOver: true,
     rematchRequest: null,
     roundSummary: {
