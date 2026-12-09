@@ -1194,57 +1194,25 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_50%_28%,#0e4f3c_0%,#06261d_52%,#03120e_100%)] text-slate-100 flex flex-col pb-20">
-      <header className="sticky top-0 z-30 bg-[#03130e]/92 backdrop-blur-2xl border-b border-amber-400/15 shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
-        <div className="max-w-3xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
-          {/* Sol: Avatar + Tam Ad + Tam Liqa Rütbəsi + ELO */}
-          <button
-            type="button"
-            onClick={() => setScreen('profile')}
-            className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer active:scale-[0.98] transition-transform"
-          >
-            <div className="relative shrink-0">
-              <div className="absolute -inset-0.5 rounded-full bg-gradient-to-tr from-amber-400/60 via-yellow-200/25 to-emerald-400/35 blur-[2px] opacity-85 group-hover:opacity-100 transition" />
-              <div className="relative">
-                <PlayerAvatar
-                  username={user?.username ?? 'Oyunçu'}
-                  avatarId={user?.avatarId}
-                  avatarUrl={user?.avatarUrl}
-                  frameId={user?.frameId}
-                  size="sm"
-                />
-              </div>
-            </div>
+      <header className="sticky top-0 z-30 bg-[#03130e]/85 backdrop-blur-xl border-b border-white/[0.06]">
+        <div className="max-w-3xl mx-auto px-3.5 py-2 flex items-center justify-between gap-2">
+          {/* Sol: Yığcam Reytinq & Qəpik Balansı */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setScreen('leaderboard')}
+              title="Reytinq və Liqa"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-black text-amber-300 tabular-nums transition active:scale-95 cursor-pointer"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{user?.rating ?? 1000}</span>
+            </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[13px] sm:text-sm font-black text-white tracking-tight truncate max-w-[100px] sm:max-w-[180px] group-hover:text-amber-300 transition-colors">
-                  {((user?.username ?? '').replace(/[^a-zA-Z0-9əƏıİöÖüÜçÇşŞğĞ_-]/g, '').length >= 2 ? user?.username : 'Oyunçu')}
-                </span>
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 text-[10px] font-black text-amber-300 tabular-nums shrink-0">
-                  <Trophy className="w-2.5 h-2.5 text-amber-400" />
-                  {user?.rating ?? 1000}
-                </span>
-              </div>
-
-              <div className="mt-1 flex items-center gap-1.5 text-[10px] font-extrabold">
-                <span className="text-amber-200/95 whitespace-nowrap">
-                  {myRank.title}
-                </span>
-                <span className="text-white/20">•</span>
-                <span className="text-emerald-300/85 tabular-nums">
-                  {myRank.progressPercent}%
-                </span>
-              </div>
-            </div>
-          </button>
-
-          {/* Sağ: Qəpik + Bildiriş + Admin + Ayarlar */}
-          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setScreen('quests')}
               title="Qəpik Balansı və Tapşırıqlar"
-              className="relative inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-gradient-to-b from-amber-400/20 to-amber-500/10 hover:from-amber-400/30 hover:to-amber-500/20 border border-amber-400/45 text-amber-100 text-xs font-black tabular-nums shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] cursor-pointer transition active:scale-95"
+              className="relative inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-100 text-xs font-black tabular-nums cursor-pointer transition active:scale-95"
             >
               <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>{economy.coins.toLocaleString()}</span>
@@ -1255,7 +1223,10 @@ export function App() {
                 <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 ring-2 ring-[#03130e] animate-ping" />
               )}
             </button>
+          </div>
 
+          {/* Sağ: Bildiriş + Admin + Ayarlar */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {(() => {
               const unreadMsgsCount = Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
               const unreadNotifsCount = notifications.filter((n) => !n.is_read).length
@@ -1266,7 +1237,7 @@ export function App() {
                   type="button"
                   onClick={() => setNotificationsOpen(true)}
                   title="Bildirişlər"
-                  className="relative w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
+                  className="relative w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
                 >
                   <Bell className="w-4 h-4 shrink-0" />
                   {totalAlerts > 0 && (
@@ -1282,7 +1253,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setAdminOpen(true)}
-                className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-full bg-gradient-to-b from-amber-300/25 to-amber-500/15 hover:from-amber-300/35 border border-amber-400/50 text-amber-300 font-black text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
+                className="w-8 h-8 sm:w-auto sm:px-2.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300 font-black text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
                 title="Admin Panel"
               >
                 <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -1297,24 +1268,12 @@ export function App() {
               className={`w-8 h-8 rounded-full border flex items-center justify-center transition active:scale-95 cursor-pointer ${
                 screen === 'settings'
                   ? 'bg-amber-400 border-amber-300 text-[#052219]'
-                  : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-emerald-100 hover:text-amber-300'
+                  : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/10 text-emerald-100 hover:text-amber-300'
               }`}
             >
               <Settings className="w-4 h-4 shrink-0" />
             </button>
           </div>
-        </div>
-
-        {/* Başlıq altı vahid ELO proqres xətti */}
-        <div
-          onClick={() => setScreen('profile')}
-          title={myRank.nextTier ? `Növbəti: ${myRank.nextTier.title} (+${myRank.pointsToNext} ELO)` : 'Maksimum liqa zirvəsi'}
-          className="w-full h-[2.5px] bg-white/[0.05] cursor-pointer"
-        >
-          <div
-            className={`h-full bg-gradient-to-r ${myRank.barClass} shadow-[0_0_8px_rgba(251,191,36,0.45)] transition-all duration-500`}
-            style={{ width: `${myRank.progressPercent}%` }}
-          />
         </div>
 
         {/* Qlobal Admin Elan Lentası */}
