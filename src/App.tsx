@@ -2668,52 +2668,41 @@ export function App() {
                         return (
                           <div
                             key={friend.friendshipId}
-                            onClick={() => {
-                              setSelectedFriend(friend)
-                              setUnreadByFriend((prev) => ({
-                                ...prev,
-                                [friend.profile.id]: 0,
-                              }))
-                            }}
-                            className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0e4e3b] border border-emerald-500/25 hover:border-amber-400/45 transition cursor-pointer"
+                            className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0b3f30]/85 border border-emerald-500/20"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="relative w-10 h-10 shrink-0 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-sm text-white">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFriend(friend)}
+                              className="group flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <div className="relative w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-400/30 flex items-center justify-center font-black text-sm text-white group-hover:border-amber-400/60 transition">
                                 {friend.profile.username
                                   .slice(0, 2)
                                   .toUpperCase()}
                                 {unreadCount > 0 && (
-                                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow">
+                                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow">
                                     {unreadCount}
                                   </span>
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <div className="text-sm font-bold text-white truncate">
+                                <div className="text-sm font-extrabold text-white group-hover:text-amber-300 transition truncate">
                                   {friend.profile.username}
                                 </div>
-                                <div className="text-xs text-emerald-200/70">
+                                <div className="text-xs text-emerald-200/70 truncate">
                                   {friend.profile.rating} ELO •{' '}
                                   {friend.profile.wins} qələbə
                                 </div>
                               </div>
-                            </div>
+                            </button>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="px-2.5 py-1.5 rounded-xl bg-white/10 text-emerald-100 text-[11px] font-bold">
-                                Profil / Mesaj
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void handleCreatePrivateRoom()
-                                }}
-                                className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
-                              >
-                                {t('invite')}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleCreatePrivateRoom()}
+                              className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-extrabold cursor-pointer"
+                            >
+                              {t('invite')}
+                            </button>
                           </div>
                         )
                       })
@@ -3653,6 +3642,7 @@ export function App() {
       {user?.id && !user.isGuest && (
         <FriendProfileModal
           friend={selectedFriend}
+          unreadCount={selectedFriend ? (unreadByFriend[selectedFriend.profile.id] ?? 0) : 0}
           currentUserId={user.id}
           onClose={() => setSelectedFriend(null)}
           onInviteToPlay={() => void handleCreatePrivateRoom()}

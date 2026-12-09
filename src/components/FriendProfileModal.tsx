@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
+  Award,
   Crown,
   Flame,
   Loader2,
@@ -9,6 +10,7 @@ import {
   Send,
   Shield,
   Smile,
+  Sparkles,
   Swords,
   TrendingUp,
   Trophy,
@@ -96,6 +98,7 @@ function formatMessageTime(iso: string): string {
 interface FriendProfileModalProps {
   friend: FriendItem | null
   currentUserId: string
+  unreadCount?: number
   onClose: () => void
   onInviteToPlay: () => void
   onRemoveFriend: (friendshipId: string) => Promise<void>
@@ -105,12 +108,13 @@ interface FriendProfileModalProps {
 export function FriendProfileModal({
   friend,
   currentUserId,
+  unreadCount = 0,
   onClose,
   onInviteToPlay,
   onRemoveFriend,
   onMessagesRead,
 }: FriendProfileModalProps) {
-  const [activeTab, setActiveTab] = useState<'chat' | 'profile'>('chat')
+  const [activeTab, setActiveTab] = useState<'profile' | 'chat'>('profile')
   const [messages, setMessages] = useState<FriendMessage[]>([])
   const [loadingMsgs, setLoadingMsgs] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
@@ -121,6 +125,10 @@ export function FriendProfileModal({
 
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const onMessagesReadRef = useRef(onMessagesRead)
+  onMessagesReadRef.current = onMessagesRead
+  const activeTabRef = useRef(activeTab)
+  activeTabRef.current = activeTab
 
   const friendId = friend?.profile.id ?? ''
 
@@ -135,12 +143,10 @@ export function FriendProfileModal({
     }
     setChatError(null)
     setMessages(res.messages)
-    await markFriendMessagesAsRead(currentUserId, friendId)
-    onMessagesRead?.(friendId)
-  }, [currentUserId, friendId, onMessagesRead])
+  }, [currentUserId, friendId])
 
   useEffect(() => {
-    if (!friend) {
+    if (!friendId) {
       setMessages([])
       setInputText('')
       setEmojiOpen(false)
@@ -148,10 +154,18 @@ export function FriendProfileModal({
       setChatError(null)
       return
     }
-
-    setActiveTab('chat')
+    setActiveTab('profile')
+    setConfirmRemove(false)
+    setEmojiOpen(false)
     void loadConversation()
-  }, [friend, loadConversation])
+  }, [friendId, loadConversation])
+
+  useEffect(() => {
+    if (friendId && activeTab === 'chat') {
+      void markFriendMessagesAsRead(currentUserId, friendId)
+      onMessagesReadRef.current?.(friendId)
+    }
+  }, [friendId, activeTab, currentUserId])
 
   useEffect(() => {
     if (!supabase || !currentUserId || !friendId) return
@@ -176,9 +190,13 @@ export function FriendProfileModal({
             prev.some((m) => m.id === row.id) ? prev : [...prev, row],
           )
 
-          if (row.sender_id === friendId && row.receiver_id === currentUserId) {
+          if (
+            activeTabRef.current === 'chat' &&
+            row.sender_id === friendId &&
+            row.receiver_id === currentUserId
+          ) {
             void markFriendMessagesAsRead(currentUserId, friendId)
-            onMessagesRead?.(friendId)
+            onMessagesReadRef.current?.(friendId)
           }
         },
       )
@@ -187,7 +205,7 @@ export function FriendProfileModal({
     return () => {
       void supabase?.removeChannel(channel)
     }
-  }, [currentUserId, friendId, onMessagesRead])
+  }, [currentUserId, friendId])
 
   useEffect(() => {
     if (activeTab === 'chat') {
@@ -196,16 +214,17 @@ export function FriendProfileModal({
   }, [messages, activeTab])
 
   useEffect(() => {
-    if (!friend) return
+    if (!friendId) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (emojiOpen) setEmojiOpen(false)
+        else if (activeTabRef.current === 'chat') setActiveTab('profile')
         else onClose()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [friend, emojiOpen, onClose])
+  }, [friendId, emojiOpen, onClose])
 
   const handleSendText = async (overrideText?: string) => {
     if (!friend || sending) return
@@ -247,6 +266,7 @@ export function FriendProfileModal({
   const p = friend.profile
   const totalGames = p.wins + p.losses
   const winRate = totalGames > 0 ? Math.round((p.wins / totalGames) * 100) : 0
+  const lossRate = totalGames > 0 ? 100 - winRate : 0
   const rank = getPlayerRankInfo(p.rating)
   const playerTag = `#DP-${p.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}`
   const friendTileTheme: TileThemeId = p.tile_theme ?? 'ivory'
@@ -256,28 +276,28 @@ export function FriendProfileModal({
     {
       id: 'first-win',
       title: 'İlk Qələbə',
-      desc: '1+ qələbə',
+      desc: '1+ qələbə qazanıb',
       unlocked: p.wins >= 1,
       icon: Trophy,
     },
     {
       id: 'hot-streak',
       title: 'Seriya Ustası',
-      desc: '3+ aktiv seriya',
+      desc: '3+ ardıcıl qələbə',
       unlocked: p.streak >= 3,
       icon: Flame,
     },
     {
       id: 'master-elo',
       title: 'Domino Ustası',
-      desc: '1800+ ELO',
+      desc: '1800+ ELO reytinq',
       unlocked: p.rating >= 1800,
       icon: Crown,
     },
     {
       id: 'veteran',
-      title: 'Təcrübəli',
-      desc: '20+ oyun',
+      title: 'Təcrübəli Oyunçu',
+      desc: '20+ tamamlanmış oyun',
       unlocked: totalGames >= 20,
       icon: Shield,
     },
@@ -290,109 +310,339 @@ export function FriendProfileModal({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-stretch sm:items-center justify-center p-0 sm:p-4"
       >
         <motion.div
-          initial={{ y: 40, opacity: 0, scale: 0.97 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 30, opacity: 0, scale: 0.97 }}
-          transition={{ duration: 0.2 }}
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ type: 'spring', damping: 30, stiffness: 320 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg h-[90vh] sm:h-[84vh] max-h-[760px] rounded-t-3xl sm:rounded-3xl bg-gradient-to-b from-[#0c4434] via-[#072d22] to-[#041b14] border-t-2 sm:border-2 border-amber-400/45 shadow-2xl flex flex-col overflow-hidden"
+          className="w-full h-[100dvh] sm:h-[88vh] sm:max-h-[820px] sm:max-w-lg rounded-none sm:rounded-3xl bg-gradient-to-b from-[#0b3e30] via-[#06261d] to-[#031510] sm:border border-amber-400/40 shadow-2xl flex flex-col overflow-hidden"
         >
-          <div className="shrink-0 p-4 pb-3 bg-[#052219]/90 border-b border-emerald-500/25">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 cursor-pointer shrink-0"
-                  title="Geri"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
+          <div className="relative shrink-0 pt-[max(0.85rem,env(safe-area-inset-top))] px-4 pb-3.5 bg-gradient-to-b from-[#105743] to-[#052219] border-b border-emerald-500/25 overflow-hidden">
+            <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-72 h-36 rounded-full bg-amber-400/15 blur-2xl" />
 
-                <div className="w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 shadow-md">
-                  <div className="w-full h-full rounded-[14px] bg-gradient-to-br from-amber-300 to-amber-500 text-[#052219] font-black text-base flex items-center justify-center">
-                    {p.username.slice(0, 2).toUpperCase()}
-                  </div>
-                </div>
+            <div className="relative flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'chat') setActiveTab('profile')
+                  else onClose()
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-emerald-100 text-xs font-extrabold transition cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{activeTab === 'chat' ? 'Profil' : 'Geri'}</span>
+              </button>
 
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-base font-black text-white truncate">
-                      {p.username}
-                    </h3>
-                    <span className="shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-black/40 border border-white/15 text-emerald-200/80">
-                      {playerTag}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${rank.badgeClass}`}
-                    >
-                      {rank.title}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 tabular-nums">
-                      <Trophy className="w-3 h-3" />
-                      {p.rating} ELO
-                    </span>
-                  </div>
-                </div>
+              <div className="text-xs font-black uppercase tracking-widest text-amber-300">
+                {activeTab === 'profile' ? 'Oyunçu Profili' : 'Dost Söhbəti'}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white transition cursor-pointer"
+                title="Bağla"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activeTab === 'profile' ? (
+              <div className="relative mt-4 flex flex-col items-center text-center">
+                <div className="relative">
+                  <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 shadow-xl shadow-amber-500/20">
+                    <div className="w-full h-full rounded-[22px] bg-gradient-to-br from-[#105c46] to-[#06291f] text-amber-300 font-black text-2xl flex items-center justify-center border border-amber-300/30">
+                      {p.username.slice(0, 2).toUpperCase()}
+                    </div>
+                  </div>
+                  <div className="-bottom-1.5 left-1/2 -translate-x-1/2 absolute px-2.5 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black shadow whitespace-nowrap">
+                    {p.rating} ELO
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-center gap-1.5">
+                  <h3 className="text-xl font-black text-white tracking-tight">
+                    {p.username}
+                  </h3>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-black/45 border border-white/15 text-emerald-200/80">
+                    {playerTag}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-center gap-2 flex-wrap">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[11px] font-extrabold ${rank.badgeClass}`}
+                  >
+                    <Award className="w-3 h-3" />
+                    {rank.title}
+                  </span>
+                  {p.streak > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/35 text-orange-300 text-[11px] font-extrabold">
+                      <Flame className="w-3 h-3" />
+                      {p.streak} seriya
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-4 w-full grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('chat')}
+                    className="relative py-3 px-4 rounded-2xl bg-[#0e4f3c] hover:bg-[#13634b] border border-emerald-400/35 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition active:scale-[0.98] cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 text-amber-300" />
+                    <span>Mesaj yaz</span>
+                    {unreadCount > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onInviteToPlay()
+                    }}
+                    className="py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] cursor-pointer"
+                  >
+                    <Swords className="w-4 h-4" />
+                    <span>Oyuna dəvət et</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="relative mt-3 flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#041812]/80 border border-emerald-500/20">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-amber-300 to-amber-500 text-[#052219] font-black text-sm flex items-center justify-center">
+                    {p.username.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-white truncate">
+                      {p.username}
+                    </div>
+                    <div className="text-[11px] text-amber-300 font-bold">
+                      {rank.title} • {p.rating} ELO
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
                     onClose()
                     onInviteToPlay()
                   }}
-                  title="Oyuna dəvət et"
-                  className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-black flex items-center gap-1 shadow cursor-pointer"
+                  className="shrink-0 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Swords className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Oyna</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
+                  Oyna
                 </button>
               </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#041711] border border-emerald-500/20">
-              <button
-                type="button"
-                onClick={() => setActiveTab('chat')}
-                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  activeTab === 'chat'
-                    ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] shadow'
-                    : 'text-emerald-200/75 hover:text-white'
-                }`}
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Mesaj və Emojilər
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('profile')}
-                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  activeTab === 'profile'
-                    ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] shadow'
-                    : 'text-emerald-200/75 hover:text-white'
-                }`}
-              >
-                <User className="w-3.5 h-3.5" />
-                Açıq Profil ({totalGames} oyun)
-              </button>
-            </div>
+            )}
           </div>
 
-          {activeTab === 'chat' ? (
+          {activeTab === 'profile' ? (
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              <div className="rounded-2xl bg-[#052219]/90 border border-amber-400/30 p-4 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-emerald-100 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-amber-300" />
+                    Rütbə İrəliləyişi
+                  </span>
+                  <span className="font-black text-amber-300">
+                    {rank.nextTier
+                      ? `${rank.nextTier.title} (+${rank.pointsToNext} ELO)`
+                      : 'Maksimum Zirvə'}
+                  </span>
+                </div>
+                <div className="w-full h-3 rounded-full bg-black/55 p-0.5 border border-white/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full bg-gradient-to-r ${rank.barClass} transition-all duration-500`}
+                    style={{ width: `${rank.progressPercent}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200/65 tabular-nums">
+                  <span>{rank.minRating} ELO</span>
+                  <span className="text-amber-300 font-black">{rank.progressPercent}%</span>
+                  <span>
+                    {rank.nextTier
+                      ? `${rank.nextTier.minRating} ELO`
+                      : `${PLAYER_RANKS[PLAYER_RANKS.length - 1].minRating}+ ELO`}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-emerald-100 flex items-center gap-1.5">
+                    <Trophy className="w-4 h-4 text-amber-300" />
+                    Oyun Statistikası
+                  </span>
+                  <span className="text-xs font-black text-amber-300 tabular-nums">
+                    {winRate}% qələbə
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2">
+                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
+                    <div className="text-base font-black text-white tabular-nums">
+                      {totalGames}
+                    </div>
+                    <div className="text-[10px] font-bold text-emerald-200/70">
+                      Oyun
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
+                    <div className="text-base font-black text-emerald-300 tabular-nums">
+                      {p.wins}
+                    </div>
+                    <div className="text-[10px] font-bold text-emerald-200/70">
+                      Qələbə
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
+                    <div className="text-base font-black text-rose-300 tabular-nums">
+                      {p.losses}
+                    </div>
+                    <div className="text-[10px] font-bold text-emerald-200/70">
+                      Məğlub.
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
+                    <div className="text-base font-black text-orange-300 tabular-nums">
+                      {p.streak}
+                    </div>
+                    <div className="text-[10px] font-bold text-emerald-200/70">
+                      Seriya
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="w-full h-2 rounded-full bg-black/50 overflow-hidden flex">
+                    <div
+                      className="h-full bg-emerald-400"
+                      style={{ width: `${totalGames > 0 ? winRate : 50}%` }}
+                    />
+                    <div
+                      className="h-full bg-rose-500/70"
+                      style={{ width: `${totalGames > 0 ? lossRate : 50}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10px] font-bold text-emerald-200/60">
+                    <span>Qələbə: {winRate}%</span>
+                    <span>Məğlubiyyət: {lossRate}%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-4 flex items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Seçilmiş Arena Üslubu
+                  </div>
+                  <div className="text-sm text-white font-extrabold">
+                    Daş: {TILE_LABELS[friendTileTheme] ?? friendTileTheme}
+                  </div>
+                  <div className="text-xs text-emerald-200/75">
+                    Masa: {TABLE_LABELS[friendTableTheme] ?? friendTableTheme}
+                  </div>
+                </div>
+                <div className="shrink-0 pointer-events-none">
+                  <DominoTile
+                    top={6}
+                    bottom={6}
+                    theme={friendTileTheme}
+                    size="sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-amber-300" />
+                  Qazanılmış Nişanlar
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {publicBadges.map((b) => {
+                    const Icon = b.icon
+                    return (
+                      <div
+                        key={b.id}
+                        className={`p-3 rounded-2xl border flex items-center gap-2.5 ${
+                          b.unlocked
+                            ? 'bg-gradient-to-br from-amber-400/15 to-amber-500/5 border-amber-400/40 text-white'
+                            : 'bg-black/25 border-white/10 text-emerald-200/40'
+                        }`}
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            b.unlocked
+                              ? 'bg-amber-400/20 text-amber-300'
+                              : 'bg-white/5 text-emerald-200/35'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold truncate">
+                            {b.title}
+                          </div>
+                          <div className="text-[10px] opacity-75 truncate">
+                            {b.desc}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2 pb-4 border-t border-white/10">
+                {!confirmRemove ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemove(true)}
+                    className="w-full py-3 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <UserMinus className="w-4 h-4" />
+                    Dostluqdan çıxar
+                  </button>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-400/40 space-y-2.5">
+                    <div className="text-xs text-rose-100 font-bold text-center">
+                      {p.username} dost siyahınızdan silinsin?
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemove(false)}
+                        className="py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Ləğv et
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onRemoveFriend(friend.friendshipId)
+                          onClose()
+                        }}
+                        className="py-2.5 rounded-xl bg-rose-500 text-white text-xs font-black cursor-pointer"
+                      >
+                        Bəli, sil
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
             <>
               <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5">
                 {chatError && (
@@ -408,7 +658,7 @@ export function FriendProfileModal({
                 ) : messages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-2">
                     <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-2xl">
-                      🎲
+                      {'🎲'}
                     </div>
                     <div className="text-sm font-extrabold text-white">
                       {p.username} ilə söhbətə başla
@@ -458,7 +708,7 @@ export function FriendProfileModal({
                 <div ref={bottomRef} />
               </div>
 
-              <div className="shrink-0 px-3 pt-2 pb-1 bg-[#052219]/80 border-t border-emerald-500/20">
+              <div className="shrink-0 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-[#052219]/90 border-t border-emerald-500/20">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 no-scrollbar">
                   {EMOJI_PALETTE.slice(0, 10).map((item) => (
                     <button
@@ -484,7 +734,7 @@ export function FriendProfileModal({
                     >
                       <div className="flex items-center justify-between mb-1.5 px-1">
                         <span className="text-[10px] font-bold text-emerald-200/75">
-                          Mətnə əlavə et (və ya yuxarıdan birbaşa göndər)
+                          Mətnə əlavə et
                         </span>
                         <button
                           type="button"
@@ -516,7 +766,7 @@ export function FriendProfileModal({
                     e.preventDefault()
                     void handleSendText()
                   }}
-                  className="flex items-center gap-2 pb-2"
+                  className="flex items-center gap-2 pb-1"
                 >
                   <button
                     type="button"
@@ -555,172 +805,6 @@ export function FriendProfileModal({
                 </form>
               </div>
             </>
-          ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
-              <div className="rounded-2xl bg-[#052219]/90 border border-amber-400/30 p-3.5 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-emerald-100/80 flex items-center gap-1.5">
-                    <TrendingUp className="w-3.5 h-3.5 text-amber-300" />
-                    Rütbə Səviyyəsi
-                  </span>
-                  <span className="font-extrabold text-amber-300">
-                    {rank.nextTier
-                      ? `${rank.nextTier.title} (+${rank.pointsToNext} ELO)`
-                      : 'Maksimum Zirvə'}
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-black/50 p-0.5 border border-white/10 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full bg-gradient-to-r ${rank.barClass}`}
-                    style={{ width: `${rank.progressPercent}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10px] font-bold text-emerald-200/60 tabular-nums">
-                  <span>{rank.minRating} ELO</span>
-                  <span className="text-amber-300">{rank.progressPercent}%</span>
-                  <span>
-                    {rank.nextTier
-                      ? `${rank.nextTier.minRating} ELO`
-                      : `${PLAYER_RANKS[PLAYER_RANKS.length - 1].minRating}+ ELO`}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="p-3 rounded-2xl bg-[#052219]/85 border border-emerald-500/20 text-center">
-                  <div className="text-base font-black text-white tabular-nums">
-                    {totalGames}
-                  </div>
-                  <div className="text-[10px] font-bold text-emerald-200/70">
-                    Ümumi Oyun
-                  </div>
-                </div>
-                <div className="p-3 rounded-2xl bg-[#052219]/85 border border-emerald-500/20 text-center">
-                  <div className="text-base font-black text-emerald-300 tabular-nums">
-                    {p.wins}
-                  </div>
-                  <div className="text-[10px] font-bold text-emerald-200/70">
-                    Qələbə
-                  </div>
-                </div>
-                <div className="p-3 rounded-2xl bg-[#052219]/85 border border-emerald-500/20 text-center">
-                  <div className="text-base font-black text-amber-300 tabular-nums">
-                    {winRate}%
-                  </div>
-                  <div className="text-[10px] font-bold text-emerald-200/70">
-                    Qələbə Faizi
-                  </div>
-                </div>
-                <div className="p-3 rounded-2xl bg-[#052219]/85 border border-emerald-500/20 text-center">
-                  <div className="text-base font-black text-orange-300 tabular-nums flex items-center justify-center gap-1">
-                    <Flame className="w-4 h-4" />
-                    {p.streak}
-                  </div>
-                  <div className="text-[10px] font-bold text-emerald-200/70">
-                    Aktiv Seriya
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-[#052219]/85 border border-emerald-500/20 p-3.5 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-[11px] font-extrabold text-amber-300 uppercase tracking-wide">
-                    Seçilmiş Arena Üslubu
-                  </div>
-                  <div className="text-xs text-white font-bold">
-                    Daş: {TILE_LABELS[friendTileTheme] ?? friendTileTheme}
-                  </div>
-                  <div className="text-xs text-emerald-200/75">
-                    Masa: {TABLE_LABELS[friendTableTheme] ?? friendTableTheme}
-                  </div>
-                </div>
-                <div className="shrink-0 pointer-events-none">
-                  <DominoTile
-                    top={6}
-                    bottom={6}
-                    theme={friendTileTheme}
-                    size="sm"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-xs font-extrabold text-emerald-200">
-                  Qazanılmış Nişanlar
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {publicBadges.map((b) => {
-                    const Icon = b.icon
-                    return (
-                      <div
-                        key={b.id}
-                        className={`p-2.5 rounded-2xl border flex items-center gap-2.5 ${
-                          b.unlocked
-                            ? 'bg-amber-400/10 border-amber-400/40 text-white'
-                            : 'bg-black/25 border-white/10 text-emerald-200/40'
-                        }`}
-                      >
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                            b.unlocked
-                              ? 'bg-amber-400/20 text-amber-300'
-                              : 'bg-white/5 text-emerald-200/35'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold truncate">
-                            {b.title}
-                          </div>
-                          <div className="text-[10px] opacity-75 truncate">
-                            {b.desc}
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-white/10">
-                {!confirmRemove ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmRemove(true)}
-                    className="w-full py-2.5 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <UserMinus className="w-3.5 h-3.5" />
-                    Dostluqdan çıxar
-                  </button>
-                ) : (
-                  <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-400/40 space-y-2">
-                    <div className="text-xs text-rose-100 font-bold text-center">
-                      {p.username} dost siyahınızdan silinsin?
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRemove(false)}
-                        className="py-2 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer"
-                      >
-                        Ləğv et
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await onRemoveFriend(friend.friendshipId)
-                          onClose()
-                        }}
-                        className="py-2 rounded-xl bg-rose-500 text-white text-xs font-black cursor-pointer"
-                      >
-                        Bəli, sil
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
           )}
         </motion.div>
       </motion.div>
