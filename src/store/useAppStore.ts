@@ -216,6 +216,7 @@ function loadEconomyStorage(userId?: string): EconomyState {
       quests: mergedQuests,
       unlockedTables: Array.isArray(parsed.unlockedTables) ? parsed.unlockedTables : [],
       unlockedTiles: Array.isArray(parsed.unlockedTiles) ? parsed.unlockedTiles : [],
+      unlockedCosmetics: Array.isArray(parsed.unlockedCosmetics) ? parsed.unlockedCosmetics.map(String) : [],
     }
   } catch {
     return base
@@ -323,7 +324,7 @@ function mapAuthError(rawMessage: string): string {
 
 async function syncProfileFields(
   userId: string,
-  fields: Record<string, string | number>,
+  fields: Record<string, unknown>,
 ) {
   if (!supabase) return
   await supabase
@@ -1133,6 +1134,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     )
 
     const savedLang = (profile?.language as LanguageCode) || get().language
+    const localEcon = loadEconomyStorage(session.user.id)
+    const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
+      ? (profile.unlocked_cosmetics as unknown[]).map(String)
+      : []
+    const mergedCosmetics = Array.from(new Set([...localEcon.unlockedCosmetics, ...dbCosmetics]))
+    const mergedEconomy = { ...localEcon, unlockedCosmetics: mergedCosmetics }
+    saveEconomyStorage(mergedEconomy, session.user.id)
     void i18n.changeLanguage(savedLang)
 
     const restoredRoomId = await checkRestorableRoomId(session.user.id)
@@ -1140,6 +1148,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     set({
       language: savedLang,
+      economy: mergedEconomy,
       tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
       tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
       dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
@@ -1157,6 +1166,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         wins: profile?.wins ?? 0,
         losses: profile?.losses ?? 0,
         streak: profile?.streak ?? 0,
+        avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+        avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+        frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
       },
       activeRoomId: restoredRoomId,
       screen: restoredRoomId
@@ -1186,11 +1198,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? { ...currentUser, avatarId: presetId, avatarUrl: null }
       : null
     set({ user: nextUser })
-    if (currentUser && !currentUser.isGuest && currentUser.id) {
+    if (nextUser?.isGuest) {
+      saveGuestUserStorage(nextUser)
+    } else if (currentUser && !currentUser.isGuest && currentUser.id) {
       void syncProfileFields(currentUser.id, {
         avatar_id: presetId,
         avatar_url: null,
-      } as never)
+      })
     }
   },
 
@@ -1200,10 +1214,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? { ...currentUser, avatarUrl: url }
       : null
     set({ user: nextUser })
-    if (currentUser && !currentUser.isGuest && currentUser.id) {
+    if (nextUser?.isGuest) {
+      saveGuestUserStorage(nextUser)
+    } else if (currentUser && !currentUser.isGuest && currentUser.id) {
       void syncProfileFields(currentUser.id, {
         avatar_url: url,
-      } as never)
+      })
     }
   },
 
@@ -1213,10 +1229,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? { ...currentUser, frameId }
       : null
     set({ user: nextUser })
-    if (currentUser && !currentUser.isGuest && currentUser.id) {
+    if (nextUser?.isGuest) {
+      saveGuestUserStorage(nextUser)
+    } else if (currentUser && !currentUser.isGuest && currentUser.id) {
       void syncProfileFields(currentUser.id, {
         frame_id: frameId,
-      } as never)
+      })
     }
   },
 
@@ -1224,13 +1242,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     const eco = get().economy
     if (eco.unlockedCosmetics.includes(itemId)) return true
     if (price < 0 || eco.coins < price) return false
-    set({
-      economy: {
-        ...eco,
-        coins: eco.coins - price,
-        unlockedCosmetics: [...eco.unlockedCosmetics, itemId],
-      },
-    })
+    const nextUnlocked = [...eco.unlockedCosmetics, itemId]
+    const nextEcon: EconomyState = {
+      ...eco,
+      coins: eco.coins - price,
+      unlockedCosmetics: nextUnlocked,
+    }
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
+    set({ economy: nextEcon })
+    if (currentUser && !currentUser.isGuest && currentUser.id && supabase) {
+      void supabase
+        .from('profiles')
+        .update({ unlocked_cosmetics: nextUnlocked })
+        .eq('id', currentUser.id)
+    }
     return true
   },
 
@@ -1278,9 +1304,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const savedLang = (profile?.language as LanguageCode) || get().language
     void i18n.changeLanguage(savedLang)
+    const localLoginEcon = loadEconomyStorage(data.user.id)
+    const dbLoginCosmetics = Array.isArray(profile?.unlocked_cosmetics)
+      ? (profile.unlocked_cosmetics as unknown[]).map(String)
+      : []
+    const loginEcon = {
+      ...localLoginEcon,
+      unlockedCosmetics: Array.from(new Set([...localLoginEcon.unlockedCosmetics, ...dbLoginCosmetics])),
+    }
+    saveEconomyStorage(loginEcon, data.user.id)
 
     set({
       language: savedLang,
+      economy: loginEcon,
       tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
       tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
       user: {
@@ -1292,6 +1328,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         wins: profile?.wins ?? 0,
         losses: profile?.losses ?? 0,
         streak: profile?.streak ?? 0,
+        avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+        avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+        frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
       },
       screen: 'home',
     })

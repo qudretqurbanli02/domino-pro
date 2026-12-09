@@ -8,6 +8,9 @@ import {
   Crown,
   Flame,
   Frame,
+  Gem,
+  Shield,
+  Star,
   Loader2,
   Lock,
   Sparkles,
@@ -224,12 +227,12 @@ export function AvatarCustomizerModal({
 
           <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
             {errorMsg && (
-              <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 font-semibold">
+              <div className="sticky top-0 z-10 backdrop-blur-md p-3 rounded-2xl bg-rose-950/90 border border-rose-400/50 text-xs text-rose-200 shadow-lg font-semibold">
                 {errorMsg}
               </div>
             )}
             {notice && (
-              <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200 font-bold">
+              <div className="sticky top-0 z-10 backdrop-blur-md p-3 rounded-2xl bg-[#04241b]/95 border border-emerald-400/50 text-xs text-emerald-200 shadow-lg font-bold">
                 {notice}
               </div>
             )}
@@ -365,10 +368,16 @@ export function AvatarCustomizerModal({
                             {frame.badgeIcon === 'crown' ? (
                               <Crown className="w-5 h-5" />
                             ) : frame.badgeIcon === 'flame' ? (
-                              <Flame className="w-5 h-5" />
-                            ) : (
-                              <Sparkles className="w-5 h-5" />
-                            )}
+                            <Flame className="w-5 h-5 text-orange-400" />
+                          ) : frame.badgeIcon === 'gem' ? (
+                            <Gem className="w-5 h-5 text-cyan-300" />
+                          ) : frame.badgeIcon === 'star' ? (
+                            <Star className="w-5 h-5 text-sky-300" />
+                          ) : frame.badgeIcon === 'shield' ? (
+                            <Shield className="w-5 h-5 text-slate-200" />
+                          ) : (
+                            <Sparkles className="w-5 h-5 text-emerald-300" />
+                          )}
                           </div>
                         </div>
 
