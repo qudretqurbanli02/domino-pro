@@ -16,7 +16,7 @@ import {
   type UndoSnapshot,
 } from '../lib/multiplayerApi'
 import { DominoTile } from './DominoTile'
-import { GameBoard } from './GameBoard'
+import { GameBoard, type TileFlightOrigin } from './GameBoard'
 import { BazaarModal } from './BazaarModal'
 import {
   EmojiPickerBar,
@@ -123,6 +123,8 @@ export function OnlineGameScreen({
   const [bazaarSlots, setBazaarSlots] = useState<(DominoTileData | null)[]>([])
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
   const [justDrawnTileId, setJustDrawnTileId] = useState<string | null>(null)
+  const [latestTileOrigin, setLatestTileOrigin] = useState<TileFlightOrigin | null>(null)
+  const pendingOppOriginRef = useRef<TileFlightOrigin | null>(null)
   const handRowRef = useRef<HTMLDivElement | null>(null)
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
@@ -309,10 +311,47 @@ export function OnlineGameScreen({
           lastOwnTileIdRef.current !== nextGs.latestTileId
         ) {
           playTilePlaceSound(soundEnabled)
+          if (typeof document !== 'undefined' && nextGs.latestTileId) {
+            const tileId = nextGs.latestTileId
+            const oppEl = document.querySelector(
+              '[data-opp-hand="true"] [data-tile-id="' + tileId + '"]',
+            ) as HTMLElement | null
+            if (oppEl) {
+              const rect = oppEl.getBoundingClientRect()
+              if (rect.width > 0 && rect.height > 0) {
+                const oppOrigin: TileFlightOrigin = {
+                  tileId,
+                  clientX: rect.left + rect.width / 2,
+                  clientY: rect.top + rect.height / 2,
+                }
+                queueMicrotask(() => setLatestTileOrigin(oppOrigin))
+              }
+            }
+          }
+          if (typeof document !== 'undefined') {
+            const oppEl = document.querySelector(
+              '[data-opp-hand="true"] [data-tile-id="' + nextGs.latestTileId + '"]',
+            ) as HTMLElement | null
+            if (oppEl) {
+              const rect = oppEl.getBoundingClientRect()
+              if (rect.width > 0 && rect.height > 0) {
+                pendingOppOriginRef.current = {
+                  tileId: nextGs.latestTileId,
+                  clientX: rect.left + rect.width / 2,
+                  clientY: rect.top + rect.height / 2,
+                }
+              }
+            }
+          }
         }
 
         return incoming
       })
+      if (pendingOppOriginRef.current) {
+        const oppOrigin = pendingOppOriginRef.current
+        pendingOppOriginRef.current = null
+        setLatestTileOrigin(oppOrigin)
+      }
     },
     [soundEnabled, triggerOnlineUndoFlight],
   )
@@ -1007,6 +1046,36 @@ export function OnlineGameScreen({
       latestTileId: gs.latestTileId,
     }
 
+    if (typeof document !== 'undefined') {
+      const sourceEl = document.querySelector(
+        '[data-player-hand="true"] [data-tile-id="' + tile.id + '"]',
+      ) as HTMLElement | null
+      if (sourceEl) {
+        const rect = sourceEl.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) {
+          setLatestTileOrigin({
+            tileId: tile.id,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          })
+        }
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const sourceEl = document.querySelector(
+        '[data-player-hand="true"] [data-tile-id="' + tile.id + '"]',
+      ) as HTMLElement | null
+      if (sourceEl) {
+        const rect = sourceEl.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) {
+          setLatestTileOrigin({
+            tileId: tile.id,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          })
+        }
+      }
+    }
     lastOwnTileIdRef.current = tile.id
     playTilePlaceSound(soundEnabled)
     setSelectedTileId(null)
@@ -1167,6 +1236,40 @@ export function OnlineGameScreen({
       if (chosenTile) {
         const sides = getPlayableSides(chosenTile, gs.leftEnd, gs.rightEnd)
         const chosenSide = sides[0] ?? 'right'
+        if (typeof document !== 'undefined') {
+          const selector =
+            timedOutRole === myRole
+              ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
+              : '[data-opp-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
+          const sourceEl = document.querySelector(selector) as HTMLElement | null
+          if (sourceEl) {
+            const rect = sourceEl.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
+              setLatestTileOrigin({
+                tileId: chosenTile.id,
+                clientX: rect.left + rect.width / 2,
+                clientY: rect.top + rect.height / 2,
+              })
+            }
+          }
+        }
+        if (typeof document !== 'undefined') {
+          const selector =
+            timedOutRole === myRole
+              ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
+              : '[data-opp-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
+          const sourceEl = document.querySelector(selector) as HTMLElement | null
+          if (sourceEl) {
+            const rect = sourceEl.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
+              setLatestTileOrigin({
+                tileId: chosenTile.id,
+                clientX: rect.left + rect.width / 2,
+                clientY: rect.top + rect.height / 2,
+              })
+            }
+          }
+        }
         lastOwnTileIdRef.current = chosenTile.id
         playTilePlaceSound(soundEnabled)
 
@@ -1795,7 +1898,7 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div data-opp-hand="true" className="flex items-center gap-1.5 shrink-0">
             <span
               className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
                 dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
@@ -1810,10 +1913,14 @@ export function OnlineGameScreen({
           </div>
         </div>
 
-        <div className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible">
+        <div
+          data-opp-hand="true"
+          className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
+        >
           {displayedOppTiles.map((tile, idx) => (
             <motion.div
               key={tile.id ?? idx}
+              data-tile-id={tile.id}
               layout
               initial={{ opacity: 0, y: 28, scale: 0.75 }}
               animate={{
@@ -1906,6 +2013,7 @@ export function OnlineGameScreen({
           leftArm={gs.leftArm}
           rightArm={gs.rightArm}
           latestTileId={gs.latestTileId}
+          latestTileOrigin={latestTileOrigin}
           winningTileId={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? gs.latestTileId : null}
           winningFrom={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? (gs.roundSummary.winner === myRole ? 'player' : 'opponent') : null}
           tileTheme={tileTheme}
@@ -2212,6 +2320,7 @@ export function OnlineGameScreen({
               <motion.div
                 key={tile.id}
                 data-hand-tile="true"
+                data-tile-id={tile.id}
                 layout
                 initial={
                   isJustDrawn

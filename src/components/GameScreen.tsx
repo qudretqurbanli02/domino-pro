@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { DominoTile } from './DominoTile'
-import { GameBoard } from './GameBoard'
+import { GameBoard, type TileFlightOrigin } from './GameBoard'
 import { BazaarModal } from './BazaarModal'
 import {
   EmojiPickerBar,
@@ -223,6 +223,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [leftEnd, setLeftEnd] = useState<number | null>(null)
   const [rightEnd, setRightEnd] = useState<number | null>(null)
   const [latestTileId, setLatestTileId] = useState<string | null>(null)
+  const [latestTileOrigin, setLatestTileOrigin] = useState<TileFlightOrigin | null>(null)
 
   const [turn, setTurn] = useState<'player' | 'opponent'>('player')
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
@@ -372,6 +373,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setLeftEnd(null)
       setRightEnd(null)
       setLatestTileId(null)
+      setLatestTileOrigin(null)
       setSelectedTileId(null)
       setRoundSummary(null)
       setShowSummaryModal(false)
@@ -623,6 +625,23 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setRightArm(nextRightArm)
       setLeftEnd(nextLeftEnd)
       setRightEnd(nextRightEnd)
+      if (typeof document !== 'undefined') {
+        const selector =
+          who === 'player'
+            ? `[data-player-hand="true"] [data-tile-id="${tile.id}"]`
+            : `[data-opp-hand="true"] [data-tile-id="${tile.id}"]`
+        const sourceEl = document.querySelector(selector) as HTMLElement | null
+        if (sourceEl) {
+          const rect = sourceEl.getBoundingClientRect()
+          if (rect.width > 0 && rect.height > 0) {
+            setLatestTileOrigin({
+              tileId: tile.id,
+              clientX: rect.left + rect.width / 2,
+              clientY: rect.top + rect.height / 2,
+            })
+          }
+        }
+      }
       setLatestTileId(tile.id)
 
       const bonusPts = calculateOpenEndsBonus(
@@ -1300,10 +1319,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           </div>
         </div>
 
-        <div className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible">
+        <div
+          data-opp-hand="true"
+          className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
+        >
           {opponentHand.map((tile) => (
             <motion.div
               key={tile.id}
+              data-tile-id={tile.id}
               initial={{ opacity: 0, scale: 0.85 }}
               animate={{
                 opacity: 1,
@@ -1362,6 +1385,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           leftArm={leftArm}
           rightArm={rightArm}
           latestTileId={latestTileId}
+          latestTileOrigin={latestTileOrigin}
           winningTileId={roundSummary?.reason === 'domino' && roundSummary.winner !== 'draw' ? latestTileId : null}
           winningFrom={roundSummary?.reason === 'domino' && roundSummary.winner !== 'draw' ? roundSummary.winner : null}
           tileTheme={tileTheme}
@@ -1699,6 +1723,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               <motion.div
                 key={tile.id}
                 data-hand-tile="true"
+                data-tile-id={tile.id}
                 initial={
                   isJustDrawn
                     ? { opacity: 1, x: 0, y: 0, scale: 1 }

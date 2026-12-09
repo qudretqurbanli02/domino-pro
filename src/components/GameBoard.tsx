@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Plus, ZoomIn, ZoomOut } from 'lucide-react'
@@ -11,11 +11,18 @@ import type {
   TileThemeId,
 } from '../types/domino'
 
+export interface TileFlightOrigin {
+  tileId: string
+  clientX: number
+  clientY: number
+}
+
 interface GameBoardProps {
   rootTile: DominoTileData | null
   leftArm: PlacedArmTile[]
   rightArm: PlacedArmTile[]
   latestTileId: string | null
+  latestTileOrigin?: TileFlightOrigin | null
   tileTheme: TileThemeId
   tableBorderClass: string
   validDropSides: BoardSide[]
@@ -31,6 +38,7 @@ export function GameBoard({
   leftArm,
   rightArm,
   latestTileId,
+  latestTileOrigin = null,
   tileTheme,
   tableBorderClass,
   validDropSides,
@@ -43,7 +51,13 @@ export function GameBoard({
   const { t } = useTranslation()
   const [zoom, setZoom] = useState(1)
   const arenaRef = useRef<HTMLDivElement | null>(null)
+  const boardCanvasRef = useRef<HTMLDivElement | null>(null)
   const [arenaSize, setArenaSize] = useState({ width: 320, height: 320 })
+  const [computedOrigin, setComputedOrigin] = useState<{
+    tileId: string
+    offsetX: number
+    offsetY: number
+  } | null>(null)
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 640 : true,
   )
@@ -90,6 +104,27 @@ export function GameBoard({
   const availH = Math.max(160, arenaSize.height - 16)
   const autoScale = Math.min(1, availW / canvasWidth, availH / canvasHeight)
   const effectiveScale = Math.max(0.35, +(autoScale * zoom).toFixed(3))
+
+  useLayoutEffect(() => {
+    if (!latestTileId || !latestTileOrigin || latestTileOrigin.tileId !== latestTileId) {
+      setComputedOrigin(null)
+      return
+    }
+    const boardEl = boardCanvasRef.current
+    const targetTile = layout.tiles.find((t) => t.id === latestTileId)
+    if (!boardEl || !targetTile) {
+      setComputedOrigin(null)
+      return
+    }
+    const boardRect = boardEl.getBoundingClientRect()
+    const targetScreenX = boardRect.left + (centerX + targetTile.cx) * effectiveScale
+    const targetScreenY = boardRect.top + (centerY + targetTile.cy) * effectiveScale
+    setComputedOrigin({
+      tileId: latestTileId,
+      offsetX: (latestTileOrigin.clientX - targetScreenX) / effectiveScale,
+      offsetY: (latestTileOrigin.clientY - targetScreenY) / effectiveScale,
+    })
+  }, [latestTileId, latestTileOrigin, layout.tiles, centerX, centerY, effectiveScale])
 
   const showLeftSlot =
     rootTile !== null && validDropSides.includes('left') && layout.leftDropTarget
@@ -147,6 +182,7 @@ export function GameBoard({
             className="relative flex items-center justify-center shrink-0 transition-all duration-1000"
           >
             <div
+              ref={boardCanvasRef}
               style={{
                 width: canvasWidth,
                 height: canvasHeight,
@@ -195,10 +231,16 @@ export function GameBoard({
                     195,
                     (arenaSize.height * 0.62) / effectiveScale,
                   )
-                  const startOffsetX = -tile.cx * 0.55
-                  const startOffsetY = isFromPlayer
-                    ? travelDistance - tile.cy
-                    : -travelDistance - tile.cy
+                  const exactOrigin =
+                    computedOrigin && computedOrigin.tileId === tile.id
+                      ? computedOrigin
+                      : null
+                  const startOffsetX = exactOrigin ? exactOrigin.offsetX : 0
+                  const startOffsetY = exactOrigin
+                    ? exactOrigin.offsetY
+                    : isFromPlayer
+                      ? travelDistance - tile.cy
+                      : -travelDistance - tile.cy
 
                   const isWinningTile = Boolean(
                     winningTileId && tile.id === winningTileId,
@@ -244,9 +286,9 @@ export function GameBoard({
                             ? {
                                 x: startOffsetX,
                                 y: startOffsetY,
-                                scale: 1.32,
-                                rotate: isFromPlayer ? -14 : 14,
-                                opacity: 0.85,
+                                scale: 1.04,
+                                rotate: isFromPlayer ? -10 : 10,
+                                opacity: 0.95,
                               }
                             : { scale: 0.9, opacity: 0 }
                       }
@@ -282,13 +324,21 @@ export function GameBoard({
                                 rotate: 0,
                                 opacity: 1,
                               }
-                            : {
-                                x: 0,
-                                y: 0,
-                                scale: 1,
-                                rotate: 0,
-                                opacity: 1,
-                              }
+                            : tile.isLatest
+                              ? {
+                                  x: [startOffsetX, startOffsetX * 0.46, 0],
+                                  y: [startOffsetY, startOffsetY * 0.46 - 18, 0],
+                                  scale: [1.04, 1.24, 1],
+                                  rotate: [isFromPlayer ? -10 : 10, isFromPlayer ? 4 : -4, 0],
+                                  opacity: [0.95, 1, 1],
+                                }
+                              : {
+                                  x: 0,
+                                  y: 0,
+                                  scale: 1,
+                                  rotate: 0,
+                                  opacity: 1,
+                                }
                       }
                       transition={
                         isWinningTile
@@ -307,10 +357,9 @@ export function GameBoard({
                               }
                             : tile.isLatest
                               ? {
-                                  type: 'spring',
-                                  stiffness: 286,
-                                  damping: 30,
-                                  mass: 0.75,
+                                  duration: 0.78,
+                                  times: [0, 0.52, 1],
+                                  ease: [0.22, 1, 0.36, 1],
                                 }
                               : { duration: 1.08 }
                       }
