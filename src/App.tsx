@@ -1,10 +1,26 @@
-import { LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
-import { AVATAR_PRESETS, PROFILE_FRAMES, type AvatarPresetId, type ProfileFrameId } from './utils/avatarCatalog'
-import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
+import {
+  LuxuryTableStage,
+  LuxuryTileShowcase,
+  LuxuryPreviewModal,
+  type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { UiAppearanceCard,
+  UiAppearanceQuickModal,
+  useUiThemeState } from './components/UiAppearancePanel'
+import './utils/uiTheme'
+import { AVATAR_PRESETS,
+  PROFILE_FRAMES,
+  type AvatarPresetId,
+  type ProfileFrameId } from './utils/avatarCatalog'
+import { getLuxuryTableMeta,
+  getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
-import { useCallback, useEffect, useState, useRef } from 'react'
+import { useCallback,
+  useEffect,
+  useState,
+  useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence,
+  motion } from 'framer-motion'
 import {
   ArrowLeft,
   Award,
@@ -56,6 +72,8 @@ import {
   VolumeX,
   X,
   Zap,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { useAppStore, formatLeaderboardName } from './store/useAppStore'
 import {
@@ -481,6 +499,8 @@ export function App() {
   const [friendSearch, setFriendSearch] = useState('')
   const [selectedFriend, setSelectedFriend] = useState<FriendItem | null>(null)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [uiAppearanceOpen, setUiAppearanceOpen] = useState(false)
+  const { mode: activeUiMode } = useUiThemeState()
   const [customizerOpen, setCustomizerOpen] = useState(false)
   const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({})
@@ -1251,6 +1271,19 @@ export function App() {
                 <span className="hidden sm:inline">Admin</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setUiAppearanceOpen(true)}
+              title="Görünüş Rejimi və Rəngi"
+              className="p-2 rounded-xl bg-[#0b3f30]/90 hover:bg-[#0f4f3c] border border-emerald-500/25 text-emerald-100 hover:text-amber-300 transition cursor-pointer"
+            >
+              {activeUiMode === 'day' ? (
+                <Sun className="w-4 h-4 shrink-0 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 shrink-0" />
+              )}
+            </button>
 
             <button
               type="button"
@@ -3289,6 +3322,8 @@ export function App() {
                 </div>
               </div>
 
+              <UiAppearanceCard />
+
               {/* 2. İnterfeys Dili və Masa Üslubu */}
               <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-3">
                 <div className="flex items-center justify-between">
@@ -4150,6 +4185,8 @@ export function App() {
                 </div>
               </div>
               )}
+
+      <UiAppearanceQuickModal open={uiAppearanceOpen} onClose={() => setUiAppearanceOpen(false)} />
 
       <LuxuryPreviewModal
         item={_luxPreviewItem}
