@@ -166,7 +166,7 @@ function createInitialEconomy(): EconomyState {
     dailyBonusClaimed: false,
     dailyVariantsPlayed: [],
     weeklyVariantsWon: [],
-    quests: buildDefaultQuests(),
+    quests: hydrateTaskList(buildDefaultQuests()),
     unlockedTables: [],
     unlockedTiles: [],
   }
@@ -583,6 +583,126 @@ function saveAdminPrivilegesStorage(privs: AdminPrivileges) {
   try {
     window.localStorage.setItem(ADMIN_PRIVILEGES_KEY, JSON.stringify(privs))
   } catch {}
+}
+
+
+const TASK_PERSIST_STORAGE_KEY = 'domino_pro_tasks_persist_v1'
+
+export interface PersistedTaskRecord {
+  dateKey: string
+  claimedIds: string[]
+  completedIds: string[]
+  progressMap: Record<string, number>
+}
+
+function getTodayTaskDateKey(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function loadPersistedTasks(): PersistedTaskRecord {
+  const today = getTodayTaskDateKey()
+  try {
+    const raw = window.localStorage.getItem(TASK_PERSIST_STORAGE_KEY)
+    if (!raw) {
+      return { dateKey: today, claimedIds: [], completedIds: [], progressMap: {} }
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedTaskRecord>
+    if (parsed.dateKey && parsed.dateKey !== today) {
+      const fresh: PersistedTaskRecord = {
+        dateKey: today,
+        claimedIds: [],
+        completedIds: [],
+        progressMap: {},
+      }
+      window.localStorage.setItem(TASK_PERSIST_STORAGE_KEY, JSON.stringify(fresh))
+      return fresh
+    }
+    return {
+      dateKey: today,
+      claimedIds: Array.isArray(parsed.claimedIds) ? parsed.claimedIds.map(String) : [],
+      completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds.map(String) : [],
+      progressMap:
+        parsed.progressMap && typeof parsed.progressMap === 'object'
+          ? (parsed.progressMap as Record<string, number>)
+          : {},
+    }
+  } catch {
+    return { dateKey: today, claimedIds: [], completedIds: [], progressMap: {} }
+  }
+}
+
+export function savePersistedTasks(patch: Partial<PersistedTaskRecord>): PersistedTaskRecord {
+  const current = loadPersistedTasks()
+  const next: PersistedTaskRecord = {
+    dateKey: getTodayTaskDateKey(),
+    claimedIds: patch.claimedIds
+      ? Array.from(new Set(patch.claimedIds.map(String)))
+      : current.claimedIds,
+    completedIds: patch.completedIds
+      ? Array.from(new Set(patch.completedIds.map(String)))
+      : current.completedIds,
+    progressMap: patch.progressMap
+      ? { ...current.progressMap, ...patch.progressMap }
+      : current.progressMap,
+  }
+  try {
+    window.localStorage.setItem(TASK_PERSIST_STORAGE_KEY, JSON.stringify(next))
+  } catch {}
+  return next
+}
+
+export function hydrateTaskList<T extends { id: string | number }>(list: T[]): T[] {
+  const saved = loadPersistedTasks()
+  const claimedSet = new Set(saved.claimedIds)
+  const completedSet = new Set(saved.completedIds)
+  return list.map((item) => {
+    const id = String(item.id)
+    const isClaimed = claimedSet.has(id)
+    const isCompleted = completedSet.has(id) || isClaimed
+    const savedProg = saved.progressMap[id]
+    const next: Record<string, unknown> = { ...item }
+    if ('claimed' in item || isClaimed) {
+      next.claimed = Boolean((item as Record<string, unknown>).claimed) || isClaimed
+    }
+    if ('completed' in item || isCompleted) {
+      next.completed = Boolean((item as Record<string, unknown>).completed) || isCompleted
+    }
+    if ('isClaimed' in item || isClaimed) {
+      next.isClaimed = Boolean((item as Record<string, unknown>).isClaimed) || isClaimed
+    }
+    if ('isCompleted' in item || isCompleted) {
+      next.isCompleted = Boolean((item as Record<string, unknown>).isCompleted) || isCompleted
+    }
+    if (typeof savedProg === 'number' && 'progress' in item) {
+      next.progress = Math.max(Number((item as Record<string, unknown>).progress ?? 0), savedProg)
+    }
+    return next as T
+  })
+}
+
+export function persistTaskListSnapshot<T extends { id: string | number }>(list: T[]): void {
+  const claimedIds: string[] = []
+  const completedIds: string[] = []
+  const progressMap: Record<string, number> = {}
+  for (const item of list) {
+    const id = String(item.id)
+    const rec = item as Record<string, unknown>
+    if (rec.claimed === true || rec.isClaimed === true) {
+      claimedIds.push(id)
+      completedIds.push(id)
+    }
+    if (rec.completed === true || rec.isCompleted === true) {
+      completedIds.push(id)
+    }
+    if (typeof rec.progress === 'number') {
+      progressMap[id] = rec.progress
+    }
+  }
+  savePersistedTasks({ claimedIds, completedIds, progressMap })
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -1288,3 +1408,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 }))
+useAppStore.subscribe((state) => {
+  const s = state as unknown as Record<string, unknown>
+  for (const k of ['tasks', 'dailyTasks', 'quests', 'missions']) {
+    if (Array.isArray(s[k])) {
+      persistTaskListSnapshot(s[k] as Array<{ id: string | number }>)
+    }
+  }
+  for (const k of ['claimedTaskIds', 'claimedTasks', 'claimedQuests']) {
+    if (Array.isArray(s[k])) {
+      savePersistedTasks({ claimedIds: (s[k] as unknown[]).map(String) })
+    }
+  }
+  for (const k of ['completedTaskIds', 'completedTasks', 'completedQuests']) {
+    if (Array.isArray(s[k])) {
+      savePersistedTasks({ completedIds: (s[k] as unknown[]).map(String) })
+    }
+  }
+})
