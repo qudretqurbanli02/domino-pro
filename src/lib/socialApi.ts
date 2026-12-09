@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import type { TableThemeId, TileThemeId } from '../types/domino'
 
 export interface PublicPlayerProfile {
   id: string
@@ -7,6 +8,8 @@ export interface PublicPlayerProfile {
   wins: number
   losses: number
   streak: number
+  tile_theme?: TileThemeId
+  table_theme?: TableThemeId
 }
 
 export interface FriendItem {
@@ -20,6 +23,15 @@ export interface SocialOverview {
   outgoing: FriendItem[]
 }
 
+export interface FriendMessage {
+  id: string
+  sender_id: string
+  receiver_id: string
+  content: string
+  is_read: boolean
+  created_at: string
+}
+
 function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
   return {
     id: String(row.id ?? ''),
@@ -28,6 +40,8 @@ function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
     wins: Number(row.wins ?? 0),
     losses: Number(row.losses ?? 0),
     streak: Number(row.streak ?? 0),
+    tile_theme: row.tile_theme ? (String(row.tile_theme) as TileThemeId) : undefined,
+    table_theme: row.table_theme ? (String(row.table_theme) as TableThemeId) : undefined,
   }
 }
 
@@ -175,4 +189,94 @@ export async function acceptFriendRequest(friendshipId: string): Promise<void> {
 export async function removeFriendship(friendshipId: string): Promise<void> {
   if (!supabase) return
   await supabase.from('friendships').delete().eq('id', friendshipId)
+}
+
+export async function fetchFriendMessages(
+  currentUserId: string,
+  friendId: string,
+): Promise<{ messages: FriendMessage[]; error: string | null }> {
+  if (!supabase) return { messages: [], error: 'Supabase bağlantısı yoxdur.' }
+
+  const { data, error } = await supabase
+    .from('friend_messages')
+    .select('id, sender_id, receiver_id, content, is_read, created_at')
+    .or(
+      `and(sender_id.eq.${currentUserId},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${currentUserId})`,
+    )
+    .order('created_at', { ascending: true })
+    .limit(120)
+
+  if (error) {
+    return { messages: [], error: error.message }
+  }
+
+  return {
+    messages: (data ?? []) as FriendMessage[],
+    error: null,
+  }
+}
+
+export async function sendFriendMessage(
+  senderId: string,
+  receiverId: string,
+  rawContent: string,
+): Promise<{ message: FriendMessage | null; error: string | null }> {
+  if (!supabase) return { message: null, error: 'Supabase bağlantısı yoxdur.' }
+
+  const content = rawContent.trim()
+  if (!content) return { message: null, error: 'Boş mesaj göndərilə bilməz.' }
+
+  const { data, error } = await supabase
+    .from('friend_messages')
+    .insert({
+      sender_id: senderId,
+      receiver_id: receiverId,
+      content: content.slice(0, 500),
+    })
+    .select('id, sender_id, receiver_id, content, is_read, created_at')
+    .single()
+
+  if (error || !data) {
+    return {
+      message: null,
+      error: error?.message ?? 'Mesaj göndərilə bilmədi.',
+    }
+  }
+
+  return { message: data as FriendMessage, error: null }
+}
+
+export async function markFriendMessagesAsRead(
+  currentUserId: string,
+  friendId: string,
+): Promise<void> {
+  if (!supabase) return
+  await supabase
+    .from('friend_messages')
+    .update({ is_read: true })
+    .eq('sender_id', friendId)
+    .eq('receiver_id', currentUserId)
+    .eq('is_read', false)
+}
+
+export async function fetchUnreadMessageSenders(
+  currentUserId: string,
+): Promise<Record<string, number>> {
+  if (!supabase) return {}
+
+  const { data, error } = await supabase
+    .from('friend_messages')
+    .select('sender_id')
+    .eq('receiver_id', currentUserId)
+    .eq('is_read', false)
+
+  if (error || !data) return {}
+
+  const counts: Record<string, number> = {}
+  for (const row of data) {
+    const sid = String(row.sender_id ?? '')
+    if (!sid) continue
+    counts[sid] = (counts[sid] ?? 0) + 1
+  }
+  return counts
 }

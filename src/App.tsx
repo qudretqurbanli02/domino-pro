@@ -66,6 +66,7 @@ import { DominoTile } from './components/DominoTile'
 import { GameScreen } from './components/GameScreen'
 import { OnlineGameScreen } from './components/OnlineGameScreen'
 import { LegalModal, type LegalTabId } from './components/LegalModal'
+import { FriendProfileModal } from './components/FriendProfileModal'
 import { AdminPanel, isAdminUser } from './components/AdminPanel'
 import {
   acceptFriendRequest,
@@ -74,6 +75,8 @@ import {
   removeFriendship,
   searchPlayersByUsername,
   sendFriendRequest,
+  fetchUnreadMessageSenders,
+  type FriendItem,
   type PublicPlayerProfile,
   type SocialOverview,
 } from './lib/socialApi'
@@ -464,6 +467,8 @@ export function App() {
   const [leaderboardLoading, setLeaderboardLoading] = useState(false)
 
   const [friendSearch, setFriendSearch] = useState('')
+  const [selectedFriend, setSelectedFriend] = useState<FriendItem | null>(null)
+  const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({})
   const [searchResults, setSearchResults] = useState<PublicPlayerProfile[]>([])
   const [searchingPlayers, setSearchingPlayers] = useState(false)
   const [socialData, setSocialData] = useState<SocialOverview>({
@@ -547,7 +552,8 @@ export function App() {
   const loadSocialData = useCallback(async () => {
     if (!user || user.isGuest || !user.id) return
     setSocialLoading(true)
-    const overview = await fetchSocialOverview(user.id)
+    const [overview, unreadMap] = await Promise.all([fetchSocialOverview(user.id), fetchUnreadMessageSenders(user.id)])
+    setUnreadByFriend(unreadMap)
     setSocialData(overview)
     setSocialLoading(false)
   }, [user])
@@ -743,6 +749,7 @@ export function App() {
 
     const onPopState = (event: PopStateEvent) => {
       isPopNavRef.current = true
+      setSelectedFriend((prev) => (prev ? null : prev))
       setLegalModalTab((prev) => (prev ? null : prev))
       setAdminOpen((prev) => (prev ? false : prev))
       const targetScreen = event.state?.dominoScreen
@@ -2656,37 +2663,60 @@ export function App() {
                         göndərin.
                       </div>
                     ) : (
-                      socialData.friends.map((friend) => (
-                        <div
-                          key={friend.friendshipId}
-                          className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0b3f30]/85 border border-emerald-500/20"
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-sm">
-                              {friend.profile.username
-                                .slice(0, 2)
-                                .toUpperCase()}
+                      socialData.friends.map((friend) => {
+                        const unreadCount = unreadByFriend[friend.profile.id] ?? 0
+                        return (
+                          <div
+                            key={friend.friendshipId}
+                            onClick={() => {
+                              setSelectedFriend(friend)
+                              setUnreadByFriend((prev) => ({
+                                ...prev,
+                                [friend.profile.id]: 0,
+                              }))
+                            }}
+                            className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0b3f30]/85 hover:bg-[#0e4e3b] border border-emerald-500/25 hover:border-amber-400/45 transition cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative w-10 h-10 shrink-0 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-sm text-white">
+                                {friend.profile.username
+                                  .slice(0, 2)
+                                  .toUpperCase()}
+                                {unreadCount > 0 && (
+                                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow">
+                                    {unreadCount}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-white truncate">
+                                  {friend.profile.username}
+                                </div>
+                                <div className="text-xs text-emerald-200/70">
+                                  {friend.profile.rating} ELO •{' '}
+                                  {friend.profile.wins} qələbə
+                                </div>
+                              </div>
                             </div>
-                            <div>
-                              <div className="text-sm font-bold text-white">
-                                {friend.profile.username}
-                              </div>
-                              <div className="text-xs text-emerald-200/70">
-                                {friend.profile.rating} ELO •{' '}
-                                {friend.profile.wins} qələbə
-                              </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="px-2.5 py-1.5 rounded-xl bg-white/10 text-emerald-100 text-[11px] font-bold">
+                                Profil / Mesaj
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void handleCreatePrivateRoom()
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                              >
+                                {t('invite')}
+                              </button>
                             </div>
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={() => void handleCreatePrivateRoom()}
-                            className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
-                          >
-                            {t('invite')}
-                          </button>
-                        </div>
-                      ))
+                        )
+                      })
                     )}
                   </div>
                 </>
@@ -3619,6 +3649,19 @@ export function App() {
           )}
         </AnimatePresence>
       </main>
+
+      {user?.id && !user.isGuest && (
+        <FriendProfileModal
+          friend={selectedFriend}
+          currentUserId={user.id}
+          onClose={() => setSelectedFriend(null)}
+          onInviteToPlay={() => void handleCreatePrivateRoom()}
+          onRemoveFriend={handleRemoveFriendship}
+          onMessagesRead={(fid) =>
+            setUnreadByFriend((prev) => ({ ...prev, [fid]: 0 }))
+          }
+        />
+      )}
 
       {legalModalTab && (
         <LegalModal
