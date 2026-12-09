@@ -1,5 +1,5 @@
-import type { AvatarPresetId, ProfileFrameId } from './utils/avatarCatalog'
 import { LuxuryTableStage, LuxuryTileShowcase, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { AVATAR_PRESETS, PROFILE_FRAMES, type AvatarPresetId, type ProfileFrameId } from './utils/avatarCatalog'
 import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
 import { useCallback, useEffect, useState, useRef } from 'react'
@@ -1526,7 +1526,6 @@ export function App() {
                         )
                       })}
                     </div>
-                  </div>
 
                   {/* 2 Sütunlu Canlı Multiplayer Grid */}
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1597,7 +1596,8 @@ export function App() {
                         <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                       </div>
                     </button>
-                  </div>
+                    </div>
+                </div>
                 </div>
               </motion.div>
             )
@@ -2804,6 +2804,14 @@ export function App() {
             const ringCirc = 163.36
             const ringOffset = ringCirc * (1 - winRate / 100)
 
+            const activeAvatarPreset = AVATAR_PRESETS.find(
+              (a) => a.id === (user?.avatarId ?? 'classic-domino'),
+            )
+            const activeFrameItem = PROFILE_FRAMES.find(
+              (f) => f.id === (user?.frameId ?? 'frame-starter'),
+            )
+            const unlockedCosmeticsCount = (economy.unlockedCosmetics ?? []).length
+
             const badges = [
               {
                 id: 'first-win',
@@ -2836,6 +2844,42 @@ export function App() {
             ]
 
             return (
+              <div className="space-y-3">
+              <div className="rounded-3xl bg-gradient-to-b from-[#0f523f]/90 to-[#06281e]/95 border border-amber-400/35 p-4 shadow-xl mb-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <PlayerAvatar
+                      username={user?.username ?? 'Oyunçu'}
+                      avatarId={user?.avatarId}
+                      avatarUrl={user?.avatarUrl}
+                      frameId={user?.frameId}
+                      size="lg"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-base font-black text-white truncate">
+                        {user?.username ?? 'Oyunçu'}
+                      </div>
+                      <div className="text-xs font-bold text-amber-300 truncate">
+                        {user?.avatarUrl
+                          ? 'Şəxsi Şəkil • '
+                          : `${activeAvatarPreset?.name ?? 'Klassik Oyunçu'} • `}
+                        {activeFrameItem?.name ?? 'Klassik Zümrüd'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-emerald-200/75">
+                        Açılmış əlavə əşyalar: {unlockedCosmeticsCount} • Balans: {economy.coins} qəpik
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCustomizerOpen(true)}
+                    className="shrink-0 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black shadow-lg transition active:scale-95 cursor-pointer"
+                  >
+                    Şəkil & Çərɗivə
+                  </button>
+                </div>
+              </div>
               <motion.div
                 key="profile"
                 initial={{ opacity: 0, y: 10 }}
@@ -3156,6 +3200,7 @@ export function App() {
                   </div>
                 )}
               </motion.div>
+              </div>
             )
           })()}
 
