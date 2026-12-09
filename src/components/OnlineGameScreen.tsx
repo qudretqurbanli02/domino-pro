@@ -1729,7 +1729,7 @@ export function OnlineGameScreen({
     return []
   }, [gs])
 
-  if (!room || !gs) {
+  if (!room) {
     return (
       <div
         className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
@@ -1898,6 +1898,28 @@ export function OnlineGameScreen({
               Otaqdan çıx
             </button>
           </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!gs) {
+    return (
+      <div
+        className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
+      >
+        <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/40 p-6 shadow-2xl space-y-5">
+          <Loader2 className="w-10 h-10 text-amber-400 animate-spin mx-auto" />
+          <div className="text-sm font-extrabold text-amber-300">
+            Oyun masası hazırlanır...
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLeaveRoom()}
+            className="w-full py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-extrabold cursor-pointer"
+          >
+            Otaqdan çıx
+          </button>
         </div>
       </div>
     )
