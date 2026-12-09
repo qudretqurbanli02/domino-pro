@@ -39,7 +39,7 @@ export interface OnlineUndoRequest {
 
 export interface OnlineRoundSummary {
   winner: 'host' | 'guest' | 'draw'
-  reason: 'domino' | 'blocked' | 'timeout'
+  reason: 'domino' | 'blocked' | 'timeout' | 'forfeit'
   pointsAwarded: number
   hostRemainingPips: number
   guestRemainingPips: number
@@ -69,6 +69,7 @@ export interface OnlineGameState {
   matchOver: boolean
   rematchRequest?: 'host' | 'guest' | null
   closedByOpponent?: boolean
+  abandonedBy?: 'host' | 'guest' | null
   reaction?: OnlineReactionPayload | null
   chatMessages?: OnlineChatMessage[]
   undoSnapshot?: UndoSnapshot | null
@@ -124,6 +125,7 @@ export function buildInitialOnlineGameState(
     matchOver: false,
     rematchRequest: null,
     closedByOpponent: false,
+    abandonedBy: null,
     reaction: null,
     undoSnapshot: null,
     undoRequest: null,
@@ -297,4 +299,55 @@ export async function closeRoom(roomId: string): Promise<void> {
       updated_at: new Date().toISOString(),
     })
     .eq('id', roomId)
+}
+export function forfeitRoomKeepalive(
+  roomId: string,
+  currentState: OnlineGameState,
+  leaverRole: 'host' | 'guest',
+): void {
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  if (!supabaseUrl || !supabaseAnonKey || !roomId) return
+
+  const winnerRole: 'host' | 'guest' = leaverRole === 'host' ? 'guest' : 'host'
+  const hostPips = currentState.hostHand.reduce((sum, t) => sum + t.a + t.b, 0)
+  const guestPips = currentState.guestHand.reduce((sum, t) => sum + t.a + t.b, 0)
+
+  const nextState: OnlineGameState = {
+    ...currentState,
+    stateSeq: (currentState.stateSeq ?? 0) + 1,
+    closedByOpponent: true,
+    abandonedBy: leaverRole,
+    matchOver: true,
+    rematchRequest: null,
+    roundSummary: {
+      winner: winnerRole,
+      reason: 'forfeit',
+      pointsAwarded: 0,
+      hostRemainingPips: hostPips,
+      guestRemainingPips: guestPips,
+      hostRemainingTiles: currentState.hostHand,
+      guestRemainingTiles: currentState.guestHand,
+    },
+  }
+
+  try {
+    void fetch(`${supabaseUrl}/rest/v1/game_rooms?id=eq.${encodeURIComponent(roomId)}`, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        status: 'finished',
+        game_state: nextState,
+        updated_at: new Date().toISOString(),
+      }),
+    })
+  } catch {
+    // ignore unload network errors
+  }
 }

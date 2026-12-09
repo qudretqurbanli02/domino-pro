@@ -9,6 +9,7 @@ import {
   closeRoom,
   fetchRoomById,
   pushGameState,
+  forfeitRoomKeepalive,
   type GameRoomRow,
   type OnlineChatMessage,
   type OnlineGameState,
@@ -296,6 +297,8 @@ export function OnlineGameScreen({
           if (
             Date.now() < pendingSyncUntilRef.current &&
             !isUndoApprovedTransition &&
+            !nextGs.closedByOpponent &&
+            !nextGs.matchOver &&
             nextBoardCount === prevBoardCount &&
             nextGs.latestTileId === prevGs.latestTileId &&
             (nextGs.turn !== prevGs.turn ||
@@ -355,6 +358,15 @@ export function OnlineGameScreen({
               }
             }
           }
+        }
+
+        if (!prevGs.closedByOpponent && nextGs.closedByOpponent) {
+          const currentUserId = useAppStore.getState().user?.id
+          const amIHost = incoming.host_id === currentUserId
+          const leaverName = amIHost
+            ? (incoming.guest_username || 'Rəqib')
+            : (incoming.host_username || 'Rəqib')
+          showToast(`${leaverName} oyunu tərk etdi! Oyun dağıldı və siz qalib gəldiniz.`)
         }
 
         return incoming
@@ -538,16 +550,21 @@ export function OnlineGameScreen({
   }, [gs, myRole, oppRole, showToast])
 
   const hasRoundSummary = Boolean(gs?.roundSummary)
+  const isClosedByOpponent = Boolean(gs?.closedByOpponent)
   useEffect(() => {
     if (!hasRoundSummary) {
       setShowSummaryModal(false)
+      return
+    }
+    if (isClosedByOpponent) {
+      setShowSummaryModal(true)
       return
     }
     const timer = window.setTimeout(() => {
       setShowSummaryModal(true)
     }, 2250)
     return () => window.clearTimeout(timer)
-  }, [hasRoundSummary])
+  }, [hasRoundSummary, isClosedByOpponent])
 
   const syncStateToServer = useCallback(
     async (
@@ -779,7 +796,10 @@ export function OnlineGameScreen({
     recordedMatchRef.current = true
 
     const myFinalScore = isHost ? gs.hostScore : gs.guestScore
-    const didIWin = myFinalScore >= TARGET_MATCH_SCORE
+    const didIWin = gs.closedByOpponent
+      ? gs.abandonedBy === oppRole ||
+        (!gs.abandonedBy && gs.roundSummary?.winner === myRole)
+      : myFinalScore >= TARGET_MATCH_SCORE
     if (didIWin) playWinSound(soundEnabled)
     void recordMatchResult(didIWin)
   }, [gs, isHost, soundEnabled, recordMatchResult])
@@ -798,6 +818,47 @@ export function OnlineGameScreen({
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
 
   onlineMatchEndedRef.current = Boolean(gs?.matchOver || gs?.closedByOpponent)
+
+  const latestAbandonCtxRef = useRef<{
+    active: boolean
+    roomId: string
+    gs: OnlineGameState | null
+    myRole: 'host' | 'guest'
+  }>({ active: false, roomId: '', gs: null, myRole: 'host' })
+
+  latestAbandonCtxRef.current = {
+    active: Boolean(
+      room &&
+        gs &&
+        room.status === 'playing' &&
+        !gs.matchOver &&
+        !gs.closedByOpponent,
+    ),
+    roomId: room?.id ?? '',
+    gs,
+    myRole,
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    let sent = false
+    const handlePageHide = () => {
+      if (sent) return
+      const ctx = latestAbandonCtxRef.current
+      if (!ctx.active || !ctx.roomId || !ctx.gs) return
+      sent = true
+      try {
+        window.sessionStorage.removeItem('domino_live_match_v2')
+        window.localStorage.removeItem('domino_live_match_v2')
+        window.localStorage.removeItem('domino_active_room_id')
+      } catch {
+        // ignore storage errors
+      }
+      forfeitRoomKeepalive(ctx.roomId, ctx.gs, ctx.myRole)
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    return () => window.removeEventListener('pagehide', handlePageHide)
+  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -842,7 +903,30 @@ export function OnlineGameScreen({
     } catch {
       // ignore storage errors
     }
-    if (room && gs) {
+    if (room && gs && !gs.matchOver && !gs.closedByOpponent) {
+      if (!recordedMatchRef.current) {
+        recordedMatchRef.current = true
+        void recordMatchResult(false)
+      }
+      const nextState: OnlineGameState = {
+        ...gs,
+        stateSeq: (gs.stateSeq ?? 0) + 1,
+        closedByOpponent: true,
+        abandonedBy: myRole,
+        matchOver: true,
+        rematchRequest: null,
+        roundSummary: {
+          winner: oppRole,
+          reason: 'forfeit',
+          pointsAwarded: 0,
+          hostRemainingPips: calculateHandPips(gs.hostHand),
+          guestRemainingPips: calculateHandPips(gs.guestHand),
+          hostRemainingTiles: gs.hostHand,
+          guestRemainingTiles: gs.guestHand,
+        },
+      }
+      await syncStateToServer(room.id, nextState, 'finished')
+    } else if (room && gs) {
       const nextState: OnlineGameState = {
         ...gs,
         closedByOpponent: true,
@@ -2462,11 +2546,15 @@ export function OnlineGameScreen({
                   : t('draw_round')}
             </p>
             <p className="text-xs text-emerald-200/80 mt-0.5">
-              {gs.roundSummary.reason === 'timeout'
-                ? 'Ardıcıl 2 dəfə vaxt bitdiyi üçün texniki qələbə'
-                : gs.roundSummary.reason === 'domino'
-                  ? t('reason_domino')
-                  : t('reason_blocked')}
+              {gs.roundSummary.reason === 'forfeit'
+                ? gs.roundSummary.winner === myRole
+                  ? `${oppName} oyunu tərk etdiyi üçün oyun dağıldı və texniki qələbə qazandınız!`
+                  : 'Oyunu tərk etdiyiniz üçün məğlub sayıldınız.'
+                : gs.roundSummary.reason === 'timeout'
+                  ? 'Ardıcıl 2 dəfə vaxt bitdiyi üçün texniki qələbə'
+                  : gs.roundSummary.reason === 'domino'
+                    ? t('reason_domino')
+                    : t('reason_blocked')}
             </p>
 
             {gs.roundSummary.reason === 'domino' &&
@@ -2566,7 +2654,7 @@ export function OnlineGameScreen({
             )}
 
             <div className="mt-3 rounded-2xl bg-[#052219] border border-emerald-500/20 p-3 space-y-1.5 text-xs">
-              {gs.roundSummary.reason !== 'timeout' && (
+              {gs.roundSummary.reason !== 'timeout' && gs.roundSummary.reason !== 'forfeit' && (
                 <div className="flex justify-between">
                   <span className="text-emerald-200/75">{t('points_earned')}:</span>
                   <strong className="text-amber-300">
@@ -2616,7 +2704,7 @@ export function OnlineGameScreen({
 
             {gs.matchOver && gs.closedByOpponent && (
               <div className="mt-3 rounded-xl bg-rose-500/20 border border-rose-400/40 px-3 py-2 text-xs font-bold text-rose-200">
-                {oppName} otaqdan çıxdı
+                {oppName} oyunu tərk etdi — oyun dağıldı və siz qalib gəldiniz!
               </div>
             )}
 
@@ -2672,7 +2760,7 @@ export function OnlineGameScreen({
                 Oyundan çıxmaq istəyirsiniz?
               </h3>
               <p className="text-xs text-emerald-100/80 leading-relaxed">
-                Davam edən onlayn oyundan çıxsanız, otaq bağlanacaq və oyun yarımçıq qalacaq.
+                Davam edən onlayn oyundan çıxsanız, rəqibə bildiriş gedəcək, oyun dağılacaq və siz məğlub sayılacaqsınız.
               </p>
             </div>
 
