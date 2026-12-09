@@ -1893,53 +1893,10 @@ export function App() {
                     </div>
 
                     
-                  {/* 1. Otaq qurulmazdan əvvəl Domino Növü Seçimi */}
-                  <div className="rounded-2xl bg-[#041d15] border border-amber-400/25 p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>1. Otaq üçün Domino Növünü Seç</span>
-                      </span>
-                      <span className="text-[10px] font-extrabold text-emerald-200/75 truncate">
-                        {(DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).set}
-                      </span>
-                    </div>
-
-                    <div className="flex gap-1.5 overflow-x-auto pb-0.5 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                      {DOMINO_VARIANTS.map((variant) => {
-                        const selected = dominoVariant === variant.id
-                        return (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() => setDominoVariant(variant.id)}
-                            className={`snap-start shrink-0 px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
-                              selected
-                                ? 'bg-amber-400 border-amber-200 text-[#052219] shadow-[0_4px_12px_rgba(251,191,36,0.25)]'
-                                : 'bg-[#07291f] hover:bg-[#0a3629] border-white/10 text-emerald-100'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-black whitespace-nowrap">
-                                {variant.shortTitle}
-                              </span>
-                              {selected && <Check className="w-3 h-3 stroke-[3] shrink-0" />}
-                            </div>
-                            <div
-                              className={`text-[9px] font-bold mt-0.5 whitespace-nowrap ${
-                                selected ? 'text-[#052219]/80' : 'text-emerald-200/60'
-                              }`}
-                            >
-                              {variant.tilesCount}
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
+                  
 
                   <div className="text-[11px] font-extrabold text-emerald-200/80 px-0.5">
-                    2. Seçilmiş növ:{' '}
+                    Seçilmiş növ:{' '}
                     <span className="text-amber-300 font-black">
                       {(DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).title}
                     </span>
