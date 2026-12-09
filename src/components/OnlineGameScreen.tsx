@@ -1729,87 +1729,175 @@ export function OnlineGameScreen({
     return []
   }, [gs])
 
-  if (!room || room.status === 'waiting' || !gs) {
+  if (!room || !gs) {
     return (
       <div
         className={`h-dvh overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col items-center justify-center p-4 text-center`}
       >
-        <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/40 p-6 shadow-2xl space-y-5">
-          <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto" />
-
-          <div>
-            <h2 className="text-xl font-black text-amber-300">
-              Rəqib gözlənilir...
-            </h2>
-            <p className="text-xs text-emerald-100/80 mt-1">
-              Dostunuz dəvət linkinə toxunan kimi kod yazmadan birbaşa masaya
-              qoşulacaq.
-            </p>
+        <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/40 p-6 shadow-2xl space-y-4">
+          <Loader2 className="w-10 h-10 text-amber-400 animate-spin mx-auto" />
+          <div className="text-sm font-extrabold text-amber-300">
+            Oyun masası hazırlanır...
           </div>
-
-          {room?.room_code && (
-            <div className="p-4 rounded-2xl bg-[#052219] border border-amber-400/30 space-y-3">
-              <div>
-                <div className="text-[11px] text-emerald-200/75 uppercase font-bold">
-                  Otaq Kodu
-                </div>
-                <div className="text-3xl font-black tracking-[0.25em] text-amber-300 mt-0.5">
-                  {room.room_code}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCode()}
-                  className="py-2 px-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {copiedCode ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" /> Kopyalandı
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Kodu kopyala
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleCopyInviteLink()}
-                  className="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {copiedLink ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" /> Link kopyalandı
-                    </>
-                  ) : (
-                    <>
-                      <Link2 className="w-3.5 h-3.5" /> Linki kopyala
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleShareInvite()}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                WhatsApp / Telegram ilə Dəvət Et
-              </button>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => void handleLeaveRoom()}
-            className="w-full py-3 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-extrabold cursor-pointer"
+            className="w-full py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-extrabold cursor-pointer"
           >
             Otaqdan çıx
           </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (room.status === 'waiting') {
+    const standbyOffsets = SHUFFLE_OFFSETS.slice(0, 14)
+    return (
+      <div
+        className={`relative fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
+      >
+        {/* Arxa fonda hazır oyun masası və daşlar */}
+        <div className="flex items-center justify-between max-w-4xl w-full mx-auto h-13 shrink-0 opacity-75 pointer-events-none">
+          <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs font-bold text-emerald-100">
+            Çıx
+          </div>
+          <div className="px-4 py-1.5 rounded-full bg-black/45 border border-amber-400/30 text-xs font-black text-amber-300">
+            SİZ 0 - 0 RƏQİB
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs font-bold text-emerald-200">
+            Masa Hazırdır
+          </div>
+        </div>
+
+        <div className="relative flex-1 min-h-0 my-1 flex flex-col overflow-hidden pointer-events-none">
+          <GameBoard
+            rootTile={null}
+            leftArm={[]}
+            rightArm={[]}
+            latestTileId={null}
+            tileTheme={tileTheme}
+            tableBorderClass={tableBorder}
+            validDropSides={[]}
+            onSelectDropSide={() => {}}
+            statusBanner="Rəqib qoşulduqda daşlar qarışdırılıb paylanacaq"
+            isPlayerTurn={false}
+          />
+
+          <div className="absolute inset-0 z-10 flex items-center justify-center">
+            <div className="relative w-64 h-48 flex items-center justify-center">
+              {standbyOffsets.map((cfg, idx) => {
+                const spreadX = Math.round(cfg.stopX * 0.42)
+                const spreadY = Math.round(cfg.stopY * 0.42)
+                const tilt = Math.round(cfg.stopRot * 0.25)
+                return (
+                  <div
+                    key={`standby-tile-${idx}`}
+                    style={{
+                      transform: `translate(${spreadX}px, ${spreadY}px) rotate(${tilt}deg)`,
+                      zIndex: idx + 1,
+                    }}
+                    className="absolute"
+                  >
+                    <DominoTile
+                      top={0}
+                      bottom={0}
+                      faceDown
+                      theme={tileTheme}
+                      size="sm"
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-4xl w-full mx-auto h-14 shrink-0 flex items-center justify-center opacity-70 pointer-events-none">
+          <div className="px-4 py-2 rounded-2xl bg-black/35 border border-white/10 text-xs font-bold text-emerald-100/75">
+            Daşlar masada gözləyir...
+          </div>
+        </div>
+
+        {/* Ön planda rəqib gözləmə və dəvət kartı */}
+        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[3px] flex items-center justify-center p-4 text-center">
+          <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/45 p-6 shadow-2xl space-y-5">
+            <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto" />
+
+            <div>
+              <h2 className="text-xl font-black text-amber-300">
+                Rəqib gözlənilir...
+              </h2>
+              <p className="text-xs text-emerald-100/80 mt-1">
+                Dostunuz dəvət linkinə toxunan kimi kod yazmadan birbaşa masaya
+                qoşulacaq.
+              </p>
+            </div>
+
+            {room?.room_code && (
+              <div className="p-4 rounded-2xl bg-[#052219] border border-amber-400/30 space-y-3">
+                <div>
+                  <div className="text-[11px] text-emerald-200/75 uppercase font-bold">
+                    Otaq Kodu
+                  </div>
+                  <div className="text-3xl font-black tracking-[0.25em] text-amber-300 mt-0.5">
+                    {room.room_code}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    className="py-2 px-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Kopyalandı
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Kodu kopyala
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteLink()}
+                    className="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Link kopyalandı
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" /> Linki kopyala
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareInvite()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  WhatsApp / Telegram ilə Dəvət Et
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleLeaveRoom()}
+              className="w-full py-3 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-extrabold cursor-pointer"
+            >
+              Otaqdan çıx
+            </button>
+          </div>
         </div>
       </div>
     )
