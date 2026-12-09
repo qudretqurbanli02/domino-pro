@@ -16,7 +16,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { useAppStore } from '../store/useAppStore'
+import { useAppStore, loadPersistedComponentState, savePersistedComponentState } from '../store/useAppStore'
 
 const WHEEL_SECTORS = [
   { label: '+15', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
@@ -120,16 +120,28 @@ export function QuestsScreen({
     spinLuckyWheel,
   } = useAppStore()
 
-  const [questTab, setQuestTab] = useState<'daily' | 'weekly'>('daily')
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const [wheelRotation, setWheelRotation] = useState(0)
+  const [questTab, setQuestTab] = useState<'daily' | 'weekly'>(() => loadPersistedComponentState('QuestsScreen_questTab', 'daily'))
+  useEffect(() => {
+    savePersistedComponentState('QuestsScreen_questTab', questTab)
+  }, [questTab])
+  const [nowMs, setNowMs] = useState(() => loadPersistedComponentState('QuestsScreen_nowMs', (() => Date.now())()))
+  useEffect(() => {
+    savePersistedComponentState('QuestsScreen_nowMs', nowMs)
+  }, [nowMs])
+  const [wheelRotation, setWheelRotation] = useState(() => loadPersistedComponentState('QuestsScreen_wheelRotation', 0))
+  useEffect(() => {
+    savePersistedComponentState('QuestsScreen_wheelRotation', wheelRotation)
+  }, [wheelRotation])
   const [isSpinning, setIsSpinning] = useState(false)
   const [rewardPopup, setRewardPopup] = useState<{
     title: string
     subtitle: string
     coins: number
     extra?: string
-  } | null>(null)
+  } | null>(() => loadPersistedComponentState('QuestsScreen_rewardPopup', null))
+  useEffect(() => {
+    savePersistedComponentState('QuestsScreen_rewardPopup', rewardPopup)
+  }, [rewardPopup])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)

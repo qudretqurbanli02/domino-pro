@@ -705,6 +705,69 @@ export function persistTaskListSnapshot<T extends { id: string | number }>(list:
   savePersistedTasks({ claimedIds, completedIds, progressMap })
 }
 
+
+const DOMINO_FULL_PROGRESS_KEY = 'domino_pro_full_progress_v3'
+const DOMINO_COMPONENT_KV_KEY = 'domino_pro_component_kv_v3'
+
+export function getLocalCalendarDateKey(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function readComponentKv(): Record<string, unknown> {
+  try {
+    const raw = window.localStorage.getItem(DOMINO_COMPONENT_KV_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function loadPersistedComponentState<T>(key: string, fallback: T): T {
+  const store = readComponentKv()
+  if (!(key in store)) return fallback
+  const val = store[key]
+  return val === undefined || val === null ? fallback : (val as T)
+}
+
+export function savePersistedComponentState<T>(key: string, value: T): void {
+  try {
+    const store = readComponentKv()
+    store[key] = value
+    window.localStorage.setItem(DOMINO_COMPONENT_KV_KEY, JSON.stringify(store))
+  } catch {}
+}
+
+function loadFullProgressSnapshot(): Record<string, unknown> | null {
+  try {
+    const raw = window.localStorage.getItem(DOMINO_FULL_PROGRESS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+function saveFullProgressSnapshot(state: unknown): void {
+  try {
+    const s = state as Record<string, unknown>
+    if (!s || typeof s !== 'object') return
+    const snapshot: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(s)) {
+      if (typeof v === 'function') continue
+      if (k === 'screen' || k === 'activeModal' || k === 'toast') continue
+      snapshot[k] = v
+    }
+    window.localStorage.setItem(DOMINO_FULL_PROGRESS_KEY, JSON.stringify(snapshot))
+  } catch {}
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
   isAdmin: loadAdminSessionFlag(),
@@ -1425,4 +1488,67 @@ useAppStore.subscribe((state) => {
       savePersistedTasks({ completedIds: (s[k] as unknown[]).map(String) })
     }
   }
+})
+
+let _userHasInteractedAfterBoot = false
+if (typeof window !== 'undefined') {
+  const markInteracted = () => {
+    _userHasInteractedAfterBoot = true
+  }
+  window.addEventListener('pointerdown', markInteracted, { once: true, capture: true })
+  window.addEventListener('keydown', markInteracted, { once: true, capture: true })
+}
+
+function restoreFullStoreProgressOnBoot() {
+  const saved = loadFullProgressSnapshot()
+  if (!saved) return
+  const current = useAppStore.getState() as unknown as Record<string, unknown>
+  const patch: Record<string, unknown> = {}
+
+  if (saved.economy && typeof saved.economy === 'object' && current.economy && typeof current.economy === 'object') {
+    patch.economy = {
+      ...(current.economy as Record<string, unknown>),
+      ...(saved.economy as Record<string, unknown>),
+    }
+  }
+
+  for (const [k, v] of Object.entries(saved)) {
+    if (k === 'economy' || k === 'screen' || typeof current[k] === 'function') continue
+    if (/(task|quest|mission|daily|claim|reward|chest|wheel|spin|streak|login|checkIn|achiev|today|week|marathon)/i.test(k)) {
+      patch[k] = v
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    useAppStore.setState(patch as Partial<ReturnType<typeof useAppStore.getState>>)
+  }
+}
+
+restoreFullStoreProgressOnBoot()
+
+let _isRestoringBootGuard = false
+useAppStore.subscribe((state) => {
+  if (_isRestoringBootGuard) return
+  const saved = loadFullProgressSnapshot()
+  const currObj = state as unknown as Record<string, unknown>
+  const currEcon = currObj.economy as Record<string, unknown> | undefined
+  const savedEcon = saved?.economy as Record<string, unknown> | undefined
+
+  // Prevent initial mount / guest profile boot effect from overwriting saved coins (e.g. 210) back to default 150
+  if (
+    !_userHasInteractedAfterBoot &&
+    savedEcon &&
+    currEcon &&
+    typeof savedEcon.coins === 'number' &&
+    typeof currEcon.coins === 'number' &&
+    savedEcon.coins !== 150 &&
+    currEcon.coins === 150
+  ) {
+    _isRestoringBootGuard = true
+    restoreFullStoreProgressOnBoot()
+    _isRestoringBootGuard = false
+    return
+  }
+
+  saveFullProgressSnapshot(state)
 })
