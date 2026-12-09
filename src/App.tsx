@@ -1,4 +1,4 @@
-import { LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
+import { LuxuryLiveStagePreview, LuxuryPreviewModal, type LuxuryPreviewItem } from './components/LuxuryShopVisuals'
 import { getLuxuryTableMeta, getLuxuryTileMeta } from './utils/luxuryThemes'
 import './locales/translations'
 import { useCallback, useEffect, useState, useRef } from 'react'
@@ -381,6 +381,7 @@ const DOMINO_VARIANTS: {
 
 export function App() {
   const [_luxPreviewItem, _setLuxPreviewItem] = useState<LuxuryPreviewItem | null>(null)
+
 
   const inviteUser = useAppStore((s) => s.user)
   const openInviteRoom = useAppStore((s) => s.setActiveRoomId)
@@ -1832,9 +1833,7 @@ export function App() {
                             {variant.desc}
                           </p>
 
-                          <div className="text-[10px] font-bold text-amber-300/85 pt-0.5">
-                            {variant.set} • {variant.players} oyunçu
-                          </div>
+                          <LuxuryLiveStagePreview tableId={'emerald'} tileId={'classic-white'} />
                         </div>
                       </button>
                     )
@@ -3996,7 +3995,6 @@ export function App() {
               </div>
               )}
 
-    
       <LuxuryPreviewModal
         item={_luxPreviewItem}
         onClose={() => _setLuxPreviewItem(null)}

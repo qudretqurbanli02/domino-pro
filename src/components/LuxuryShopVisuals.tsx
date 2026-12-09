@@ -72,6 +72,109 @@ function MiniPipGrid({
   )
 }
 
+function SculptedDominoPair({
+  tileMeta,
+  large = false,
+}: {
+  tileMeta: LuxuryTileVisualMeta
+  large?: boolean
+}) {
+  const tileW = large ? 'w-[60px]' : 'w-[38px]'
+  const tileH = large ? 'h-[120px]' : 'h-[76px]'
+
+  return (
+    <div
+      className={`relative z-10 flex items-center gap-3 mt-1.5 ${
+        tileMeta.tier !== 'standard' ? 'promax-float-tile' : ''
+      }`}
+    >
+      <div
+        style={{
+          background: tileMeta.tileFaceBg,
+          borderColor: tileMeta.tileBorderColor,
+          boxShadow: tileMeta.tileBevelShadow,
+        }}
+        className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between -rotate-6 overflow-hidden ${
+          tileMeta.isMarble ? 'promax-marble-veins' : ''
+        }`}
+      >
+        <div
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)',
+          }}
+          className="absolute inset-0 pointer-events-none"
+        />
+        <div className="flex-1 relative z-10">
+          <MiniPipGrid
+            value={6}
+            pipColor={tileMeta.pipColor}
+            pipGlow={tileMeta.pipGlow}
+            large={large}
+          />
+        </div>
+        <div className="relative z-10 h-[2.5px] w-full my-0.5 flex items-center justify-center">
+          <div style={{ background: tileMeta.dividerColor }} className="w-full h-full rounded-full" />
+          <span
+            style={{ backgroundColor: tileMeta.spinnerColor }}
+            className="absolute w-1.5 h-1.5 rounded-full border border-black/40 shadow-sm"
+          />
+        </div>
+        <div className="flex-1 relative z-10">
+          <MiniPipGrid
+            value={6}
+            pipColor={tileMeta.pipColor}
+            pipGlow={tileMeta.pipGlow}
+            large={large}
+          />
+        </div>
+      </div>
+
+      <div
+        style={{
+          background: tileMeta.tileFaceBg,
+          borderColor: tileMeta.tileBorderColor,
+          boxShadow: tileMeta.tileBevelShadow,
+        }}
+        className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between rotate-6 overflow-hidden ${
+          tileMeta.isMarble ? 'promax-marble-veins' : ''
+        }`}
+      >
+        <div
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 55%)',
+          }}
+          className="absolute inset-0 pointer-events-none"
+        />
+        <div className="flex-1 relative z-10">
+          <MiniPipGrid
+            value={5}
+            pipColor={tileMeta.pipColor}
+            pipGlow={tileMeta.pipGlow}
+            large={large}
+          />
+        </div>
+        <div className="relative z-10 h-[2.5px] w-full my-0.5 flex items-center justify-center">
+          <div style={{ background: tileMeta.dividerColor }} className="w-full h-full rounded-full" />
+          <span
+            style={{ backgroundColor: tileMeta.spinnerColor }}
+            className="absolute w-1.5 h-1.5 rounded-full border border-black/40 shadow-sm"
+          />
+        </div>
+        <div className="flex-1 relative z-10">
+          <MiniPipGrid
+            value={3}
+            pipColor={tileMeta.pipColor}
+            pipGlow={tileMeta.pipGlow}
+            large={large}
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function LuxuryTableStage({
   id,
   price = 0,
@@ -204,8 +307,6 @@ export function LuxuryTileShowcase({
 }) {
   const meta: LuxuryTileVisualMeta = getLuxuryTileMeta(id, price)
   const heightClass = large ? 'h-52' : 'h-32'
-  const tileW = large ? 'w-[60px]' : 'w-[40px]'
-  const tileH = large ? 'h-[120px]' : 'h-[80px]'
 
   return (
     <div
@@ -227,57 +328,7 @@ export function LuxuryTileShowcase({
         </>
       )}
 
-      <div className={`relative z-10 flex items-center gap-3 mt-2 ${meta.tier !== 'standard' ? 'promax-float-tile' : ''}`}>
-        <div
-          style={{
-            background: meta.tileFaceBg,
-            borderColor: meta.tileBorderColor,
-            boxShadow: meta.tileBevelShadow,
-          }}
-          className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between -rotate-6 transition-transform ${
-            meta.isMarble ? 'promax-marble-veins' : ''
-          }`}
-        >
-          <div className="flex-1">
-            <MiniPipGrid value={6} pipColor={meta.pipColor} pipGlow={meta.pipGlow} large={large} />
-          </div>
-          <div className="relative h-[2.5px] w-full my-0.5 flex items-center justify-center">
-            <div style={{ background: meta.dividerColor }} className="w-full h-full rounded-full" />
-            <span
-              style={{ backgroundColor: meta.spinnerColor }}
-              className="absolute w-1.5 h-1.5 rounded-full border border-black/40 shadow-sm"
-            />
-          </div>
-          <div className="flex-1">
-            <MiniPipGrid value={6} pipColor={meta.pipColor} pipGlow={meta.pipGlow} large={large} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            background: meta.tileFaceBg,
-            borderColor: meta.tileBorderColor,
-            boxShadow: meta.tileBevelShadow,
-          }}
-          className={`relative ${tileW} ${tileH} rounded-xl border-2 p-1 flex flex-col justify-between rotate-6 transition-transform ${
-            meta.isMarble ? 'promax-marble-veins' : ''
-          }`}
-        >
-          <div className="flex-1">
-            <MiniPipGrid value={5} pipColor={meta.pipColor} pipGlow={meta.pipGlow} large={large} />
-          </div>
-          <div className="relative h-[2.5px] w-full my-0.5 flex items-center justify-center">
-            <div style={{ background: meta.dividerColor }} className="w-full h-full rounded-full" />
-            <span
-              style={{ backgroundColor: meta.spinnerColor }}
-              className="absolute w-1.5 h-1.5 rounded-full border border-black/40 shadow-sm"
-            />
-          </div>
-          <div className="flex-1">
-            <MiniPipGrid value={3} pipColor={meta.pipColor} pipGlow={meta.pipGlow} large={large} />
-          </div>
-        </div>
-      </div>
+      <SculptedDominoPair tileMeta={meta} large={large} />
 
       {onInspect && (
         <button
@@ -293,6 +344,79 @@ export function LuxuryTileShowcase({
           <span>3D Bax</span>
         </button>
       )}
+    </div>
+  )
+}
+
+export function LuxuryLiveStagePreview({
+  tableId,
+  tileId,
+}: {
+  tableId: string
+  tileId: string
+}) {
+  const tMeta = getLuxuryTableMeta(tableId, 0)
+  const dMeta = getLuxuryTileMeta(tileId, 0)
+
+  return (
+    <div
+      style={{
+        background: tMeta.outerTrimGradient,
+        boxShadow: tMeta.tableBaseShadow,
+      }}
+      className="relative w-full h-36 rounded-2xl p-[3px] overflow-hidden select-none promax-shine-overlay"
+    >
+      <div
+        style={{ background: tMeta.surfaceBg }}
+        className="relative w-full h-full rounded-[13px] promax-felt-pattern flex items-center justify-center overflow-hidden"
+      >
+        <div
+          style={{
+            background: `radial-gradient(circle at 50% 45%, ${tMeta.spotlightColor}, transparent 72%)`,
+          }}
+          className="absolute inset-0 pointer-events-none"
+        />
+
+        <div
+          style={{ borderColor: tMeta.innerBorderColor }}
+          className="absolute inset-2 rounded-xl border pointer-events-none"
+        />
+
+        <span
+          style={{ borderColor: tMeta.cornerAccentColor }}
+          className="absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 rounded-tl pointer-events-none"
+        />
+        <span
+          style={{ borderColor: tMeta.cornerAccentColor }}
+          className="absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 rounded-tr pointer-events-none"
+        />
+        <span
+          style={{ borderColor: tMeta.cornerAccentColor }}
+          className="absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 rounded-bl pointer-events-none"
+        />
+        <span
+          style={{ borderColor: tMeta.cornerAccentColor }}
+          className="absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 rounded-br pointer-events-none"
+        />
+
+        <div className="absolute top-2 left-2.5 z-20 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 border border-white/20 text-[9px] font-black text-amber-200">
+          <Crown className="w-2.5 h-2.5 text-amber-300" />
+          <span>{tMeta.badgeLabel}</span>
+        </div>
+
+        <div className="absolute bottom-2 left-2.5 z-20 px-2 py-0.5 rounded-full bg-black/55 border border-white/20 text-[9px] font-black text-cyan-200">
+          {dMeta.badgeLabel}
+        </div>
+
+        {(tMeta.hasSparkles || dMeta.hasSparkles) && (
+          <>
+            <Sparkles className="w-3.5 h-3.5 text-amber-200 absolute bottom-2 right-3 promax-sparkle pointer-events-none" />
+            <Sparkles className="w-3.5 h-3.5 text-sky-200 absolute top-2 right-3 promax-sparkle pointer-events-none" />
+          </>
+        )}
+
+        <SculptedDominoPair tileMeta={dMeta} />
+      </div>
     </div>
   )
 }
@@ -328,7 +452,9 @@ export function LuxuryPreviewModal({
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase mb-1.5 ${meta.badgeClass}`}>
+            <span
+              className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase mb-1.5 ${meta.badgeClass}`}
+            >
               {meta.badgeLabel}
             </span>
             <h3 className="text-lg font-black text-white leading-tight">{item.name}</h3>
