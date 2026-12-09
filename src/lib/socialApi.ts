@@ -280,3 +280,84 @@ export async function fetchUnreadMessageSenders(
   }
   return counts
 }
+
+export type UserNotificationType = 'game_invite' | 'friend_accepted' | 'system'
+
+export interface UserNotification {
+  id: string
+  user_id: string
+  actor_id: string | null
+  actor_username: string
+  type: UserNotificationType
+  title: string
+  body: string
+  payload: Record<string, string>
+  is_read: boolean
+  created_at: string
+}
+
+export async function fetchUserNotifications(
+  userId: string,
+): Promise<UserNotification[]> {
+  if (!supabase || !userId) return []
+  const { data, error } = await supabase
+    .from('user_notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(40)
+  if (error || !data) return []
+  return data as UserNotification[]
+}
+
+export async function sendUserNotification(
+  targetUserId: string,
+  actorId: string,
+  actorUsername: string,
+  type: UserNotificationType,
+  title: string,
+  body: string,
+  payload: Record<string, string> = {},
+): Promise<void> {
+  if (!supabase || !targetUserId || !actorId || targetUserId === actorId) return
+  await supabase.from('user_notifications').insert({
+    user_id: targetUserId,
+    actor_id: actorId,
+    actor_username: actorUsername,
+    type,
+    title,
+    body,
+    payload,
+  })
+}
+
+export async function markNotificationRead(
+  notificationId: string,
+): Promise<void> {
+  if (!supabase || !notificationId) return
+  await supabase
+    .from('user_notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+}
+
+export async function markAllNotificationsRead(
+  userId: string,
+): Promise<void> {
+  if (!supabase || !userId) return
+  await supabase
+    .from('user_notifications')
+    .update({ is_read: true })
+    .eq('user_id', userId)
+    .eq('is_read', false)
+}
+
+export async function deleteUserNotification(
+  notificationId: string,
+): Promise<void> {
+  if (!supabase || !notificationId) return
+  await supabase
+    .from('user_notifications')
+    .delete()
+    .eq('id', notificationId)
+}

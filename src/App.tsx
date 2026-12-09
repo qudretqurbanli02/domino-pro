@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
   Award,
+  Bell,
   BookOpen,
   Check,
   ChevronRight,
@@ -67,6 +68,8 @@ import { GameScreen } from './components/GameScreen'
 import { OnlineGameScreen } from './components/OnlineGameScreen'
 import { LegalModal, type LegalTabId } from './components/LegalModal'
 import { FriendProfileModal } from './components/FriendProfileModal'
+import { NotificationsModal } from './components/NotificationsModal'
+import { supabase } from './lib/supabase'
 import { AdminPanel, isAdminUser } from './components/AdminPanel'
 import {
   acceptFriendRequest,
@@ -76,7 +79,13 @@ import {
   searchPlayersByUsername,
   sendFriendRequest,
   fetchUnreadMessageSenders,
+  deleteUserNotification,
+  fetchUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  sendUserNotification,
   type FriendItem,
+  type UserNotification,
   type PublicPlayerProfile,
   type SocialOverview,
 } from './lib/socialApi'
@@ -468,6 +477,8 @@ export function App() {
 
   const [friendSearch, setFriendSearch] = useState('')
   const [selectedFriend, setSelectedFriend] = useState<FriendItem | null>(null)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [unreadByFriend, setUnreadByFriend] = useState<Record<string, number>>({})
   const [searchResults, setSearchResults] = useState<PublicPlayerProfile[]>([])
   const [searchingPlayers, setSearchingPlayers] = useState(false)
@@ -561,7 +572,7 @@ export function App() {
   useEffect(() => {
     if (screen === 'leaderboard') {
       void loadLeaderboardData()
-    } else if (screen === 'friends') {
+    } else if (screen === 'friends' || screen === 'home') {
       void loadSocialData()
     }
   }, [screen, loadLeaderboardData, loadSocialData])
@@ -630,7 +641,44 @@ export function App() {
     setScreen('online-game')
   }
 
-  const handleCreatePrivateRoom = async () => {
+
+  useEffect(() => {
+    if (!user || user.isGuest || !user.id) {
+      setNotifications([])
+      return
+    }
+    let active = true
+    void fetchUserNotifications(user.id).then((list) => {
+      if (active) setNotifications(list)
+    })
+
+    if (!supabase) return
+    const channel = supabase
+      .channel(`user-notifs-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'user_notifications',
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload: { new: unknown }) => {
+          const row = payload.new as UserNotification
+          setNotifications((prev) =>
+            prev.some((n) => n.id === row.id) ? prev : [row, ...prev],
+          )
+        },
+      )
+      .subscribe()
+
+    return () => {
+      active = false
+      void supabase?.removeChannel(channel)
+    }
+  }, [user])
+
+  const handleCreatePrivateRoom = async (inviteFriendId?: string) => {
     if (!user || user.isGuest || !user.id) return
     setLobbyError(null)
     setLobbyBusy(true)
@@ -639,6 +687,17 @@ export function App() {
     if (res.error || !res.room) {
       setLobbyError(res.error ?? 'Otaq yaradılmadı.')
       return
+    }
+    if (inviteFriendId) {
+      void sendUserNotification(
+        inviteFriendId,
+        user.id,
+        user.username,
+        'game_invite',
+        'Oyuna dəvət!',
+        `${user.username} sizi şəxsi domino masasına dəvət edir.`,
+        { room_code: res.room.room_code },
+      )
     }
     setActiveRoomId(res.room.id)
     setScreen('online-game')
@@ -1113,22 +1172,35 @@ export function App() {
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex bg-[#031610] p-0.5 rounded-xl border border-emerald-500/20">
-              {LANGUAGES.map((lng) => (
+            {(() => {
+              const unreadMsgsCount = Object.values(unreadByFriend).reduce(
+                (a, b) => a + b,
+                0,
+              )
+              const unreadNotifsCount = notifications.filter(
+                (n) => !n.is_read,
+              ).length
+              const totalAlerts =
+                socialData.incoming.length +
+                unreadMsgsCount +
+                unreadNotifsCount
+
+              return (
                 <button
-                  key={lng.code}
                   type="button"
-                  onClick={() => setLanguage(lng.code)}
-                  className={`px-1.5 sm:px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer ${
-                    language === lng.code
-                      ? 'bg-amber-400 text-[#052219] shadow-xs'
-                      : 'text-emerald-200/70 hover:text-white'
-                  }`}
+                  onClick={() => setNotificationsOpen(true)}
+                  title="Bildirişlər"
+                  className="relative p-2 rounded-xl bg-[#0b3f30] hover:bg-[#0f4f3c] border border-emerald-500/25 text-emerald-100 hover:text-amber-300 transition cursor-pointer"
                 >
-                  {lng.label}
+                  <Bell className="w-4 h-4 shrink-0" />
+                  {totalAlerts > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center shadow ring-2 ring-[#041812]">
+                      {totalAlerts > 99 ? '99+' : totalAlerts}
+                    </span>
+                  )}
                 </button>
-              ))}
-            </div>
+              )
+            })()}
 
             {isAdminUser(user) && (
               <button
@@ -3645,13 +3717,82 @@ export function App() {
           unreadCount={selectedFriend ? (unreadByFriend[selectedFriend.profile.id] ?? 0) : 0}
           currentUserId={user.id}
           onClose={() => setSelectedFriend(null)}
-          onInviteToPlay={() => void handleCreatePrivateRoom()}
+          onInviteToPlay={() => void handleCreatePrivateRoom(selectedFriend?.profile.id)}
           onRemoveFriend={handleRemoveFriendship}
           onMessagesRead={(fid) =>
             setUnreadByFriend((prev) => ({ ...prev, [fid]: 0 }))
           }
         />
       )}
+
+      <NotificationsModal
+        open={notificationsOpen}
+        incomingRequests={socialData.incoming}
+        friends={socialData.friends}
+        unreadByFriend={unreadByFriend}
+        notifications={notifications}
+        onClose={() => setNotificationsOpen(false)}
+        onAcceptFriendRequest={async (friendshipId, requesterId) => {
+          await acceptFriendRequest(friendshipId)
+          if (user && !user.isGuest && user.id) {
+            void sendUserNotification(
+              requesterId,
+              user.id,
+              user.username,
+              'friend_accepted',
+              'Dostluq qəbul edildi',
+              `${user.username} dostluq təklifinizi qəbul etdi.`,
+            )
+            void loadSocialData()
+          }
+        }}
+        onDeclineFriendRequest={async (friendshipId) => {
+          await removeFriendship(friendshipId)
+          void loadSocialData()
+        }}
+        onOpenFriendChat={(friend) => {
+          setSelectedFriend(friend)
+        }}
+        onJoinGameInvite={async (roomCode, notificationId) => {
+          await markNotificationRead(notificationId)
+          setNotifications((prev) =>
+            prev.map((n) =>
+              n.id === notificationId ? { ...n, is_read: true } : n,
+            ),
+          )
+          setNotificationsOpen(false)
+          if (!user?.id) return
+          const joined = await joinRoomByCode(
+            roomCode,
+            user.id,
+            user.username ?? 'Oyunçu',
+          )
+          if (joined.room) {
+            openInviteRoom(joined.room.id)
+            setScreen('online-game')
+          } else {
+            setLobbyError(joined.error ?? 'Otaq artıq aktiv deyil.')
+            setScreen('online-lobby')
+          }
+        }}
+        onMarkNotificationRead={async (notificationId) => {
+          await markNotificationRead(notificationId)
+          setNotifications((prev) =>
+            prev.map((n) =>
+              n.id === notificationId ? { ...n, is_read: true } : n,
+            ),
+          )
+        }}
+        onMarkAllRead={async () => {
+          if (!user?.id) return
+          await markAllNotificationsRead(user.id)
+          setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
+        }}
+        onDeleteNotification={async (notificationId) => {
+          await deleteUserNotification(notificationId)
+          setNotifications((prev) => prev.filter((n) => n.id !== notificationId))
+        }}
+      />
 
       {legalModalTab && (
         <LegalModal
