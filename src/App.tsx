@@ -2158,9 +2158,9 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TABLE_THEMES.map((tbl, idx) => {
-              const _tPrice = 0
+              const price = getTablePrice(idx)
+              const _tPrice = Number(price ?? 0)
               const _tMeta = getLuxuryTableMeta(String(tbl.id), _tPrice)
-                        const price = getTablePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTables.includes(tbl.id)
                         const selected = tableTheme === tbl.id
                         const isPreviewing = previewTableId === tbl.id
@@ -2299,9 +2299,9 @@ export function App() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       {TILE_THEMES.map((th, idx) => {
-              const _dPrice = 0
+              const price = getTilePrice(idx)
+              const _dPrice = Number(price ?? 0)
               const _dMeta = getLuxuryTileMeta(String(th.id), _dPrice)
-                        const price = getTilePrice(idx)
                         const unlocked = price === 0 || economy.unlockedTiles.includes(th.id)
                         const selected = tileTheme === th.id
                         const isPreviewing = previewTileId === th.id
