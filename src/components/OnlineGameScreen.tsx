@@ -326,23 +326,6 @@ export function OnlineGameScreen({
           lastOwnTileIdRef.current !== nextGs.latestTileId
         ) {
           playTilePlaceSound(soundEnabled)
-          if (typeof document !== 'undefined' && nextGs.latestTileId) {
-            const tileId = nextGs.latestTileId
-            const oppEl = document.querySelector(
-              '[data-opp-hand="true"] [data-tile-id="' + tileId + '"]',
-            ) as HTMLElement | null
-            if (oppEl) {
-              const rect = oppEl.getBoundingClientRect()
-              if (rect.width > 0 && rect.height > 0) {
-                const oppOrigin: TileFlightOrigin = {
-                  tileId,
-                  clientX: rect.left + rect.width / 2,
-                  clientY: rect.top + rect.height / 2,
-                }
-                queueMicrotask(() => setLatestTileOrigin(oppOrigin))
-              }
-            }
-          }
           if (typeof document !== 'undefined') {
             const oppEl = document.querySelector(
               '[data-opp-hand="true"] [data-tile-id="' + nextGs.latestTileId + '"]',

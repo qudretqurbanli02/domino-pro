@@ -169,13 +169,22 @@ export function GameBoard({
     })
   }, [latestTileId, latestTileOrigin, winningTileId, layout.tiles, centerX, centerY, effectiveScale])
 
+  const settleFlightSmoothly = (doneId: string) => {
+    setSettledTileId(doneId)
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+      })
+    } else {
+      setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+    }
+  }
+
   useEffect(() => {
     if (!activeFlight) return
     const timer = window.setTimeout(() => {
-      const doneId = activeFlight.tileId
-      setSettledTileId(doneId)
-      setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
-    }, 850)
+      settleFlightSmoothly(activeFlight.tileId)
+    }, 820)
     return () => window.clearTimeout(timer)
   }, [activeFlight])
 
@@ -328,13 +337,7 @@ export function GameBoard({
                               rotate: winFromBottom ? -10 : 10,
                               opacity: 0.95,
                             }
-                          : {
-                              x: 0,
-                              y: 0,
-                              scale: 1,
-                              rotate: 0,
-                              opacity: isWaitingForFlight ? 0 : 1,
-                            }
+                          : false
                       }
                       animate={
                         isWinningTile
@@ -391,7 +394,7 @@ export function GameBoard({
                                   ease: 'easeInOut',
                                 },
                               }
-                            : { duration: 0.12 }
+                            : { duration: 0 }
                       }
                       style={{
                         position: 'absolute',
@@ -491,9 +494,7 @@ export function GameBoard({
                 ease: [0.22, 1, 0.36, 1],
               }}
               onAnimationComplete={() => {
-                const doneId = activeFlight.tileId
-                setSettledTileId(doneId)
-                setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+                settleFlightSmoothly(activeFlight.tileId)
               }}
               style={{
                 position: 'fixed',
