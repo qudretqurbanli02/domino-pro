@@ -30,7 +30,6 @@ import {
   Coins,
   Cpu,
   Crown,
-  DoorOpen,
   Eye,
   EyeOff,
   FileText,
@@ -66,9 +65,6 @@ import {
   VolumeX,
   X,
   Zap,
-  MessageCircle,
-  Swords,
-  Link2,
 } from 'lucide-react'
 import { useAppStore, touchPlayerLastSeen } from './store/useAppStore'
 import {
@@ -464,6 +460,13 @@ export function App() {
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
   const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all'); void variantFilter; void setVariantFilter
   const [lobbyFocusMode, setLobbyFocusMode] = useState<'quick' | 'private'>('quick')
+  const [roomMaxPlayers, setRoomMaxPlayers] = useState<2 | 3 | 4>(2)
+  const [roomTargetScore, setRoomTargetScore] = useState<number>(101)
+  const [roomTurnSeconds, setRoomTurnSeconds] = useState<number>(30)
+  const [roomAllowUndo, setRoomAllowUndo] = useState<boolean>(true); void setRoomAllowUndo
+  const [roomIsTeam2v2, setRoomIsTeam2v2] = useState<boolean>(false)
+  const [roomAssistMode, setRoomAssistMode] = useState<boolean>(true)
+  const [showJoinCodeBox, setShowJoinCodeBox] = useState<boolean>(false)
   const [launchFlow, setLaunchFlow] = useState<{ mode: 'bot' | 'online' | 'private'; step: 'difficulty' | 'variant' } | null>(null)
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
@@ -653,7 +656,7 @@ export function App() {
     if (!user || user.isGuest || !user.id) return
     setLobbyError(null)
     setLobbyBusy(true)
-    const res = await createRoom(user.id, user.username, true, dominoVariant)
+    const res = await createRoom(user.id, user.username, true, dominoVariant, { maxPlayers: roomMaxPlayers, targetScore: roomTargetScore, turnDurationSec: roomTurnSeconds, allowUndo: roomAllowUndo })
     setLobbyBusy(false)
     if (res.error || !res.room) {
       setLobbyError(res.error ?? 'Otaq yaradılmadı.')
@@ -1647,7 +1650,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() =>
-                      setLaunchFlow({ mode: 'private', step: 'variant' })
+                      { setLobbyFocusMode('private'); setLobbyError(null); setScreen('online-lobby'); }
                     }
                     className="group relative w-full overflow-hidden rounded-[24px] bg-gradient-to-r from-[#0d3d49] via-[#082c35] to-[#051b21] hover:from-[#114d5c] hover:to-[#07242c] border border-sky-400/35 hover:border-sky-300/65 p-4 text-left shadow-[0_14px_30px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-between gap-3.5 transition-all active:scale-[0.99] cursor-pointer"
                   >
@@ -1689,7 +1692,332 @@ export function App() {
             <QuestsScreen onGoShop={() => setScreen('customize')} />
           )}
 
-          {screen === 'online-lobby' && (<motion.div key="online-lobby" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><button type="button" onClick={() => setScreen('home')} className="w-10 h-10 rounded-2xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"><ArrowLeft className="w-4 h-4" /></button><div><h2 className="text-lg font-black text-white leading-tight">{lobbyFocusMode === 'private' ? 'Dostla Oyna' : 'Canlı Onlayn Oyun'}</h2><p className="text-[11px] font-medium text-emerald-200/70">{lobbyFocusMode === 'private' ? 'Şəxsi 1v1 masa yaradın və ya kodla qoşulun' : 'Real rəqiblərlə canlı 1v1 yarışın'}</p></div></div>{lobbyFocusMode === 'private' && (<span className="px-2.5 py-1 rounded-full bg-sky-400/15 border border-sky-400/35 text-[10px] font-black uppercase tracking-wider text-sky-300 shrink-0">Şəxsi Masa</span>)}</div>{user?.isGuest ? (<div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3"><Globe className="w-10 h-10 text-amber-300 mx-auto" /><h3 className="text-base font-extrabold text-white">Onlayn oyun üçün hesab lazımdır</h3><p className="text-xs text-emerald-200/80 leading-relaxed">Qonaq rejimində yalnız botlara qarşı oynaya bilərsiniz. Real rəqiblərlə və dostlarla canlı oynamaq üçün pulsuz hesab yaradın.</p><button type="button" onClick={() => void logout()} className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer">Hesab yarat / Daxil ol</button></div>) : (<>{lobbyError && (<div className="rounded-2xl bg-rose-500/20 border border-rose-400/50 px-4 py-3 text-xs font-bold text-rose-200">{lobbyError}</div>)}{lobbyFocusMode !== 'private' && (<div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition"><div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300"><Globe className="w-6 h-6" /></div><div><div className="font-extrabold text-white">Sürətli Onlayn Rəqib Tap</div><div className="text-xs text-emerald-200/75">Hazırda gözləyən oyunçu ilə avtomatik qoşulun</div></div></div><button type="button" disabled={lobbyBusy} onClick={() => void handleStartQuickMatch()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer">{lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}<Play className="w-4 h-4 fill-current" />Rəqib Axtar və Başla</button></div>)}{lobbyFocusMode === 'private' && (() => { const selectedVariant = DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]; return (<div className="space-y-3.5"><div className="rounded-2xl bg-gradient-to-r from-[#0b3f30]/95 via-[#083024] to-[#062219] border border-amber-400/30 p-3.5 flex items-center justify-between gap-3 shadow-[0_10px_24px_rgba(0,0,0,0.28)]"><div className="flex items-center gap-3 min-w-0"><div className="shrink-0 scale-90 origin-left pointer-events-none"><DominoTile top={selectedVariant.pipTop} bottom={selectedVariant.pipBottom} theme={tileTheme} size="sm" /></div><div className="min-w-0"><div className="flex items-center gap-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-amber-300/90">Seçilmiş Qayda</span><span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[9px] font-black text-amber-300">{selectedVariant.tag}</span></div><div className="text-sm font-black text-white truncate mt-0.5">{selectedVariant.title}</div><div className="text-[11px] font-semibold text-emerald-200/75">{selectedVariant.tilesCount} • {selectedVariant.players} oyunçu</div></div></div><button type="button" onClick={() => { setLaunchFlow({ mode: 'private', step: 'variant' }); setScreen('home') }} className="px-3 py-2 rounded-xl bg-white/[0.07] hover:bg-amber-400/20 border border-white/15 hover:border-amber-400/45 text-xs font-extrabold text-amber-200 transition shrink-0 cursor-pointer">Dəyiş</button></div><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div className="rounded-3xl bg-gradient-to-br from-[#0d3d49]/95 via-[#082c35]/95 to-[#051b21] border border-sky-400/35 p-4.5 flex flex-col justify-between gap-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.3)]"><div className="flex items-start gap-3"><div className="w-11 h-11 rounded-2xl bg-sky-400/15 border border-sky-400/35 flex items-center justify-center text-sky-300 shrink-0"><Link2 className="w-5 h-5" /></div><div><div className="text-sm font-black text-white">Yeni Şəxsi Masa</div><p className="text-[11px] text-sky-100/75 mt-0.5 leading-snug">6 simvollu otaq kodu və dəvət linki yaradın (WhatsApp, Telegram və s.)</p></div></div><button type="button" disabled={lobbyBusy} onClick={() => void handleCreatePrivateRoom()} className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-[#041922] font-black text-xs shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 disabled:opacity-60 transition active:scale-[0.98] cursor-pointer">{lobbyBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}Şəxsi Otaq Yarat</button></div><form onSubmit={handleJoinByCode} className="rounded-3xl bg-gradient-to-br from-[#0b3f30]/95 via-[#083024]/95 to-[#052018] border border-amber-400/30 p-4.5 flex flex-col justify-between gap-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.3)]"><div className="flex items-start gap-3"><div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0"><DoorOpen className="w-5 h-5" /></div><div><div className="text-sm font-black text-white">Kodla Otağa Qoşul</div><p className="text-[11px] text-emerald-100/75 mt-0.5 leading-snug">Dostunuzun paylaşdığı 6 simvollu otaq kodunu daxil edin</p></div></div><div className="flex gap-2"><input type="text" maxLength={8} value={joinCodeInput} onChange={(e) => setJoinCodeInput(e.target.value.replace(/\s+/g, '').toUpperCase())} placeholder="A7K9P2" className="flex-1 min-w-0 rounded-2xl bg-[#041a13] border border-emerald-500/30 px-3.5 py-2.5 text-sm font-black tracking-[0.2em] text-amber-300 uppercase placeholder-emerald-400/35 focus:outline-none focus:border-amber-400" /><button type="submit" disabled={lobbyBusy || joinCodeInput.trim().length < 4} className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-black text-xs shadow disabled:opacity-45 transition active:scale-[0.98] cursor-pointer shrink-0">Qoşul</button></div></form></div><div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.28)]"><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0"><Users className="w-5 h-5" /></div><div className="min-w-0"><div className="flex items-center gap-2"><span className="font-black text-white text-sm">Oyundakı Dostlar</span><span className="px-2 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-[10px] font-black text-emerald-200">{socialData.friends.length}</span></div><div className="text-[11px] text-emerald-200/75 truncate">Birbaşa oyundaxili dəvət göndərin və masaya keçin</div></div></div><button type="button" onClick={() => setScreen('friends')} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/40 text-[11px] font-extrabold text-amber-200 transition shrink-0 cursor-pointer"><UserPlus className="w-3.5 h-3.5" /><span>Dost tap</span></button></div>{socialLoading && socialData.friends.length === 0 ? (<div className="py-6 flex items-center justify-center"><Loader2 className="w-5 h-5 text-amber-300 animate-spin" /></div>) : socialData.friends.length === 0 ? (<div className="rounded-2xl bg-[#052219]/85 border border-emerald-500/20 p-5 text-center space-y-3"><div className="text-xs text-emerald-200/80 leading-relaxed">Hələ əlavə edilmiş dostunuz yoxdur. Oyunçu adı ilə dost əlavə edib bir toxunuşla oyuna dəvət edə bilərsiniz.</div><button type="button" onClick={() => setScreen('friends')} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300 text-xs font-black transition cursor-pointer"><UserPlus className="w-3.5 h-3.5" />Dost Əlavə Et</button></div>) : (<div className="max-h-64 overflow-y-auto space-y-2 pr-0.5">{socialData.friends.map((friend) => { const unreadCount = unreadByFriend[friend.profile.id] ?? 0; return (<div key={friend.friendshipId} className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-[#052219]/90 hover:bg-[#072c21] border border-emerald-500/20 transition"><button type="button" onClick={() => setSelectedFriend(friend)} className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"><PlayerAvatar username={friend.profile.username} avatarId={friend.profile.avatar_id} avatarUrl={friend.profile.avatar_url} frameId={friend.profile.frame_id} size="sm" /><div className="min-w-0"><div className="text-sm font-extrabold text-white truncate">{friend.profile.username}</div><div className="text-[11px] text-amber-300/90 font-bold">{friend.profile.rating} ELO</div></div></button><div className="flex items-center gap-1.5 shrink-0"><button type="button" onClick={() => setSelectedFriend(friend)} title="Çatı aç" className="relative p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-200 hover:text-amber-300 transition cursor-pointer"><MessageCircle className="w-4 h-4" />{unreadCount > 0 && (<span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#052219] text-[9px] font-black flex items-center justify-center">{unreadCount}</span>)}</button><button type="button" disabled={lobbyBusy} onClick={() => void handleCreatePrivateRoom(friend.profile.id)} className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center gap-1.5 shadow disabled:opacity-50 transition active:scale-[0.98] cursor-pointer"><Swords className="w-3.5 h-3.5" />Dəvət et</button></div></div>) })}</div>)}</div></div>) })()}</>)}</motion.div>)} {screen === 'domino-types' && (() => {
+          {screen === 'online-lobby' && (
+            <motion.div
+              key="online-lobby"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-3.5 pb-4"
+            >
+              {/* Üst Başlıq: Oyun yarat + balans + bağla */}
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300/90">
+                    {lobbyFocusMode === 'private' ? 'ŞƏXSİ DOMİNO MASASI' : 'CANLI ONLAYN MASA'}
+                  </div>
+                  <h2 className="text-2xl font-black text-white tracking-tight leading-tight mt-0.5">
+                    {lobbyFocusMode === 'private' ? 'Oyun yarat' : 'Canlı Onlayn Oyun'}
+                  </h2>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#072b21] border border-amber-400/35 text-xs font-black text-amber-200 tabular-nums">
+                    <Coins className="w-3.5 h-3.5 text-amber-300" />
+                    <span>{economy.coins.toLocaleString()}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setScreen('home')}
+                    aria-label="Bağla"
+                    className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 flex items-center justify-center text-emerald-100 hover:text-white transition cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {user?.isGuest ? (
+                <div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3">
+                  <Globe className="w-10 h-10 text-amber-300 mx-auto" />
+                  <h3 className="text-base font-extrabold text-white">Onlayn oyun üçün hesab lazımdır</h3>
+                  <p className="text-xs text-emerald-200/80 leading-relaxed">
+                    Qonaq rejimində yalnız botlara qarşı oynaya bilərsiniz. Dostlarla şəxsi masa qurmaq üçün pulsuz hesab yaradın.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold cursor-pointer"
+                  >
+                    Hesab yarat / Daxil ol
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {lobbyError && (
+                    <div className="rounded-2xl bg-rose-500/20 border border-rose-400/50 px-4 py-3 text-xs font-bold text-rose-200">
+                      {lobbyError}
+                    </div>
+                  )}
+
+                  {lobbyFocusMode !== 'private' ? (
+                    <div className="rounded-3xl bg-[#0b3f30]/90 border border-emerald-500/25 p-5 space-y-3 transition">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-400/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+                          <Globe className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <div className="font-extrabold text-white">Sürətli Onlayn Rəqib Tap</div>
+                          <div className="text-xs text-emerald-200/75">Hazırda gözləyən oyunçu ilə avtomatik qoşulun</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={lobbyBusy}
+                        onClick={() => void handleStartQuickMatch()}
+                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                      >
+                        {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <Play className="w-4 h-4 fill-current" />
+                        Rəqib Axtar və Başla
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Məlumat Kartı */}
+                      <div className="rounded-2xl bg-[#072920]/90 border border-emerald-500/20 px-3.5 py-3 flex items-start gap-2.5">
+                        <div className="w-5 h-5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center text-[11px] font-black shrink-0 mt-0.5">
+                          i
+                        </div>
+                        <p className="text-[11px] text-emerald-100/80 leading-relaxed">
+                          Masanı qurduqdan sonra 6 simvollu otaq kodu və dəvət linki yaranacaq. Kodu kopyalayıb paylaşa və ya oyundaxili dostlarınıza bir toxunuşla göndərə bilərsiniz.
+                        </p>
+                      </div>
+
+                      {/* 1. OYUN NÖVÜ */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-0.5">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-200/85">
+                            Oyun növü
+                          </span>
+                          <span className="text-[11px] font-bold text-amber-300/90">
+                            {dominoVariant === 'telefon' ? '150 xal' : '101 xal'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {DOMINO_VARIANTS.map((v) => {
+                            const active = dominoVariant === v.id
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => {
+                                  setDominoVariant(v.id)
+                                  setRoomTargetScore(v.id === 'telefon' ? 150 : 101)
+                                }}
+                                className={`rounded-2xl p-3 border text-left transition-all cursor-pointer active:scale-[0.98] ${
+                                  active
+                                    ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-yellow-500 border-amber-200 text-[#052219] shadow-[0_8px_22px_rgba(251,191,36,0.28)]'
+                                    : 'bg-[#06241b]/95 hover:bg-[#093327] border-white/10 text-emerald-100'
+                                }`}
+                              >
+                                <div className="text-xs font-black leading-tight">{v.shortTitle}</div>
+                                <div
+                                  className={`text-[10px] font-bold mt-1 leading-tight ${
+                                    active ? 'text-[#052219]/80' : 'text-emerald-200/65'
+                                  }`}
+                                >
+                                  {v.tag} • {v.tilesCount}
+                                </div>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 2. OYUN MODU */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-0.5">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-200/85">
+                            Oyun modu
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-200/75">
+                            {roomMaxPlayers === 4 && roomIsTeam2v2 ? 'komanda 2×2' : 'hamı təkli'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-2">
+                          {([
+                            { id: '2p', max: 2 as const, team: false, label: '2 nəfər' },
+                            { id: '3p', max: 3 as const, team: false, label: '3 nəfər' },
+                            { id: '4p', max: 4 as const, team: false, label: '4 nəfər' },
+                            { id: '2v2', max: 4 as const, team: true, label: 'Para 2×2' },
+                          ]).map((m) => {
+                            const active =
+                              roomMaxPlayers === m.max &&
+                              (m.max !== 4 || roomIsTeam2v2 === m.team)
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  setRoomMaxPlayers(m.max)
+                                  setRoomIsTeam2v2(m.team)
+                                }}
+                                className={`rounded-2xl py-3 px-2 border flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                                  active
+                                    ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-yellow-500 border-amber-200 text-[#052219] shadow-[0_8px_22px_rgba(251,191,36,0.28)]'
+                                    : 'bg-[#06241b]/95 hover:bg-[#093327] border-white/10 text-emerald-100/85'
+                                }`}
+                              >
+                                <Users className={`w-4 h-4 ${active ? 'text-[#052219]' : 'text-amber-300/80'}`} />
+                                <span className="text-[11px] font-black leading-none text-center">
+                                  {m.label}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 3. QAYDALAR */}
+                      <div className="space-y-2">
+                        <div className="px-0.5">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-200/85">
+                            Qaydalar
+                          </span>
+                        </div>
+
+                        <div className="rounded-2xl bg-[#06241b]/95 border border-white/10 divide-y divide-white/[0.07]">
+                          {/* Sürətli oyun */}
+                          <button
+                            type="button"
+                            onClick={() => setRoomTurnSeconds((prev) => (prev === 15 ? 30 : 15))}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-amber-400/12 border border-amber-400/25 flex items-center justify-center text-amber-300 shrink-0">
+                                <Clock className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-white">Sürətli oyun</div>
+                                <div className="text-[11px] text-emerald-200/70">
+                                  Gediş üçün 30 yox, 15 saniyə
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                                roomTurnSeconds === 15 ? 'bg-amber-400 justify-end' : 'bg-white/15 justify-start'
+                              }`}
+                            >
+                              <span className="w-5 h-5 rounded-full bg-white shadow" />
+                            </span>
+                          </button>
+
+                          {/* Kömək rejimi */}
+                          <button
+                            type="button"
+                            onClick={() => setRoomAssistMode((prev) => !prev)}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-emerald-400/12 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+                                <Sparkles className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-white">Kömək rejimi</div>
+                                <div className="text-[11px] text-emerald-200/70">
+                                  Oynanıla bilən daşlar işıqlanır
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                                roomAssistMode ? 'bg-amber-400 justify-end' : 'bg-white/15 justify-start'
+                              }`}
+                            >
+                              <span className="w-5 h-5 rounded-full bg-white shadow" />
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* STANDART QAYDALAR */}
+                      <div className="space-y-2.5">
+                        <p className="text-center text-[11px] font-semibold text-emerald-200/70 px-2">
+                          {dominoVariant === 'telefon'
+                            ? 'Həmişə: Qoşa ilə açılış • Açıq uclar 5-ə bölünəndə xal • 150-də bitir'
+                            : 'Həmişə: Qoşa ilə açılış • Xal yalnız əl bitəndə • 101-də bitir'}
+                        </p>
+
+                        <div className="rounded-2xl bg-[#051e17]/95 border border-white/10 p-4 space-y-2">
+                          <div className="text-[11px] font-black uppercase tracking-wider text-amber-300/90">
+                            STANDART QAYDALAR
+                          </div>
+                          <p className="text-[11px] text-emerald-200/70">
+                            Şəxsi masa aşağıdakı qaydalarla oynanılır:
+                          </p>
+                          <ul className="space-y-1 text-[11px] text-emerald-100/85 list-disc pl-4">
+                            <li>Gediş varsa bazara gedilmir</li>
+                            <li>Açılışda ən böyük qoşa daş oynanılır</li>
+                            <li>Kömək rejimi {roomAssistMode ? 'aktivdir' : 'bağlıdır'}</li>
+                            <li>Hər gediş üçün vaxt: {roomTurnSeconds} saniyə</li>
+                            {roomMaxPlayers === 4 && roomIsTeam2v2 && (
+                              <li>Para 2×2: Qarşı-qarşıya oturanlar partnyordur — birinin daşı bitsə komanda udur</li>
+                            )}
+                            {roomMaxPlayers === 4 && !roomIsTeam2v2 && (
+                              <li>4 nəfər təkli: Hər oyunçuya 7 daş paylanır, bazarda daş qalmır</li>
+                            )}
+                            {roomMaxPlayers === 3 && (
+                              <li>3 nəfər: Hər oyunçuya 7 daş paylanır, 7 daş bazarda qalır</li>
+                            )}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {/* MASANI QUR & KODLA QOŞUL */}
+                      <div className="space-y-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={lobbyBusy}
+                          onClick={() => void handleCreatePrivateRoom()}
+                          className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-base shadow-[0_12px_30px_rgba(251,191,36,0.3)] flex items-center justify-center gap-2 disabled:opacity-60 transition active:scale-[0.99] cursor-pointer"
+                        >
+                          {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>Masanı qur</span>
+                        </button>
+
+                        {!showJoinCodeBox ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowJoinCodeBox(true)}
+                            className="w-full py-2 text-center text-xs font-bold text-emerald-200/75 hover:text-amber-300 transition cursor-pointer"
+                          >
+                            Dostunun otaq kodu var? <span className="underline">Kodla qoşul</span>
+                          </button>
+                        ) : (
+                          <form
+                            onSubmit={handleJoinByCode}
+                            className="rounded-2xl bg-[#06241b] border border-emerald-500/25 p-2.5 flex items-center gap-2"
+                          >
+                            <input
+                              type="text"
+                              maxLength={8}
+                              value={joinCodeInput}
+                              onChange={(e) => setJoinCodeInput(e.target.value.replace(/\s+/g, '').toUpperCase())}
+                              placeholder="OTAQ KODU (MƏS: A7K9P2)"
+                              className="flex-1 min-w-0 rounded-xl bg-[#041711] border border-white/10 px-3 py-2 text-xs font-black tracking-[0.18em] text-amber-300 uppercase placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                            />
+                            <button
+                              type="submit"
+                              disabled={lobbyBusy || joinCodeInput.trim().length < 4}
+                              className="px-4 py-2 rounded-xl bg-amber-400 text-[#052219] font-black text-xs disabled:opacity-45 cursor-pointer shrink-0"
+                            >
+                              Qoşul
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </motion.div>
+          )}
+
+          {screen === 'domino-types' && (() => {
             
             return (
               <motion.div

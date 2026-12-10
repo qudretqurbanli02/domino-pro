@@ -15,6 +15,14 @@ export interface VariantRuleConfig {
   ruleSummary: string
 }
 
+export interface RoomSettingsConfig {
+  variant: DominoVariantId
+  maxPlayers: 2 | 3 | 4
+  targetScore: number
+  turnDurationSec: number
+  allowUndo: boolean
+}
+
 export const VARIANT_RULES: Record<DominoVariantId, VariantRuleConfig> = {
   classic: {
     id: 'classic',
@@ -24,7 +32,7 @@ export const VARIANT_RULES: Record<DominoVariantId, VariantRuleConfig> = {
     allowBazaarDraw: true,
     targetScore: 101,
     scoreDivisor: null,
-    ruleSummary: '28 daşlıq standart domino. Gediş olmadıqda bazardan daş çəkilir (101 xal).',
+    ruleSummary: '28 daşlıq standart domino. Gediş olmadıqda bazardan daş çəkilir.',
   },
   azerbaijani: {
     id: 'azerbaijani',
@@ -34,7 +42,7 @@ export const VARIANT_RULES: Record<DominoVariantId, VariantRuleConfig> = {
     allowBazaarDraw: true,
     targetScore: 101,
     scoreDivisor: null,
-    ruleSummary: 'Ənənəvi Azərbaycan 101 dominosu — rəqibin əlində qalan xalları toplayıb 101-ə çat.',
+    ruleSummary: 'Milli 101 dominosu — 2, 3 nəfər (tək-tək) və ya 4 nəfər (2×2 komanda).',
   },
   telefon: {
     id: 'telefon',
@@ -44,7 +52,7 @@ export const VARIANT_RULES: Record<DominoVariantId, VariantRuleConfig> = {
     allowBazaarDraw: true,
     targetScore: 150,
     scoreDivisor: 5,
-    ruleSummary: 'Masanın açıq uclarının cəmi 5-ə bölündükdə dərhal xal qazanılır (150 xala qədər)!',
+    ruleSummary: 'Masanın açıq uclarının cəmi 5-ə bölündükdə dərhal xal qazanılır!',
   },
 }
 
@@ -102,6 +110,34 @@ export function dealVariantRound(variant?: DominoVariantId | string | null) {
   }
 
   return { playerHand, opponentHand, bazaar, starter }
+}
+
+export function dealMultiplayerHands(
+  variant: DominoVariantId | string | null | undefined,
+  playerCount: number,
+) {
+  const cfg = getVariantConfig(variant)
+  const count = Math.min(4, Math.max(2, playerCount))
+  const deck = shuffleArray(createCustomDominoSet(cfg.maxPip))
+  const hands: DominoTileData[][] = []
+
+  for (let i = 0; i < count; i++) {
+    hands.push(deck.slice(i * cfg.handSize, (i + 1) * cfg.handSize))
+  }
+  const bazaar = cfg.allowBazaarDraw ? deck.slice(count * cfg.handSize) : []
+
+  let highestDouble = -1
+  let starterIndex = 0
+  for (let p = 0; p < count; p++) {
+    for (const t of hands[p]) {
+      if (t.a === t.b && t.a > highestDouble) {
+        highestDouble = t.a
+        starterIndex = p
+      }
+    }
+  }
+
+  return { hands, bazaar, starterIndex }
 }
 
 export function calculateOpenEndsBonus(

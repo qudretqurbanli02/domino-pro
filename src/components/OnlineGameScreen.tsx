@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Copy, Crown, DoorOpen, Eye, Layers, Link2, Loader2, M
 import { useAppStore } from '../store/useAppStore'
 import { useFriendVoiceChat } from '../hooks/useFriendVoiceChat'
 import { supabase } from '../lib/supabase'
+import { fetchSocialOverview, sendFriendMessage, sendUserNotification, type FriendItem } from '../lib/socialApi'
 import {
   buildInitialOnlineGameState,
   closeRoom,
@@ -52,7 +53,7 @@ interface OnlineUndoFlight {
   direction: 'to-me' | 'to-opp'
 }
 
-const DEFAULT_targetMatchScore = 101
+const DEFAULT_TARGET_MATCH_SCORE = 101
 const TURN_DURATION_SEC = 30
 
 // Videodakı kimi: 28 daşlıq qarışma sahəsi və 7 daşın bir-bir ələ paylanması
@@ -131,6 +132,10 @@ export function OnlineGameScreen({
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [inviteModalOpen, setInviteModalOpen] = useState(false)
+  const [inviteFriends, setInviteFriends] = useState<FriendItem[]>([])
+  const [inviteFriendsLoading, setInviteFriendsLoading] = useState(false)
+  const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({})
   const [showSummaryModal, setShowSummaryModal] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(TURN_DURATION_SEC)
   const recordedMatchRef = useRef(false)
@@ -530,7 +535,47 @@ export function OnlineGameScreen({
   const gs = room?.status === 'waiting' ? null : (room?.game_state ?? null)
   const activeVariant = normalizeDominoVariant(gs?.variant ?? room?.game_state?.variant ?? dominoVariant)
   const onlineVariantCfg = useMemo(() => getVariantConfig(activeVariant), [activeVariant])
-  const targetMatchScore = onlineVariantCfg.targetScore ?? DEFAULT_targetMatchScore
+  const targetMatchScore =
+    room?.game_state?.roomSettings?.targetScore ??
+    onlineVariantCfg.targetScore ??
+    DEFAULT_TARGET_MATCH_SCORE
+  const configuredMaxPlayers =
+    room?.game_state?.roomSettings?.maxPlayers ??
+    ((room?.game_state?.seats?.length ?? 0) >= 3 ? room!.game_state!.seats!.length : 2)
+  const onlineSeats = useMemo(() => {
+    const rawSeats = room?.game_state?.seats ?? []
+    if (rawSeats.length > 0) return rawSeats
+    const list: Array<{
+      userId: string
+      username: string
+      seatIndex: number
+      team: 'A' | 'B' | null
+    }> = []
+    if (room?.host_id) {
+      list.push({
+        userId: room.host_id,
+        username: room.host_username,
+        seatIndex: 0,
+        team: configuredMaxPlayers === 4 ? 'A' : null,
+      })
+    }
+    if (room?.guest_id) {
+      list.push({
+        userId: room.guest_id,
+        username: room.guest_username ?? 'Rəqib',
+        seatIndex: 1,
+        team: configuredMaxPlayers === 4 ? 'B' : null,
+      })
+    }
+    return list
+  }, [
+    room?.game_state?.seats,
+    room?.host_id,
+    room?.host_username,
+    room?.guest_id,
+    room?.guest_username,
+    configuredMaxPlayers,
+  ])
 
   useEffect(() => {
     const currentReq = gs?.undoRequest ?? null
@@ -988,6 +1033,37 @@ export function OnlineGameScreen({
     setCopiedLink(true)
     showToast('Dəvət linki kopyalandı!')
     setTimeout(() => setCopiedLink(false), 2200)
+  }
+
+    const handleOpenInGameInvite = async () => {
+    setInviteModalOpen(true)
+    if (!user?.id || user.isGuest) return
+    setInviteFriendsLoading(true)
+    const data = await fetchSocialOverview(user.id)
+    setInviteFriendsLoading(false)
+    setInviteFriends(data.friends)
+  }
+
+  const handleSendInGameInviteToFriend = async (friend: FriendItem) => {
+    if (!user?.id || user.isGuest || !room?.room_code) return
+    const variantTitle = onlineVariantCfg.shortLabel
+    const playerCount = onlineSeats.length > 0 ? onlineSeats.length : (gs?.roomSettings?.maxPlayers ?? 2)
+    await sendFriendMessage(
+      user.id,
+      friend.profile.id,
+      `🎲 ${variantTitle} (${playerCount} nəfər) masasına dəvət! Otaq kodu: ${room.room_code}`,
+    )
+    await sendUserNotification(
+      friend.profile.id,
+      user.id,
+      user.username,
+      'game_invite',
+      'Oyuna dəvət!',
+      `${user.username} sizi ${variantTitle} (${playerCount} nəfər) masasına dəvət edir.`,
+      { room_code: room.room_code },
+    )
+    setInvitedFriendIds((prev) => ({ ...prev, [friend.profile.id]: true }))
+    showToast(`${friend.profile.username} adlı dosta oyundaxili dəvət göndərildi!`)
   }
 
   const handleShareInvite = async () => {
@@ -1909,6 +1985,44 @@ export function OnlineGameScreen({
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-extrabold text-emerald-200/85">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300">
+                    {onlineVariantCfg.shortLabel}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-sky-400/15 border border-sky-400/30 text-sky-200">
+                    {onlineSeats.length}/{configuredMaxPlayers} oyunçu
+                  </span>
+                  {configuredMaxPlayers === 4 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-purple-400/15 border border-purple-400/30 text-purple-200">
+                      2×2 Komanda
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 text-left">
+                  {Array.from({ length: configuredMaxPlayers }).map((_, seatIdx) => {
+                    const occupant = onlineSeats[seatIdx]
+                    const teamTag = configuredMaxPlayers === 4 ? (seatIdx % 2 === 0 ? 'Komanda A' : 'Komanda B') : null
+                    return (
+                      <div
+                        key={seatIdx}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#093226] border border-emerald-500/20 flex items-center justify-between gap-1.5"
+                      >
+                        <span className="text-[11px] font-bold text-white truncate">
+                          {occupant ? occupant.username : `Yer #${seatIdx + 1} (Gözlənilir)`}
+                        </span>
+                        {teamTag && (
+                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
+                            teamTag === 'Komanda A' ? 'bg-emerald-400/20 text-emerald-300' : 'bg-sky-400/20 text-sky-300'
+                          }`}>
+                            {teamTag}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
                     type="button"
@@ -1945,12 +2059,71 @@ export function OnlineGameScreen({
 
                 <button
                   type="button"
+                  onClick={() => void handleOpenInGameInvite()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Dosta göndər (Oyundaxili)
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleShareInvite()}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  className="w-full py-2 px-4 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Share2 className="w-3.5 h-3.5" />
-                  WhatsApp / Telegram ilə Dəvət Et
+                  WhatsApp / Telegram ilə Paylaş
                 </button>
+              </div>
+            )}
+
+            {inviteModalOpen && (
+              <div className="p-3.5 rounded-2xl bg-[#041b14] border border-amber-400/35 space-y-2.5 text-left">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-amber-300">Dost Seç və Oyundaxili Göndər</span>
+                  <button
+                    type="button"
+                    onClick={() => setInviteModalOpen(false)}
+                    className="p-1 rounded-lg bg-white/10 text-emerald-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {inviteFriendsLoading ? (
+                  <div className="py-3 flex justify-center">
+                    <Loader2 className="w-4 h-4 text-amber-300 animate-spin" />
+                  </div>
+                ) : inviteFriends.length === 0 ? (
+                  <div className="text-[11px] text-emerald-200/75 py-2 text-center">
+                    Dost siyahınız boşdur. Kodu veya linki kopyalayıb paylaşa bilərsiniz.
+                  </div>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto space-y-1.5">
+                    {inviteFriends.map((fr) => {
+                      const sent = Boolean(invitedFriendIds[fr.profile.id])
+                      return (
+                        <div
+                          key={fr.friendshipId}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#093226] border border-emerald-500/20"
+                        >
+                          <span className="text-xs font-bold text-white truncate">{fr.profile.username}</span>
+                          <button
+                            type="button"
+                            disabled={sent}
+                            onClick={() => void handleSendInGameInviteToFriend(fr)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 cursor-pointer ${
+                              sent
+                                ? 'bg-emerald-500/25 text-emerald-300'
+                                : 'bg-amber-400 text-[#052219]'
+                            }`}
+                          >
+                            {sent ? 'Göndərildi ✓' : 'Göndər'}
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
