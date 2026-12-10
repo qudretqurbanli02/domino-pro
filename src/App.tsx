@@ -473,7 +473,7 @@ export function App() {
   const [roomAllowUndo, setRoomAllowUndo] = useState<boolean>(true); void setRoomAllowUndo
   const [roomIsTeam2v2, setRoomIsTeam2v2] = useState<boolean>(false)
   const [roomAssistMode, setRoomAssistMode] = useState<boolean>(true)
-  const [showJoinCodeBox, setShowJoinCodeBox] = useState<boolean>(false)
+  const [privateLobbyTab, setPrivateLobbyTab] = useState<'create' | 'join'>('create')
   const [launchFlow, setLaunchFlow] = useState<{ mode: 'bot' | 'online' | 'private'; step: 'difficulty' | 'variant' } | null>(null)
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
@@ -1279,7 +1279,7 @@ export function App() {
                 setScreen('online-lobby')
                 return
               }
-              setLobbyFocusMode('private')
+              setLobbyFocusMode('private'); setPrivateLobbyTab('create')
               setLobbyError(null)
               setScreen('online-lobby')
             }
@@ -1702,7 +1702,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() =>
-                      { setLobbyFocusMode('private'); setLobbyError(null); setScreen('online-lobby'); }
+                      { setLobbyFocusMode('private'); setPrivateLobbyTab('create'); setLobbyError(null); setScreen('online-lobby'); }
                     }
                     className="group relative w-full overflow-hidden rounded-[24px] bg-gradient-to-r from-[#0d3d49] via-[#082c35] to-[#051b21] hover:from-[#114d5c] hover:to-[#07242c] border border-sky-400/35 hover:border-sky-300/65 p-4 text-left shadow-[0_14px_30px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-between gap-3.5 transition-all active:scale-[0.99] cursor-pointer"
                   >
@@ -1758,7 +1758,11 @@ export function App() {
                     {lobbyFocusMode === 'private' ? 'ŞƏXSİ DOMİNO MASASI' : 'CANLI ONLAYN MASA'}
                   </div>
                   <h2 className="text-2xl font-black text-white tracking-tight leading-tight mt-0.5">
-                    {lobbyFocusMode === 'private' ? 'Oyun yarat' : 'Otaq axtar'}
+                    {lobbyFocusMode === 'private'
+                      ? privateLobbyTab === 'create'
+                        ? 'Masa qur'
+                        : 'Hazır masaya qoşul'
+                      : 'Otaq axtar'}
                   </h2>
                 </div>
 
@@ -1795,12 +1799,105 @@ export function App() {
                 </div>
               ) : (
                 <>
+                  {lobbyFocusMode === 'private' && (
+                    <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#051e17]/95 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLobbyError(null)
+                          setPrivateLobbyTab('create')
+                        }}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                          privateLobbyTab === 'create'
+                            ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#052219] shadow-[0_6px_18px_rgba(251,191,36,0.28)]'
+                            : 'text-emerald-100/75 hover:text-white hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        Masa qur
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLobbyError(null)
+                          setPrivateLobbyTab('join')
+                        }}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                          privateLobbyTab === 'join'
+                            ? 'bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#052219] shadow-[0_6px_18px_rgba(251,191,36,0.28)]'
+                            : 'text-emerald-100/75 hover:text-white hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        Hazır masaya qoşul
+                      </button>
+                    </div>
+                  )}
+
                   {lobbyError && (
                     <div className="rounded-2xl bg-rose-500/20 border border-rose-400/50 px-4 py-3 text-xs font-bold text-rose-200">
                       {lobbyError}
                     </div>
                   )}
 
+                  {lobbyFocusMode === 'private' && privateLobbyTab === 'join' ? (
+                    <form onSubmit={handleJoinByCode} className="space-y-4">
+                      <div className="rounded-2xl bg-[#072920]/90 border border-emerald-500/20 px-3.5 py-3 flex items-start gap-2.5">
+                        <div className="w-5 h-5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center text-[11px] font-black shrink-0 mt-0.5">
+                          i
+                        </div>
+                        <p className="text-[11px] text-emerald-100/80 leading-relaxed">
+                          Dostunuzun paylaşdığı 6 simvollu otaq kodunu daxil edin və birbaşa onun qurduğu masaya qoşulun.
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl bg-[#06241b]/95 border border-white/10 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor="private-room-code-input"
+                            className="text-[11px] font-black uppercase tracking-wider text-emerald-200/85"
+                          >
+                            Otaq kodu
+                          </label>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const clip = await navigator.clipboard?.readText()
+                                if (clip) {
+                                  const cleaned = clip.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)
+                                  if (cleaned) setJoinCodeInput(cleaned)
+                                }
+                              } catch {
+                                // Mübadilə buferi icazəsi olmadıqda səssiz keç
+                              }
+                            }}
+                            className="text-[11px] font-extrabold text-amber-300 hover:text-amber-200 transition cursor-pointer"
+                          >
+                            Kodu yapışdır
+                          </button>
+                        </div>
+
+                        <input
+                          id="private-room-code-input"
+                          type="text"
+                          maxLength={8}
+                          value={joinCodeInput}
+                          onChange={(e) => setJoinCodeInput(e.target.value.replace(/\s+/g, '').toUpperCase())}
+                          placeholder="MƏS: A7K9P2"
+                          className="w-full rounded-2xl bg-[#041711] border border-emerald-500/30 px-4 py-3.5 text-center text-lg font-black tracking-[0.28em] text-amber-300 uppercase placeholder:text-xs placeholder:tracking-[0.16em] placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={lobbyBusy || joinCodeInput.trim().length < 4}
+                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-base shadow-[0_12px_30px_rgba(251,191,36,0.3)] flex items-center justify-center gap-2 disabled:opacity-50 transition active:scale-[0.99] cursor-pointer"
+                      >
+                        {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>Masaya qoşul</span>
+                      </button>
+                    </form>
+                  ) : (
                   <div className="space-y-4">
                     {/* Məlumat Kartı */}
                     <div className="rounded-2xl bg-[#072920]/90 border border-emerald-500/20 px-3.5 py-3 flex items-start gap-2.5">
@@ -2003,48 +2100,15 @@ export function App() {
                     {/* ƏSAS CTA DÜYMƏSİ: "Masanı qur" (Dostla) və ya "Otaq axtar" (Canlı rəqib) */}
                     <div className="space-y-2 pt-1">
                       {lobbyFocusMode === 'private' ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={lobbyBusy}
-                            onClick={() => void handleCreatePrivateRoom()}
-                            className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-base shadow-[0_12px_30px_rgba(251,191,36,0.3)] flex items-center justify-center gap-2 disabled:opacity-60 transition active:scale-[0.99] cursor-pointer"
-                          >
-                            {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                            <span>Masanı qur</span>
-                          </button>
-
-                          {!showJoinCodeBox ? (
-                            <button
-                              type="button"
-                              onClick={() => setShowJoinCodeBox(true)}
-                              className="w-full py-2 text-center text-xs font-bold text-emerald-200/75 hover:text-amber-300 transition cursor-pointer"
-                            >
-                              Dostunun otaq kodu var? <span className="underline">Kodla qoşul</span>
-                            </button>
-                          ) : (
-                            <form
-                              onSubmit={handleJoinByCode}
-                              className="rounded-2xl bg-[#06241b] border border-emerald-500/25 p-2.5 flex items-center gap-2"
-                            >
-                              <input
-                                type="text"
-                                maxLength={8}
-                                value={joinCodeInput}
-                                onChange={(e) => setJoinCodeInput(e.target.value.replace(/\s+/g, '').toUpperCase())}
-                                placeholder="OTAQ KODU (MƏS: A7K9P2)"
-                                className="flex-1 min-w-0 rounded-xl bg-[#041711] border border-white/10 px-3 py-2 text-xs font-black tracking-[0.18em] text-amber-300 uppercase placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
-                              />
-                              <button
-                                type="submit"
-                                disabled={lobbyBusy || joinCodeInput.trim().length < 4}
-                                className="px-4 py-2 rounded-xl bg-amber-400 text-[#052219] font-black text-xs disabled:opacity-45 cursor-pointer shrink-0"
-                              >
-                                Qoşul
-                              </button>
-                            </form>
-                          )}
-                        </>
+                        <button
+                          type="button"
+                          disabled={lobbyBusy}
+                          onClick={() => void handleCreatePrivateRoom()}
+                          className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-[#052219] font-black text-base shadow-[0_12px_30px_rgba(251,191,36,0.3)] flex items-center justify-center gap-2 disabled:opacity-60 transition active:scale-[0.99] cursor-pointer"
+                        >
+                          {lobbyBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>Masanı qur</span>
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -2062,6 +2126,7 @@ export function App() {
                       )}
                     </div>
                   </div>
+                  )}
                 </>
               )}
             </motion.div>
@@ -4011,7 +4076,7 @@ export function App() {
             setLobbyBusy(false)
             if (res.error || !res.room) {
               setLobbyError(res.error ?? 'Otaq artıq aktiv deyil.')
-              setLobbyFocusMode('private')
+              setLobbyFocusMode('private'); setPrivateLobbyTab('create')
               setScreen('online-lobby')
               return
             }
