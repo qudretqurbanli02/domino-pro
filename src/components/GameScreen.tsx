@@ -47,6 +47,11 @@ import {
   playTilePlaceSound,
   playWinSound,
 } from '../utils/sound'
+import {
+  PLAYER_TONE_STYLES,
+  getToneForSeatIndex,
+  type PlayerToneId,
+} from '../utils/playerTone'
 import type { ReactionEmojiId } from '../lib/multiplayerApi'
 import type {
   BoardSide,
@@ -272,8 +277,44 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [rightEnd, setRightEnd] = useState<number | null>(null)
   const [latestTileId, setLatestTileId] = useState<string | null>(null)
   const [latestTileOrigin, setLatestTileOrigin] = useState<TileFlightOrigin | null>(null)
+  const [playingFlight, setPlayingFlight] = useState<{
+    tileId: string
+    seat: number
+  } | null>(null)
+  const [latestTileTone, setLatestTileTone] = useState<PlayerToneId>('amber')
 
   const [turnSeat, setTurnSeat] = useState<number>(0)
+  const isCenteredClockLayout = playerCount === 2 || isTeam2v2
+  const getSeatTone = useCallback(
+    (seat: number): PlayerToneId => {
+      if (playerCount <= 2) return seat === 0 ? 'emerald' : 'amber'
+      if (isTeam2v2) return seat % 2 === 0 ? 'emerald' : 'rose'
+      return getToneForSeatIndex(seat)
+    },
+    [playerCount, isTeam2v2],
+  )
+  const visualTurnSeat = playingFlight ? playingFlight.seat : turnSeat
+  const visualTurnTone = getSeatTone(visualTurnSeat)
+
+  const handleTileFlightComplete = useCallback(
+    (doneId: string) => {
+      setPlayingFlight((cur) => {
+        if (!cur || cur.tileId !== doneId) return cur
+        playTilePlaceSound(soundEnabled)
+        return null
+      })
+    },
+    [soundEnabled],
+  )
+
+  useEffect(() => {
+    if (!playingFlight) return
+    const flightId = playingFlight.tileId
+    const fallbackTimer = window.setTimeout(() => {
+      handleTileFlightComplete(flightId)
+    }, 950)
+    return () => window.clearTimeout(fallbackTimer)
+  }, [playingFlight, handleTileFlightComplete])
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [bonusBanner, setBonusBanner] = useState<string | null>(null)
@@ -502,6 +543,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setRightEnd(null)
       setLatestTileId(null)
       setLatestTileOrigin(null)
+      setPlayingFlight(null)
+      setLatestTileTone(getSeatTone(starterSeat))
       setSelectedTileId(null)
       setRoundSummary(null)
       setShowSummaryModal(false)
@@ -579,6 +622,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       initialScoresCount,
       clearIntroTimers,
       clearUndoTimers,
+      getSeatTone,
     ],
   )
 
@@ -758,6 +802,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       const otherPipsCombined = pipsPerSeat.slice(1).reduce((a, b) => a + b, 0)
 
       setUndoHistory([])
+      setPlayingFlight(null)
       setMatchOver(isMatchFinished)
       setRoundSummary({
         winner: summaryWinner,
@@ -839,9 +884,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         setUndoHistory((prev) => [...prev, snapshot])
       }
 
-      playTilePlaceSound(soundEnabled)
       setSelectedTileId(null)
       setReturningTileId(null)
+      setLatestTileTone(getSeatTone(whoSeat))
 
       let nextRoot = rootTile
       let nextLeftArm = [...leftArm]
@@ -865,31 +910,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         nextRightEnd = outward
       }
 
-      setRootTile(nextRoot)
-      setLeftArm(nextLeftArm)
-      setRightArm(nextRightArm)
-      setLeftEnd(nextLeftEnd)
-      setRightEnd(nextRightEnd)
-
-      if (typeof document !== 'undefined') {
-        const selector =
-          whoSeat === 0
-            ? `[data-player-hand="true"] [data-tile-id="${tile.id}"]`
-            : `[data-opp-seat="${whoSeat}"]`
-        const sourceEl = document.querySelector(selector) as HTMLElement | null
-        if (sourceEl) {
-          const rect = sourceEl.getBoundingClientRect()
-          if (rect.width > 0 && rect.height > 0) {
-            setLatestTileOrigin({
-              tileId: tile.id,
-              clientX: rect.left + rect.width / 2,
-              clientY: rect.top + rect.height / 2,
-            })
-          }
-        }
-      }
-      setLatestTileId(tile.id)
-
       const bonusPts = calculateOpenEndsBonus(
         dominoVariant,
         nextRoot,
@@ -901,6 +921,60 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       if (bonusPts > 0) {
         const scoreSlot = isTeam2v2 ? (whoSeat % 2 === 0 ? 0 : 1) : whoSeat
         nextScores[scoreSlot] = (nextScores[scoreSlot] ?? 0) + bonusPts
+      }
+
+      const nextHands = hands.map((h, idx) =>
+        idx === whoSeat ? h.filter((t) => t.id !== tile.id) : h,
+      )
+
+      const targetReachedIdx = nextScores.findIndex(
+        (s) => s >= variantCfg.targetScore,
+      )
+      const isDominoFinish = nextHands[whoSeat].length === 0
+      const anyoneCanMove = nextHands.some((h) =>
+        hasAnyLegalMove(h, nextLeftEnd, nextRightEnd),
+      )
+      const isBlockedFinish = bazaar.length === 0 && !anyoneCanMove
+      const willFinishRound =
+        targetReachedIdx >= 0 || isDominoFinish || isBlockedFinish
+
+      if (willFinishRound) {
+        playTilePlaceSound(soundEnabled)
+        setPlayingFlight(null)
+      } else {
+        setPlayingFlight({ tileId: tile.id, seat: whoSeat })
+      }
+
+      if (typeof document !== 'undefined') {
+        const selector =
+          whoSeat === 0
+            ? `[data-player-hand="true"] [data-tile-id="${tile.id}"]`
+            : `[data-opp-seat="${whoSeat}"] [data-tile-id="${tile.id}"]`
+        const sourceEl =
+          (document.querySelector(selector) as HTMLElement | null) ??
+          (whoSeat !== 0
+            ? (document.querySelector(`[data-opp-seat="${whoSeat}"]`) as HTMLElement | null)
+            : null)
+        if (sourceEl) {
+          const rect = sourceEl.getBoundingClientRect()
+          if (rect.width > 0 && rect.height > 0) {
+            setLatestTileOrigin({
+              tileId: tile.id,
+              clientX: rect.left + rect.width / 2,
+              clientY: rect.top + rect.height / 2,
+            })
+          }
+        }
+      }
+
+      setRootTile(nextRoot)
+      setLeftArm(nextLeftArm)
+      setRightArm(nextRightArm)
+      setLeftEnd(nextLeftEnd)
+      setRightEnd(nextRightEnd)
+      setLatestTileId(tile.id)
+
+      if (bonusPts > 0) {
         setScores(nextScores)
         const scorerLabel =
           whoSeat === 0
@@ -909,17 +983,11 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         showBonus(`${scorerLabel} +${bonusPts} xal (${variantCfg.shortLabel})!`)
       }
 
-      const nextHands = hands.map((h, idx) =>
-        idx === whoSeat ? h.filter((t) => t.id !== tile.id) : h,
-      )
       setHands(nextHands)
 
       // Hədəf xala bonusla çatıbsa
-      const targetReachedIdx = nextScores.findIndex(
-        (s) => s >= variantCfg.targetScore,
-      )
       if (targetReachedIdx >= 0) {
-        const finishedByEmptyHand = nextHands[whoSeat].length === 0
+        const finishedByEmptyHand = isDominoFinish
         finishRound(
           finishedByEmptyHand ? whoSeat : targetReachedIdx,
           'domino',
@@ -931,16 +999,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       }
 
       // Əli bitirən varsa (Domino!)
-      if (nextHands[whoSeat].length === 0) {
+      if (isDominoFinish) {
         finishRound(whoSeat, 'domino', nextHands, nextScores)
         return
       }
 
       // Heç kimdə gediş qalmayıbsa və bazar boşdursa (Bağlı oyun)
-      const anyoneCanMove = nextHands.some((h) =>
-        hasAnyLegalMove(h, nextLeftEnd, nextRightEnd),
-      )
-      if (bazaar.length === 0 && !anyoneCanMove) {
+      if (isBlockedFinish) {
         const blockedWinner = evaluateBlockedWinnerSeat(nextHands)
         finishRound(blockedWinner, 'blocked', nextHands, nextScores)
         return
@@ -965,6 +1030,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       variantCfg.shortLabel,
       variantCfg.targetScore,
       playerCount,
+      getSeatTone,
       finishRound,
       evaluateBlockedWinnerSeat,
       showBonus,
@@ -977,7 +1043,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealPhase !== 'ready' ||
       turnSeat === 0 ||
       roundSummary ||
-      undoFlight !== null
+      undoFlight !== null ||
+      playingFlight !== null
     ) {
       return
     }
@@ -1039,6 +1106,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     turnSeat,
     roundSummary,
     undoFlight,
+    playingFlight,
     botDifficulty,
     dominoVariant,
     rootTile,
@@ -1065,6 +1133,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     turnSeat === 0 &&
     !roundSummary &&
     undoFlight === null &&
+    playingFlight === null &&
     !playerCanMove &&
     bazaar.length > 0
 
@@ -1087,7 +1156,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealPhase !== 'ready' ||
       turnSeat !== 0 ||
       roundSummary ||
-      undoFlight !== null
+      undoFlight !== null ||
+      playingFlight !== null
     ) {
       return
     }
@@ -1123,6 +1193,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       turnSeat !== 0 ||
       roundSummary ||
       undoFlight !== null ||
+      playingFlight !== null ||
       index < 0 ||
       index >= bazaar.length
     ) {
@@ -1242,6 +1313,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     setLeftEnd(last.leftEnd)
     setRightEnd(last.rightEnd)
     setLatestTileId(last.latestTileId)
+    setPlayingFlight(null)
     setScores(last.scores)
     setTurnSeat(0)
 
@@ -1323,7 +1395,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       dealPhase !== 'ready' ||
       turnSeat !== 0 ||
       roundSummary ||
-      undoFlight !== null
+      undoFlight !== null ||
+      playingFlight !== null
     ) {
       return
     }
@@ -1378,7 +1451,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       window.clearTimeout(syncTimer)
       window.clearInterval(interval)
     }
-  }, [dealPhase, turnSeat, roundSummary, undoFlight, turnDurationSec])
+  }, [dealPhase, turnSeat, roundSummary, undoFlight, playingFlight, turnDurationSec])
 
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
   const validDropSides = useMemo(
@@ -1387,10 +1460,20 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       selectedTile &&
       turnSeat === 0 &&
       !roundSummary &&
-      undoFlight === null
+      undoFlight === null &&
+      playingFlight === null
         ? getPlayableSides(selectedTile, leftEnd, rightEnd)
         : [],
-    [dealPhase, selectedTile, turnSeat, roundSummary, undoFlight, leftEnd, rightEnd],
+    [
+      dealPhase,
+      selectedTile,
+      turnSeat,
+      roundSummary,
+      undoFlight,
+      playingFlight,
+      leftEnd,
+      rightEnd,
+    ],
   )
 
   const suggestedHintTileId = useMemo(() => {
@@ -1437,15 +1520,17 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           ? t('undoing_tile')
           : roundSummary
             ? t('round_over')
-            : turnSeat !== 0
-              ? `${seatLabels[turnSeat]?.name ?? 'Bot'} ${t('thinking_suffix')}`
-              : validDropSides.length > 0
-                ? t('choose_side_hint')
-                : playerCanMove
-                  ? t('tap_playable_hint')
-                  : bazaar.length > 0
-                    ? t('draw_tile')
-                    : t('pass_turn')
+            : visualTurnSeat !== 0
+              ? `${seatLabels[visualTurnSeat]?.name ?? 'Bot'} ${t('thinking_suffix')}`
+              : playingFlight
+                ? `${seatLabels[0]?.name ?? 'Siz'}...`
+                : validDropSides.length > 0
+                  ? t('choose_side_hint')
+                  : playerCanMove
+                    ? t('tap_playable_hint')
+                    : bazaar.length > 0
+                      ? t('draw_tile')
+                      : t('pass_turn')
 
   const loserRemainingTiles: DominoTileData[] = useMemo(() => {
     if (!roundSummary) return []
@@ -1509,20 +1594,46 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
       {/* Yuxarı Panel */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0">
+      <div
+        className={
+          isCenteredClockLayout
+            ? 'relative flex items-center justify-center max-w-4xl w-full mx-auto h-13 shrink-0'
+            : 'grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0'
+        }
+      >
         <button
           type="button"
           onClick={requestLeaveBotMatch}
           aria-label={t('back_home')}
-          className="justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
+          className={
+            isCenteredClockLayout
+              ? 'absolute left-0 z-10 flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-[11px] sm:text-xs font-bold cursor-pointer'
+              : 'justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer'
+          }
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
           <span>Çıx</span>
         </button>
 
-        <div className="justify-self-center flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
-          <div className="text-center min-w-[34px]">
-            <div className="text-[10px] text-emerald-300 font-bold leading-tight">
+        <div
+          className={
+            isCenteredClockLayout
+              ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-3 px-2.5 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)] max-w-[calc(100%-7.25rem)] sm:max-w-none'
+              : 'justify-self-center flex items-center gap-2 sm:gap-2.5 px-3 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]'
+          }
+        >
+          <div
+            className={`text-center min-w-[34px] ${
+              isCenteredClockLayout ? 'sm:min-w-[48px] justify-self-center max-w-full' : ''
+            }`}
+          >
+            <div
+              className={`text-[9.5px] sm:text-[10px] font-bold leading-tight truncate ${
+                dealPhase === 'ready' && visualTurnSeat === 0 && !roundSummary
+                  ? PLAYER_TONE_STYLES.emerald.nameActiveClass
+                  : PLAYER_TONE_STYLES.emerald.nameIdleClass
+              }`}
+            >
               {isTeam2v2 ? 'BİZ (2×2)' : 'SİZ'}
             </div>
             <div className="text-sm font-black text-white leading-tight">
@@ -1540,8 +1651,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             </div>
           </div>
 
-          <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
-            <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+          <div
+            className={`relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center ${
+              isCenteredClockLayout ? 'justify-self-center' : ''
+            }`}
+          >
+            <svg className="w-11 h-11 sm:w-12 sm:h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
               <circle
                 cx="24"
                 cy="24"
@@ -1558,9 +1673,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 stroke={
                   dealPhase === 'ready' && !roundSummary && botTurnSecondsLeft <= 7
                     ? '#f43f5e'
-                    : turnSeat === 0
-                      ? '#34d399'
-                      : '#fbbf24'
+                    : PLAYER_TONE_STYLES[visualTurnTone].svgStrokeHex
                 }
                 strokeWidth="3"
                 strokeLinecap="round"
@@ -1585,9 +1698,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             </div>
           </div>
 
-          {playerCount === 2 || isTeam2v2 ? (
-            <div className="text-center min-w-[34px]">
-              <div className="text-[10px] text-rose-300 font-bold leading-tight">
+          {isCenteredClockLayout ? (
+            <div className="text-center min-w-[34px] sm:min-w-[48px] justify-self-center max-w-full">
+              <div className="text-[9.5px] sm:text-[10px] text-rose-300 font-bold leading-tight truncate">
                 {isTeam2v2 ? 'RƏQİB KOM.' : 'RƏQİB'}
               </div>
               <div className="text-sm font-black text-white leading-tight">
@@ -1606,21 +1719,36 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              {botSeats.map((b) => (
-                <div key={b.seat} className="text-center min-w-[28px]">
-                  <div className="text-[9px] text-rose-300 font-bold leading-tight">
-                    {b.short}
+              {botSeats.map((b) => {
+                const bTone = PLAYER_TONE_STYLES[getSeatTone(b.seat)]
+                const isBotScoreActive =
+                  dealPhase === 'ready' && visualTurnSeat === b.seat && !roundSummary
+                return (
+                  <div key={b.seat} className="text-center min-w-[26px]">
+                    <div
+                      className={`text-[9px] font-bold leading-tight transition-colors ${
+                        isBotScoreActive ? bTone.nameActiveClass : bTone.nameIdleClass
+                      }`}
+                    >
+                      {b.short}
+                    </div>
+                    <div className="text-xs font-black text-white leading-tight tabular-nums">
+                      {scores[b.seat] ?? 0}
+                    </div>
                   </div>
-                  <div className="text-xs font-black text-white leading-tight tabular-nums">
-                    {scores[b.seat] ?? 0}
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
 
-        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
+        <div
+          className={
+            isCenteredClockLayout
+              ? 'absolute right-0 z-10 flex items-center gap-1.5 shrink-0'
+              : 'justify-self-end flex items-center gap-1.5 shrink-0'
+          }
+        >
           <button
             type="button"
             onClick={toggleSound}
@@ -1737,15 +1865,17 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           >
             {botSeats.map((b) => {
               const bHand = hands[b.seat] ?? []
+              const bTone = PLAYER_TONE_STYLES[getSeatTone(b.seat)]
               const isThinking =
-                dealPhase === 'ready' && turnSeat === b.seat && !roundSummary
+                dealPhase === 'ready' && visualTurnSeat === b.seat && !roundSummary
+              const isFlyingNow = playingFlight?.seat === b.seat
               return (
                 <div
                   key={b.seat}
                   data-opp-seat={b.seat}
-                  className={`rounded-2xl px-2.5 py-2 border transition-all ${
+                  className={`rounded-2xl px-2.5 py-2 border transition-all duration-200 ${
                     isThinking
-                      ? 'bg-amber-400/18 border-amber-400/65 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
+                      ? bTone.cardActiveClass
                       : b.isPartner
                         ? 'bg-emerald-950/55 border-emerald-400/35'
                         : 'bg-black/30 border-white/10'
@@ -1754,10 +1884,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <div
-                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border ${
-                          b.isPartner
-                            ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
-                            : 'bg-rose-500/25 border-rose-400/45 text-amber-300'
+                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                          isThinking
+                            ? bTone.avatarActiveClass
+                            : b.isPartner
+                              ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300'
+                              : 'bg-black/35 border-white/15 text-white/70'
                         }`}
                       >
                         {b.isPartner ? (
@@ -1767,10 +1899,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[11px] font-black text-white truncate">
+                        <div
+                          className={`text-[11px] font-black truncate transition-colors ${
+                            isThinking ? bTone.nameActiveClass : bTone.nameIdleClass
+                          }`}
+                        >
                           {b.name}
                         </div>
-                        <div className="text-[10px] font-bold text-amber-300">
+                        <div className="text-[10px] font-bold text-amber-300/90">
                           {bHand.length} daş
                           {roundSummary && bHand.length > 0
                             ? ` • ${calculateHandPips(bHand)} xal`
@@ -1780,8 +1916,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                     </div>
 
                     {isThinking ? (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-400/25 border border-amber-300/50 text-[9px] font-black text-amber-200 animate-pulse shrink-0">
-                        Gediş...
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black animate-pulse shrink-0 ${bTone.badgeActiveClass}`}
+                      >
+                        {isFlyingNow ? 'Oynayır...' : 'Gediş...'}
                       </span>
                     ) : b.isPartner ? (
                       <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-black text-emerald-300 shrink-0">
@@ -1791,12 +1929,16 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   </div>
 
                   {/* Mini daşlar zolağı */}
-                  <div className="mt-1.5 flex items-center justify-center gap-0.5 min-h-[22px] overflow-x-auto no-scrollbar">
+                  <div
+                    data-opp-hand="true"
+                    className="mt-1.5 flex items-center justify-center gap-0.5 min-h-[22px] overflow-x-auto no-scrollbar"
+                  >
                     {bHand.map((tile) =>
                       roundSummary ||
                       (_isAdminMatchUser && _adminPrivs.xrayOpponentTiles) ? (
                         <span
                           key={tile.id}
+                          data-tile-id={tile.id}
                           className="shrink-0 px-1 py-0.5 rounded bg-white/95 text-[#052219] text-[9px] font-black leading-none border border-amber-400/60"
                         >
                           {tile.a}|{tile.b}
@@ -1804,6 +1946,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                       ) : (
                         <span
                           key={tile.id}
+                          data-tile-id={tile.id}
                           className="shrink-0 w-2.5 h-4 rounded-[3px] bg-gradient-to-b from-amber-100 to-amber-300/90 border border-amber-500/50 shadow-xs"
                         />
                       ),
@@ -1851,6 +1994,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           rightArm={rightArm}
           latestTileId={latestTileId}
           latestTileOrigin={latestTileOrigin}
+          latestTileTone={latestTileTone}
+          onTileFlightComplete={handleTileFlightComplete}
           winningTileId={
             roundSummary?.reason === 'domino' && roundSummary.winner !== 'draw'
               ? latestTileId
@@ -1870,7 +2015,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             dealPhase === 'ready' &&
             turnSeat === 0 &&
             !roundSummary &&
-            undoFlight === null
+            undoFlight === null &&
+            playingFlight === null
           }
         />
 
@@ -2038,7 +2184,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
       {/* Oyunçunun Əli + Geri Al + Emoji + Bazar Paneli */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
-        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl bg-black/25 border border-white/10">
+        <div
+          className={`flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl border transition-colors ${
+            dealPhase === 'ready' && visualTurnSeat === 0 && !roundSummary
+              ? 'bg-emerald-500/12 border-emerald-400/55 shadow-[0_0_12px_rgba(52,211,153,0.2)]'
+              : 'bg-black/25 border-white/10'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <PlayerAvatar
               size="xs"
@@ -2048,7 +2200,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               frameId={user?.frameId}
             />
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">
+              <div
+                className={`text-xs font-bold truncate transition-colors ${
+                  dealPhase === 'ready' && visualTurnSeat === 0 && !roundSummary
+                    ? PLAYER_TONE_STYLES.emerald.nameActiveClass
+                    : PLAYER_TONE_STYLES.emerald.nameIdleClass
+                }`}
+              >
                 {user?.username}
                 {isTeam2v2 ? ' • Komanda A' : ''}
               </div>

@@ -1,6 +1,5 @@
 export const ADMIN_EMAILS = [
   'qudretqurbanli02@gmail.com',
-  'gudretgurbanli@gmail.com',
 ] as const
 
 export const ADMIN_EMAIL = ADMIN_EMAILS[0]

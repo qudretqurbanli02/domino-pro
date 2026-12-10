@@ -45,6 +45,7 @@ import {
   playTilePlaceSound,
   playWinSound,
 } from '../utils/sound'
+import { PLAYER_TONE_STYLES, type PlayerToneId } from '../utils/playerTone'
 import type { BoardSide, DominoTileData } from '../types/domino'
 
 interface OnlineGameScreenProps {
@@ -146,7 +147,19 @@ export function OnlineGameScreen({
   const [lastDrawnHint, setLastDrawnHint] = useState<string | null>(null)
   const [justDrawnTileId, setJustDrawnTileId] = useState<string | null>(null)
   const [latestTileOrigin, setLatestTileOrigin] = useState<TileFlightOrigin | null>(null)
+  const [playingFlight, setPlayingFlight] = useState<{
+    tileId: string
+    userId: string
+  } | null>(null)
+  const [latestTileTone, setLatestTileTone] = useState<PlayerToneId>('amber')
   const pendingOppOriginRef = useRef<TileFlightOrigin | null>(null)
+  const pendingOppFlightRef = useRef<{
+    tileId: string
+    userId: string
+    tone: PlayerToneId
+    immediateSound: boolean
+  } | null>(null)
+  const getOnlineSeatToneRef = useRef<(userId?: string | null) => PlayerToneId>(() => 'amber')
   const handRowRef = useRef<HTMLDivElement | null>(null)
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const [reconnectedNotice, setReconnectedNotice] = useState(false)
@@ -425,10 +438,23 @@ export function OnlineGameScreen({
           prevGs.latestTileId !== nextGs.latestTileId &&
           lastOwnTileIdRef.current !== nextGs.latestTileId
         ) {
-          playTilePlaceSound(soundEnabled)
+          const moverId =
+            prevGs.activeTurnUserId ??
+            (prevGs.turn === 'host' ? incoming.host_id : incoming.guest_id) ??
+            ''
+          pendingOppFlightRef.current = {
+            tileId: nextGs.latestTileId,
+            userId: moverId,
+            tone: getOnlineSeatToneRef.current(moverId),
+            immediateSound: Boolean(nextGs.roundSummary),
+          }
           if (typeof document !== 'undefined') {
-            const moverId = prevGs.activeTurnUserId
             const oppEl =
+              (moverId
+                ? (document.querySelector(
+                    `[data-opp-seat="${moverId}"] [data-tile-id="${nextGs.latestTileId}"]`,
+                  ) as HTMLElement | null)
+                : null) ??
               (document.querySelector(
                 '[data-opp-hand="true"] [data-tile-id="' + nextGs.latestTileId + '"]',
               ) as HTMLElement | null) ??
@@ -468,6 +494,17 @@ export function OnlineGameScreen({
         const oppOrigin = pendingOppOriginRef.current
         pendingOppOriginRef.current = null
         setLatestTileOrigin(oppOrigin)
+      }
+      if (pendingOppFlightRef.current) {
+        const oppFlight = pendingOppFlightRef.current
+        pendingOppFlightRef.current = null
+        setLatestTileTone(oppFlight.tone)
+        if (oppFlight.immediateSound) {
+          playTilePlaceSound(soundEnabled)
+          setPlayingFlight(null)
+        } else {
+          setPlayingFlight({ tileId: oppFlight.tileId, userId: oppFlight.userId })
+        }
       }
     },
     [soundEnabled, syncBazaarSlotsFromServer, triggerOnlineUndoFlight, showToast],
@@ -713,6 +750,61 @@ export function OnlineGameScreen({
       null
     )
   }, [gs, onlineSeats, activeTurnUserId])
+
+  const isCenteredClockLayout = onlineSeats.length <= 2 || isTeam2v2
+  const getOnlineSeatTone = useCallback(
+    (userId?: string | null): PlayerToneId => {
+      if (!userId || userId === myUserId) return 'emerald'
+      if (isTeam2v2) {
+        const seat = onlineSeats.find((s) => s.userId === userId)
+        if (seat?.team && mySeat?.team && seat.team === mySeat.team) {
+          return 'emerald'
+        }
+        return 'rose'
+      }
+      if (onlineSeats.length <= 2) return 'amber'
+      const oppIdx = otherSeats.findIndex((s) => s.userId === userId)
+      if (oppIdx === 0) return 'amber'
+      if (oppIdx === 1) return 'sky'
+      if (oppIdx === 2) return 'rose'
+      return 'amber'
+    },
+    [myUserId, isTeam2v2, onlineSeats, mySeat, otherSeats],
+  )
+
+  useEffect(() => {
+    getOnlineSeatToneRef.current = getOnlineSeatTone
+  }, [getOnlineSeatTone])
+
+  const handleTileFlightComplete = useCallback(
+    (doneId: string) => {
+      setPlayingFlight((cur) => {
+        if (!cur || cur.tileId !== doneId) return cur
+        playTilePlaceSound(soundEnabled)
+        return null
+      })
+    },
+    [soundEnabled],
+  )
+
+  useEffect(() => {
+    if (!playingFlight) return
+    const flightId = playingFlight.tileId
+    const fallbackTimer = window.setTimeout(() => {
+      handleTileFlightComplete(flightId)
+    }, 950)
+    return () => window.clearTimeout(fallbackTimer)
+  }, [playingFlight, handleTileFlightComplete])
+
+  const visualActiveUserId = playingFlight?.userId ?? activeTurnUserId
+  const visualActiveSeat = useMemo(() => {
+    if (!gs) return null
+    return (
+      onlineSeats.find((s) => s.userId === visualActiveUserId) ??
+      activeTurnSeat
+    )
+  }, [gs, onlineSeats, visualActiveUserId, activeTurnSeat])
+  const visualTurnTone = getOnlineSeatTone(visualActiveUserId)
 
   useEffect(() => {
     const currentReq = gs?.undoRequest ?? null
@@ -1397,7 +1489,17 @@ export function OnlineGameScreen({
       !gs.roundSummary &&
       !gs.matchOver &&
       onlineUndoFlight === null &&
+      playingFlight === null &&
       (activeTurnUserId ? activeTurnUserId === myUserId : gs.turn === myRole),
+  )
+
+  const isVisuallyMyTurn = Boolean(
+    effectiveDealPhase === 'ready' &&
+      gs &&
+      !gs.roundSummary &&
+      !gs.matchOver &&
+      onlineUndoFlight === null &&
+      (visualActiveUserId ? visualActiveUserId === myUserId : isMyTurn),
   )
 
   const playerCanMove = gs
@@ -1655,7 +1757,7 @@ export function OnlineGameScreen({
       }
     }
     lastOwnTileIdRef.current = tile.id
-    playTilePlaceSound(soundEnabled)
+    setLatestTileTone('emerald')
     setSelectedTileId(null)
     setReturningTileId(null)
 
@@ -1862,6 +1964,13 @@ export function OnlineGameScreen({
       }
     }
 
+    if (nextState.roundSummary) {
+      playTilePlaceSound(soundEnabled)
+      setPlayingFlight(null)
+    } else {
+      setPlayingFlight({ tileId: tile.id, userId: myUserId })
+    }
+
     setRoom((prev) =>
       prev
         ? {
@@ -2024,7 +2133,7 @@ export function OnlineGameScreen({
           const selector =
             timedOutUserId === myUserId
               ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
-              : '[data-opp-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
+              : `[data-opp-seat="${timedOutUserId}"] [data-tile-id="${chosenTile.id}"]`
           const sourceEl =
             (document.querySelector(selector) as HTMLElement | null) ??
             (document.querySelector(`[data-opp-seat="${timedOutUserId}"]`) as HTMLElement | null)
@@ -2040,7 +2149,6 @@ export function OnlineGameScreen({
           }
         }
         lastOwnTileIdRef.current = chosenTile.id
-        playTilePlaceSound(soundEnabled)
 
         if (nextRoot === null) {
           nextRoot = chosenTile
@@ -2222,6 +2330,16 @@ export function OnlineGameScreen({
         }
       }
 
+      if (chosenTile) {
+        setLatestTileTone(getOnlineSeatTone(timedOutUserId))
+        if (nextState.roundSummary) {
+          playTilePlaceSound(soundEnabled)
+          setPlayingFlight(null)
+        } else {
+          setPlayingFlight({ tileId: chosenTile.id, userId: timedOutUserId })
+        }
+      }
+
       setRoom({
         ...room,
         status: nextState.matchOver ? 'finished' : 'playing',
@@ -2251,6 +2369,7 @@ export function OnlineGameScreen({
       getNextActiveSeat,
       getSeatHand,
       getSeatScore,
+      getOnlineSeatTone,
       finalizeRoundState,
       soundEnabled,
       showToast,
@@ -3068,7 +3187,7 @@ export function OnlineGameScreen({
       : (isHost ? gs.guestScore : gs.hostScore)
 
   const oppName = otherSeats[0]?.username ?? (isHost ? room.guest_username ?? 'Rəqib' : room.host_username)
-  const activeTurnPlayerName = activeTurnSeat?.username ?? oppName
+  const activeTurnPlayerName = visualActiveSeat?.username ?? oppName
 
   const statusBanner =
     effectiveDealPhase === 'shuffling'
@@ -3079,15 +3198,17 @@ export function OnlineGameScreen({
           ? t('undoing_tile')
           : gs.roundSummary
             ? t('round_over')
-            : !isMyTurn
+            : !isVisuallyMyTurn
               ? `${activeTurnPlayerName} ${t('thinking_suffix')} (${displaySecondsLeft}s)`
-              : validDropSides.length > 0
-                ? t('choose_side_hint')
-                : playerCanMove
-                  ? t('tap_playable_hint')
-                  : gs.bazaar.length > 0
-                    ? t('draw_tile')
-                    : t('pass_turn')
+              : playingFlight
+                ? `${user?.username ?? 'Siz'}...`
+                : validDropSides.length > 0
+                  ? t('choose_side_hint')
+                  : playerCanMove
+                    ? t('tap_playable_hint')
+                    : gs.bazaar.length > 0
+                      ? t('draw_tile')
+                      : t('pass_turn')
 
   const myLeftTiles =
     gs.roundSummary?.tilesByUserId?.[myUserId] ??
@@ -3129,19 +3250,45 @@ export function OnlineGameScreen({
     <div
       className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
     >
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0">
+      <div
+        className={
+          isCenteredClockLayout
+            ? 'relative flex items-center justify-center max-w-4xl w-full mx-auto h-13 shrink-0'
+            : 'grid grid-cols-[1fr_auto_1fr] items-center gap-2 max-w-4xl w-full mx-auto h-13 shrink-0'
+        }
+      >
         <button
           type="button"
           onClick={requestLeaveMatch}
-          className="justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
+          className={
+            isCenteredClockLayout
+              ? 'absolute left-0 z-10 flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-[11px] sm:text-xs font-bold cursor-pointer'
+              : 'justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer'
+          }
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
           <span>{t('exit_btn')}</span>
         </button>
 
-        <div className="justify-self-center flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
-          <div className="text-center min-w-[34px]">
-            <div className="text-[10px] text-emerald-300 font-bold leading-tight">
+        <div
+          className={
+            isCenteredClockLayout
+              ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-3 px-2.5 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)] max-w-[calc(100%-7.25rem)] sm:max-w-none'
+              : 'justify-self-center flex items-center gap-2 sm:gap-2.5 px-3 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]'
+          }
+        >
+          <div
+            className={`text-center min-w-[34px] ${
+              isCenteredClockLayout ? 'sm:min-w-[48px] justify-self-center max-w-full' : ''
+            }`}
+          >
+            <div
+              className={`text-[9.5px] sm:text-[10px] font-bold leading-tight truncate ${
+                isVisuallyMyTurn
+                  ? PLAYER_TONE_STYLES.emerald.nameActiveClass
+                  : PLAYER_TONE_STYLES.emerald.nameIdleClass
+              }`}
+            >
               {isTeam2v2 ? 'BİZ' : 'SİZ'}
             </div>
             <div className="text-sm font-black text-white leading-tight">
@@ -3157,8 +3304,12 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
-            <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+          <div
+            className={`relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center ${
+              isCenteredClockLayout ? 'justify-self-center' : ''
+            }`}
+          >
+            <svg className="w-11 h-11 sm:w-12 sm:h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
               <circle
                 cx="24"
                 cy="24"
@@ -3175,9 +3326,7 @@ export function OnlineGameScreen({
                 stroke={
                   isLowTime
                     ? '#f43f5e'
-                    : isMyTurn
-                      ? '#34d399'
-                      : '#fbbf24'
+                    : PLAYER_TONE_STYLES[visualTurnTone].svgStrokeHex
                 }
                 strokeWidth="3"
                 strokeLinecap="round"
@@ -3202,22 +3351,33 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          {onlineSeats.length >= 3 && !isTeam2v2 ? (
+          {!isCenteredClockLayout ? (
             <div className="flex items-center gap-2">
-              {otherSeats.map((s) => (
-                <div key={s.userId} className="text-center min-w-[28px]">
-                  <div className="text-[9px] text-rose-300 font-bold leading-tight truncate max-w-[44px]">
-                    {s.username.slice(0, 5)}
+              {otherSeats.map((s) => {
+                const sTone = PLAYER_TONE_STYLES[getOnlineSeatTone(s.userId)]
+                const isSeatScoreActive =
+                  effectiveDealPhase === 'ready' &&
+                  !gs.roundSummary &&
+                  visualActiveUserId === s.userId
+                return (
+                  <div key={s.userId} className="text-center min-w-[26px]">
+                    <div
+                      className={`text-[9px] font-bold leading-tight truncate max-w-[44px] transition-colors ${
+                        isSeatScoreActive ? sTone.nameActiveClass : sTone.nameIdleClass
+                      }`}
+                    >
+                      {s.username.slice(0, 5)}
+                    </div>
+                    <div className="text-xs font-black text-white leading-tight tabular-nums">
+                      {getSeatScore(gs, s)}
+                    </div>
                   </div>
-                  <div className="text-xs font-black text-white leading-tight">
-                    {getSeatScore(gs, s)}
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           ) : (
-            <div className="text-center min-w-[34px]">
-              <div className="text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[64px]">
+            <div className="text-center min-w-[34px] sm:min-w-[48px] justify-self-center max-w-full">
+              <div className="text-[9.5px] sm:text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[54px] sm:max-w-[72px]">
                 {isTeam2v2 ? 'RƏQİB KOM.' : oppName.slice(0, 8)}
               </div>
               <div className="text-sm font-black text-white leading-tight">
@@ -3235,7 +3395,13 @@ export function OnlineGameScreen({
           )}
         </div>
 
-        <div className="justify-self-end flex items-center gap-1.5 shrink-0">
+        <div
+          className={
+            isCenteredClockLayout
+              ? 'absolute right-0 z-10 flex items-center gap-1.5 shrink-0'
+              : 'justify-self-end flex items-center gap-1.5 shrink-0'
+          }
+        >
           <button
             type="button"
             onClick={toggleSound}
@@ -3267,22 +3433,24 @@ export function OnlineGameScreen({
               const visCount = effectiveDealPhase === 'ready' ? sHand.length : (visibleSeatCounts[s.userId] ?? 0)
               const visTiles = sHand.slice(0, visCount)
               const isSeatDisconnected = Boolean(gs.disconnectedUserIds?.includes(s.userId))
+              const sTone = PLAYER_TONE_STYLES[getOnlineSeatTone(s.userId)]
               const isSeatTurn =
                 !isSeatDisconnected &&
                 effectiveDealPhase === 'ready' &&
                 !gs.roundSummary &&
-                activeTurnUserId === s.userId
+                visualActiveUserId === s.userId
+              const isSeatFlying = playingFlight?.userId === s.userId
               const isPartner = Boolean(isTeam2v2 && mySeat?.team && s.team === mySeat.team)
 
               return (
                 <div
                   key={s.userId}
                   data-opp-seat={s.userId}
-                  className={`rounded-2xl border p-1.5 sm:p-2 transition-colors flex flex-col gap-1 ${
+                  className={`rounded-2xl border p-1.5 sm:p-2 transition-all duration-200 flex flex-col gap-1 ${
                     isSeatDisconnected
                       ? 'bg-black/40 border-rose-500/35 opacity-60'
                       : isSeatTurn
-                        ? 'bg-amber-400/15 border-amber-400/60 shadow-md'
+                        ? sTone.cardActiveClass
                         : isPartner
                           ? 'bg-emerald-500/12 border-emerald-400/35'
                           : 'bg-black/25 border-white/10'
@@ -3291,17 +3459,25 @@ export function OnlineGameScreen({
                   <div className="flex items-center justify-between gap-1 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <div
-                        className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center ${
-                          isPartner
-                            ? 'bg-emerald-500/25 border-emerald-400/45 text-emerald-300'
-                            : 'bg-rose-500/20 border-rose-400/40 text-amber-300'
+                        className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center transition-colors ${
+                          isSeatTurn
+                            ? sTone.avatarActiveClass
+                            : isPartner
+                              ? 'bg-emerald-500/25 border-emerald-400/45 text-emerald-300'
+                              : 'bg-black/35 border-white/15 text-white/70'
                         }`}
                       >
                         <User className="w-3.5 h-3.5" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
-                          <span className="truncate">{s.username}</span>
+                        <div className="text-[11px] font-bold truncate flex items-center gap-1">
+                          <span
+                            className={`truncate transition-colors ${
+                              isSeatTurn ? sTone.nameActiveClass : sTone.nameIdleClass
+                            }`}
+                          >
+                            {s.username}
+                          </span>
                           {isPartner && (
                             <span className="shrink-0 px-1 py-0.5 rounded bg-emerald-400/20 text-emerald-300 text-[8px] font-black">
                               ORTAQ
@@ -3320,8 +3496,10 @@ export function OnlineGameScreen({
                     </div>
 
                     {isSeatTurn && (
-                      <span className="px-1.5 py-0.5 rounded-lg bg-amber-400/25 text-amber-200 text-[9px] font-black animate-pulse shrink-0">
-                        ...
+                      <span
+                        className={`px-1.5 py-0.5 rounded-lg border text-[9px] font-black animate-pulse shrink-0 ${sTone.badgeActiveClass}`}
+                      >
+                        {isSeatFlying ? 'Oynayır' : '...'}
                       </span>
                     )}
                   </div>
@@ -3489,6 +3667,8 @@ export function OnlineGameScreen({
           rightArm={gs.rightArm}
           latestTileId={gs.latestTileId}
           latestTileOrigin={latestTileOrigin}
+          latestTileTone={latestTileTone}
+          onTileFlightComplete={handleTileFlightComplete}
           winningTileId={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? gs.latestTileId : null}
           winningFrom={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? (didMySideWinRound ? 'player' : 'opponent') : null}
           tileTheme={tileTheme}
@@ -3695,7 +3875,13 @@ export function OnlineGameScreen({
 
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
-        <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl bg-black/25 border border-white/10">
+        <div
+          className={`flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl border transition-colors ${
+            isVisuallyMyTurn
+              ? 'bg-emerald-500/12 border-emerald-400/55 shadow-[0_0_12px_rgba(52,211,153,0.2)]'
+              : 'bg-black/25 border-white/10'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <PlayerAvatar
               username={user?.username ?? 'DP'}
@@ -3705,8 +3891,16 @@ export function OnlineGameScreen({
               size="xs"
             />
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-white flex items-center gap-1">
-                <span className="truncate">{user?.username}</span>
+              <div className="text-xs font-bold flex items-center gap-1">
+                <span
+                  className={`truncate transition-colors ${
+                    isVisuallyMyTurn
+                      ? PLAYER_TONE_STYLES.emerald.nameActiveClass
+                      : PLAYER_TONE_STYLES.emerald.nameIdleClass
+                  }`}
+                >
+                  {user?.username}
+                </span>
                 {isMyTurn && (
                   <span
                     className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black ${

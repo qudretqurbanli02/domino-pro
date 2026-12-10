@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Plus, ZoomIn, ZoomOut } from 'lucide-react'
 import { DominoTile } from './DominoTile'
 import { computeSnakeBoardLayout } from '../engine/dominoEngine'
+import { PLAYER_TONE_STYLES, type PlayerToneId } from '../utils/playerTone'
 import type {
   BoardSide,
   DominoTileData,
@@ -46,6 +47,8 @@ interface GameBoardProps {
   isPlayerTurn: boolean
   winningTileId?: string | null
   winningFrom?: 'player' | 'opponent' | null
+  latestTileTone?: PlayerToneId
+  onTileFlightComplete?: (tileId: string) => void
 }
 
 export function GameBoard({
@@ -62,6 +65,8 @@ export function GameBoard({
   isPlayerTurn,
   winningTileId = null,
   winningFrom = null,
+  latestTileTone = 'amber',
+  onTileFlightComplete,
 }: GameBoardProps) {
   const { t } = useTranslation()
   const [zoom, setZoom] = useState(1)
@@ -75,6 +80,18 @@ export function GameBoard({
   const [activeFlight, setActiveFlight] = useState<ActiveBoardFlight | null>(null)
   const [settledTileId, setSettledTileId] = useState<string | null>(latestTileId)
   const prevLatestIdRef = useRef<string | null>(latestTileId)
+  const onTileFlightCompleteRef = useRef(onTileFlightComplete)
+  const lastCompletedFlightIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    onTileFlightCompleteRef.current = onTileFlightComplete
+  }, [onTileFlightComplete])
+
+  const notifyFlightComplete = useCallback((doneId: string) => {
+    if (lastCompletedFlightIdRef.current === doneId) return
+    lastCompletedFlightIdRef.current = doneId
+    onTileFlightCompleteRef.current?.(doneId)
+  }, [])
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 640)
@@ -124,6 +141,7 @@ export function GameBoard({
 
     if (!latestTileId) {
       prevLatestIdRef.current = null
+      lastCompletedFlightIdRef.current = null
       rafId = window.requestAnimationFrame(() => {
         setActiveFlight(null)
         setSettledTileId(null)
@@ -140,6 +158,7 @@ export function GameBoard({
       rafId = window.requestAnimationFrame(() => {
         setActiveFlight(null)
         setSettledTileId(latestTileId)
+        notifyFlightComplete(latestTileId)
       })
       return () => window.cancelAnimationFrame(rafId)
     }
@@ -150,6 +169,7 @@ export function GameBoard({
       rafId = window.requestAnimationFrame(() => {
         setActiveFlight(null)
         setSettledTileId(latestTileId)
+        notifyFlightComplete(latestTileId)
       })
       return () => window.cancelAnimationFrame(rafId)
     }
@@ -178,18 +198,31 @@ export function GameBoard({
       })
     })
     return () => window.cancelAnimationFrame(rafId)
-  }, [latestTileId, latestTileOrigin, winningTileId, layout.tiles, centerX, centerY, effectiveScale])
+  }, [
+    latestTileId,
+    latestTileOrigin,
+    winningTileId,
+    layout.tiles,
+    centerX,
+    centerY,
+    effectiveScale,
+    notifyFlightComplete,
+  ])
 
-  const settleFlightSmoothly = (doneId: string) => {
-    setSettledTileId(doneId)
-    if (typeof window !== 'undefined') {
-      window.requestAnimationFrame(() => {
+  const settleFlightSmoothly = useCallback(
+    (doneId: string) => {
+      setSettledTileId(doneId)
+      notifyFlightComplete(doneId)
+      if (typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => {
+          setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
+        })
+      } else {
         setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
-      })
-    } else {
-      setActiveFlight((cur) => (cur?.tileId === doneId ? null : cur))
-    }
-  }
+      }
+    },
+    [notifyFlightComplete],
+  )
 
   useEffect(() => {
     if (!activeFlight) return
@@ -197,7 +230,9 @@ export function GameBoard({
       settleFlightSmoothly(activeFlight.tileId)
     }, 820)
     return () => window.clearTimeout(timer)
-  }, [activeFlight])
+  }, [activeFlight, settleFlightSmoothly])
+
+  const activeToneStyle = PLAYER_TONE_STYLES[latestTileTone] ?? PLAYER_TONE_STYLES.amber
 
   const showLeftSlot =
     rootTile !== null && validDropSides.includes('left') && layout.leftDropTarget
@@ -427,7 +462,7 @@ export function GameBoard({
                           : isEndChoiceTile
                             ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
                             : tile.isLatest && !isWaitingForFlight
-                              ? 'ring-2 ring-amber-400 rounded-xl shadow-[0_0_18px_rgba(251,191,36,0.65)]'
+                              ? activeToneStyle.tileRingClass
                               : ''
                       }
                     >
@@ -525,7 +560,7 @@ export function GameBoard({
                   transform: `scale(${activeFlight.scale})`,
                   transformOrigin: 'center center',
                 }}
-                className="rounded-xl ring-2 ring-amber-400 shadow-[0_12px_28px_rgba(0,0,0,0.65)] shrink-0"
+                className={`${activeToneStyle.tileRingClass} shrink-0`}
               >
                 <DominoTile
                   top={activeFlight.displayTop}

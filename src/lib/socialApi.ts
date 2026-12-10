@@ -23,6 +23,10 @@ import {
   tsToIso,
 } from './firebase'
 import type { TableThemeId, TileThemeId } from '../types/domino'
+import {
+  getLeaderboardRoster,
+  type LeaderboardCategoryId,
+} from '../data/leaderboardRoster'
 
 export interface PublicPlayerProfile {
   lastSeenAt?: string | null
@@ -33,6 +37,7 @@ export interface PublicPlayerProfile {
   wins: number
   losses: number
   streak: number
+  category?: LeaderboardCategoryId | 'registered'
   tile_theme?: TileThemeId
   table_theme?: TableThemeId
   avatar_id?: string
@@ -70,6 +75,7 @@ function mapProfileRow(id: string, row: Record<string, unknown>): PublicPlayerPr
     wins: Number(row.wins ?? 0),
     losses: Number(row.losses ?? 0),
     streak: Number(row.streak ?? 0),
+    category: 'registered',
     tile_theme: row.tile_theme ? (String(row.tile_theme) as TileThemeId) : undefined,
     table_theme: row.table_theme ? (String(row.table_theme) as TableThemeId) : undefined,
     avatar_id: row.avatar_id ? String(row.avatar_id) : undefined,
@@ -81,26 +87,63 @@ function mapProfileRow(id: string, row: Record<string, unknown>): PublicPlayerPr
 export async function fetchLeaderboard(
   period: 'weekly' | 'monthly' | 'all_time' = 'all_time',
 ): Promise<PublicPlayerProfile[]> {
-  if (!isFirebaseConfigured || !auth.currentUser) return []
-  const path = 'profiles'
-  try {
-    const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
-    const snap = await getDocs(q)
-    const mapped = snap.docs.map((d) =>
-      mapProfileRow(d.id, d.data() as Record<string, unknown>),
-    )
-    if (period === 'all_time') return mapped.slice(0, 50)
-    const days = period === 'weekly' ? 7 : 30
-    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-    return mapped
-      .filter((p) => {
-        const ts = p.lastSeenAt ?? p.updatedAt
-        return typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) && Date.parse(ts) >= cutoff
-      })
-      .slice(0, 50)
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path)
+  let realPlayers: PublicPlayerProfile[] = []
+
+  if (isFirebaseConfigured && auth.currentUser) {
+    const path = 'profiles'
+    try {
+      const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
+      const snap = await getDocs(q)
+      realPlayers = snap.docs.map((d) =>
+        mapProfileRow(d.id, d.data() as Record<string, unknown>),
+      )
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path)
+    }
   }
+
+  const nowMs = Date.now()
+  const rosterPlayers: PublicPlayerProfile[] = getLeaderboardRoster(nowMs).map((entry) => ({
+    id: entry.id,
+    username: entry.username,
+    rating: entry.rating,
+    wins: entry.wins,
+    losses: entry.losses,
+    streak: entry.streak,
+    category: entry.category,
+    tile_theme: entry.tile_theme,
+    table_theme: entry.table_theme,
+    avatar_id: entry.avatar_id,
+    lastSeenAt: entry.lastSeenAt,
+    updatedAt: entry.lastSeenAt,
+  }))
+
+  const seenIds = new Set(realPlayers.map((p) => p.id))
+  const seenNames = new Set(realPlayers.map((p) => p.username.trim().toLowerCase()))
+  const combined: PublicPlayerProfile[] = [...realPlayers]
+
+  for (const entry of rosterPlayers) {
+    const key = entry.username.trim().toLowerCase()
+    if (seenIds.has(entry.id) || seenNames.has(key)) continue
+    seenIds.add(entry.id)
+    seenNames.add(key)
+    combined.push(entry)
+  }
+
+  combined.sort((a, b) => {
+    if (b.rating !== a.rating) return b.rating - a.rating
+    if (b.wins !== a.wins) return b.wins - a.wins
+    return a.username.localeCompare(b.username)
+  })
+
+  if (period === 'all_time') return combined
+
+  const days = period === 'weekly' ? 7 : 30
+  const cutoff = nowMs - days * 24 * 60 * 60 * 1000
+  return combined.filter((p) => {
+    const ts = p.lastSeenAt ?? p.updatedAt
+    return typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) && Date.parse(ts) >= cutoff
+  })
 }
 
 export async function searchPlayersByUsername(

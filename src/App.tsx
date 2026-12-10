@@ -14,6 +14,7 @@ import { getLuxuryTableMeta,
 import './locales/translations'
 import { useCallback,
   useEffect,
+  useMemo,
   useState,
   useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -84,6 +85,10 @@ import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured, tsToIso } from './lib/firebase'
 import { AdminPanel } from './components/AdminPanel'
 import { isAdminUser } from './utils/adminAuth'
+import {
+  LEADERBOARD_CATEGORY_META,
+  type LeaderboardCategoryId,
+} from './data/leaderboardRoster'
 import {
   acceptFriendRequest,
   fetchLeaderboard,
@@ -409,6 +414,13 @@ export function App() {
   const [rankTab, setRankTab] = useState<'weekly' | 'monthly' | 'all_time'>(
     'all_time',
   )
+  const [leaderboardCategory, setLeaderboardCategory] = useState<
+    'all' | LeaderboardCategoryId
+  >('all')
+  const [leaderboardLimit, setLeaderboardLimit] = useState<number>(60)
+  const [leaderboardLoadedAtMs, setLeaderboardLoadedAtMs] = useState<number>(() =>
+    Date.now(),
+  )
   const [leaderboardList, setLeaderboardList] = useState<PublicPlayerProfile[]>(
     [],
   )
@@ -549,12 +561,84 @@ export function App() {
   const loadLeaderboardData = useCallback(async () => {
     setLeaderboardLoading(true)
     try {
-      const rows = await fetchLeaderboard()
+      const rows = await fetchLeaderboard('all_time')
+      setLeaderboardLoadedAtMs(Date.now())
       setLeaderboardList(rows)
     } finally {
       setLeaderboardLoading(false)
     }
   }, [])
+
+  const mergedLeaderboardBase = useMemo(() => {
+    if (!user?.id || !user.username) return leaderboardList
+    if (leaderboardList.some((row) => row.id === user.id)) {
+      return leaderboardList
+    }
+    const selfEntry: PublicPlayerProfile = {
+      id: user.id,
+      username: user.username,
+      rating: user.rating,
+      wins: user.wins,
+      losses: user.losses,
+      streak: user.streak,
+      category: 'registered',
+      lastSeenAt: new Date(leaderboardLoadedAtMs).toISOString(),
+      updatedAt: new Date(leaderboardLoadedAtMs).toISOString(),
+    }
+    return [...leaderboardList, selfEntry].sort((a, b) => {
+      if (b.rating !== a.rating) return b.rating - a.rating
+      if (b.wins !== a.wins) return b.wins - a.wins
+      return a.username.localeCompare(b.username)
+    })
+  }, [leaderboardList, leaderboardLoadedAtMs, user])
+
+  const periodLeaderboard = useMemo(() => {
+    if (rankTab === 'all_time') return mergedLeaderboardBase
+    const days = rankTab === 'weekly' ? 7 : 30
+    const cutoff = leaderboardLoadedAtMs - days * 86_400_000
+    return mergedLeaderboardBase.filter((row) => {
+      if (user?.id && row.id === user.id) return true
+      const ts = row.lastSeenAt ?? row.updatedAt
+      return (
+        typeof ts === 'string' &&
+        !Number.isNaN(Date.parse(ts)) &&
+        Date.parse(ts) >= cutoff
+      )
+    })
+  }, [mergedLeaderboardBase, rankTab, leaderboardLoadedAtMs, user])
+
+  const leaderboardCategoryCounts = useMemo(() => {
+    const counts: Record<'all' | LeaderboardCategoryId, number> = {
+      all: periodLeaderboard.length,
+      az_legends: 0,
+      pro_club: 0,
+      domino_masters: 0,
+      regional: 0,
+      global_pro: 0,
+      casual: 0,
+    }
+    for (const row of periodLeaderboard) {
+      if (row.category && row.category !== 'registered') {
+        counts[row.category] += 1
+      }
+    }
+    return counts
+  }, [periodLeaderboard])
+
+  const filteredLeaderboard = useMemo(() => {
+    if (leaderboardCategory === 'all') return periodLeaderboard
+    return periodLeaderboard.filter((row) => row.category === leaderboardCategory)
+  }, [periodLeaderboard, leaderboardCategory])
+
+  const visibleLeaderboard = useMemo(
+    () => filteredLeaderboard.slice(0, leaderboardLimit),
+    [filteredLeaderboard, leaderboardLimit],
+  )
+
+  const myPeriodRankIndex = useMemo(() => {
+    if (!user?.id) return -1
+    return periodLeaderboard.findIndex((row) => row.id === user.id)
+  }, [periodLeaderboard, user])
 
   const loadSocialData = useCallback(async () => {
     if (!user || user.isGuest || !user.id) return
@@ -2854,115 +2938,226 @@ export function App() {
             )
           })()}
 
-          {screen === 'leaderboard' && (
-            <motion.div
-              key="leaderboard"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-extrabold text-amber-300">
-                  {t('leaderboard')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => void loadLeaderboardData()}
-                  className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-amber-300 hover:brightness-110 cursor-pointer"
-                  title="Yenilə"
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 ${leaderboardLoading ? 'animate-spin' : ''}`}
-                  />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 bg-[#052219] p-1 rounded-2xl border border-emerald-500/20">
-                {(['weekly', 'monthly', 'all_time'] as const).map((tab) => (
+          {screen === 'leaderboard' && (() => {
+            const canViewFullLeaderboardNames =
+              isAdminUser(user) &&
+              (isAdmin ? adminPrivileges.showFullLeaderboardNames : true)
+            return (
+              <motion.div
+                key="leaderboard"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-extrabold text-amber-300">
+                      {t('leaderboard')}
+                    </h2>
+                    {!leaderboardLoading && (
+                      <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-bold text-emerald-200 tabular-nums">
+                        {filteredLeaderboard.length} oyunçu
+                      </span>
+                    )}
+                  </div>
                   <button
-                    key={tab}
                     type="button"
-                    onClick={() => setRankTab(tab)}
-                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                      rankTab === tab
-                        ? 'bg-amber-400 text-[#052219]'
-                        : 'text-emerald-200/75'
+                    onClick={() => void loadLeaderboardData()}
+                    className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-amber-300 hover:brightness-110 cursor-pointer"
+                    title="Yenilə"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${leaderboardLoading ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 bg-[#052219] p-1 rounded-2xl border border-emerald-500/20">
+                  {(['weekly', 'monthly', 'all_time'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => {
+                        setRankTab(tab)
+                        setLeaderboardLimit(60)
+                      }}
+                      className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                        rankTab === tab
+                          ? 'bg-amber-400 text-[#052219]'
+                          : 'text-emerald-200/75'
+                      }`}
+                    >
+                      {t(tab)}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLeaderboardCategory('all')
+                      setLeaderboardLimit(60)
+                    }}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                      leaderboardCategory === 'all'
+                        ? 'bg-amber-400 text-[#052219] border-amber-300'
+                        : 'bg-[#052219]/80 text-emerald-200/80 border-emerald-500/20 hover:border-emerald-400/40'
                     }`}
                   >
-                    {t(tab)}
+                    Hamısı ({leaderboardCategoryCounts.all})
                   </button>
-                ))}
-              </div>
+                  {Object.values(LEADERBOARD_CATEGORY_META).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setLeaderboardCategory(cat.id)
+                        setLeaderboardLimit(60)
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                        leaderboardCategory === cat.id
+                          ? 'bg-amber-400 text-[#052219] border-amber-300'
+                          : 'bg-[#052219]/80 text-emerald-200/80 border-emerald-500/20 hover:border-emerald-400/40'
+                      }`}
+                    >
+                      {cat.label} ({leaderboardCategoryCounts[cat.id]})
+                    </button>
+                  ))}
+                </div>
 
-              {leaderboardLoading ? (
-                <div className="py-10 flex justify-center">
-                  <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
-                </div>
-              ) : leaderboardList.length === 0 ? (
-                <div className="p-6 rounded-2xl bg-[#0b3f30]/70 border border-emerald-500/20 text-center text-xs text-emerald-200/80">
-                  Hələlik qeydiyyatlı oyunçu tapılmadı.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {leaderboardList.map((row, idx) => {
-                    const isMe = row.id === user?.id
-                    const rank = idx + 1
-                    const playerTier = getPlayerRankInfo(row.rating)
-                    return (
-                      <div
-                        key={row.id}
-                        className={`flex items-center justify-between p-3.5 rounded-2xl border ${
-                          isMe
-                            ? 'bg-amber-400/15 border-amber-400/60'
-                            : 'bg-[#0b3f30]/85 border-emerald-500/20'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <span
-                            className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center ${
-                              rank === 1
-                                ? 'bg-amber-400 text-[#052219]'
-                                : rank === 2
-                                  ? 'bg-slate-300 text-[#052219]'
-                                  : rank === 3
-                                    ? 'bg-amber-700 text-amber-100'
-                                    : 'bg-amber-400/15 text-amber-300'
-                            }`}
-                          >
-                            #{rank}
-                          </span>
-                          <div>
-                            <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                              {(isMe || (isAdminUser(user) && isAdmin && adminPrivileges.showFullLeaderboardNames))
-                                ? row.username
-                                : maskLeaderboardName(row.username)}
-                              {isMe && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
-                                  Siz
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-emerald-200/70 flex flex-wrap items-center gap-1.5 mt-0.5">
-                              <span className={`font-bold ${playerTier.textClass}`}>
-                                {playerTier.title}
-                              </span>
-                              <span>•</span>
-                              <span>
-                                {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
-                              </span>
-                            </div>
-                          </div>
+                {!leaderboardLoading && user && myPeriodRankIndex >= 0 && (
+                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-amber-400/12 border border-amber-400/40">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="px-2 py-1 rounded-lg bg-amber-400 text-[#052219] text-xs font-black tabular-nums">
+                        #{myPeriodRankIndex + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-amber-200/80">
+                          Sənin Reytinq Yerin
                         </div>
-                        <div className="text-sm font-black text-amber-300">
-                          {row.rating} ELO
+                        <div className="text-xs font-extrabold text-white truncate">
+                          {user.username}
                         </div>
                       </div>
-                    )
-                  })}
-                </div>
-              )}
-            </motion.div>
-          )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-black text-amber-300 tabular-nums">
+                        {user.rating} ELO
+                      </div>
+                      <div className="text-[10px] text-emerald-200/70 tabular-nums">
+                        {periodLeaderboard.length} oyunçu içində
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {leaderboardLoading ? (
+                  <div className="py-10 flex justify-center">
+                    <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
+                  </div>
+                ) : visibleLeaderboard.length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-[#0b3f30]/70 border border-emerald-500/20 text-center text-xs text-emerald-200/80">
+                    Bu kateqoriya üzrə oyunçu tapılmadı.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {visibleLeaderboard.map((row, idx) => {
+                      const isMe = row.id === user?.id
+                      const rank = idx + 1
+                      const playerTier = getPlayerRankInfo(row.rating)
+                      const catMeta =
+                        row.category && row.category !== 'registered'
+                          ? LEADERBOARD_CATEGORY_META[row.category]
+                          : null
+                      return (
+                        <div
+                          key={row.id}
+                          className={`flex items-center justify-between p-3.5 rounded-2xl border ${
+                            isMe
+                              ? 'bg-amber-400/15 border-amber-400/60'
+                              : 'bg-[#0b3f30]/85 border-emerald-500/20'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-8 h-8 shrink-0 rounded-xl font-black text-xs flex items-center justify-center tabular-nums ${
+                                rank === 1
+                                  ? 'bg-amber-400 text-[#052219]'
+                                  : rank === 2
+                                    ? 'bg-slate-300 text-[#052219]'
+                                    : rank === 3
+                                      ? 'bg-amber-700 text-amber-100'
+                                      : 'bg-amber-400/15 text-amber-300'
+                              }`}
+                            >
+                              #{rank}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-white flex items-center gap-1.5 flex-wrap">
+                                <span className="truncate">
+                                  {(isMe || canViewFullLeaderboardNames)
+                                    ? row.username
+                                    : maskLeaderboardName(row.username)}
+                                </span>
+                                {isMe && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
+                                    Siz
+                                  </span>
+                                )}
+                                {catMeta && (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${catMeta.badgeClass}`}
+                                  >
+                                    {catMeta.label}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-emerald-200/70 flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span className={`font-bold ${playerTier.textClass}`}>
+                                  {playerTier.title}
+                                </span>
+                                <span>•</span>
+                                <span>
+                                  {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-sm font-black text-amber-300 shrink-0 tabular-nums ml-2">
+                            {row.rating} ELO
+                          </div>
+                        </div>
+                      )
+                    })}
+
+                    {filteredLeaderboard.length > leaderboardLimit && (
+                      <div className="pt-2 flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLeaderboardLimit((prev) => prev + 60)
+                          }
+                          className="px-4 py-2 rounded-xl bg-[#0b3f30] border border-emerald-500/30 text-xs font-bold text-emerald-100 hover:border-amber-400/50 cursor-pointer"
+                        >
+                          Daha 60 göstər ({filteredLeaderboard.length - leaderboardLimit} qalıb)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLeaderboardLimit(filteredLeaderboard.length)
+                          }
+                          className="px-4 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                        >
+                          Hamısını göstər ({filteredLeaderboard.length})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )
+          })()}
 
           {screen === 'friends' && (
             <motion.div
