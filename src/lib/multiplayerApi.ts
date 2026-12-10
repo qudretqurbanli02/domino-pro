@@ -267,10 +267,21 @@ export async function findOrCreateQuickMatch(
   userId: string,
   username: string,
   variant: DominoVariantId = 'classic',
+  customSettings?: Partial<RoomSettingsConfig>,
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
   if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
 
   const cleanVariant = normalizeDominoVariant(variant)
+  const vCfg = getVariantConfig(cleanVariant)
+  const targetMaxPlayers: 2 | 3 | 4 =
+    customSettings?.maxPlayers === 3 || customSettings?.maxPlayers === 4
+      ? customSettings.maxPlayers
+      : 2
+  const targetIsTeam2v2 = targetMaxPlayers === 4 ? Boolean(customSettings?.isTeam2v2) : false
+  const targetTurnDurationSec = customSettings?.turnDurationSec ?? 30
+  const targetAssistMode = customSettings?.assistMode ?? true
+  const targetScore = customSettings?.targetScore ?? vCfg.targetScore
+
   const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
 
   const { data: openRooms } = await supabase
@@ -278,38 +289,97 @@ export async function findOrCreateQuickMatch(
     .select('*')
     .eq('status', 'waiting')
     .eq('is_private', false)
-    .is('guest_id', null)
     .neq('host_id', userId)
     .gte('created_at', fifteenMinAgo)
     .order('created_at', { ascending: true })
-    .limit(10)
+    .limit(25)
 
   if (openRooms && openRooms.length > 0) {
     const typedRooms = openRooms as GameRoomRow[]
-    const exactMatch = typedRooms.find(
-      (r) =>
-        (r.game_state?.roomSettings?.maxPlayers ?? 2) === 2 &&
-        normalizeDominoVariant(r.game_state?.variant) === cleanVariant,
-    )
-    const target = exactMatch ?? typedRooms.find((r) => (r.game_state?.roomSettings?.maxPlayers ?? 2) === 2)
-    if (target) {
-      const roomVariant = normalizeDominoVariant(target.game_state?.variant ?? cleanVariant)
-      const seats: RoomSeatPlayer[] = [
-        { userId: target.host_id, username: target.host_username, seatIndex: 0, team: null },
-        { userId, username, seatIndex: 1, team: null },
+    const matchingRoom = typedRooms.find((r) => {
+      const rVariant = normalizeDominoVariant(r.game_state?.variant)
+      const rSettings = r.game_state?.roomSettings
+      const rMaxPlayers = rSettings?.maxPlayers ?? 2
+      const rIsTeam2v2 = rMaxPlayers === 4 ? Boolean(rSettings?.isTeam2v2) : false
+      const rTurnSec = rSettings?.turnDurationSec ?? 30
+      const rAssist = rSettings?.assistMode ?? true
+
+      if (
+        rVariant !== cleanVariant ||
+        rMaxPlayers !== targetMaxPlayers ||
+        rIsTeam2v2 !== targetIsTeam2v2 ||
+        rTurnSec !== targetTurnDurationSec ||
+        rAssist !== targetAssistMode
+      ) {
+        return false
+      }
+
+      const seats: RoomSeatPlayer[] = r.game_state?.seats ?? [
+        {
+          userId: r.host_id,
+          username: r.host_username,
+          seatIndex: 0,
+          team: targetIsTeam2v2 ? 'A' : null,
+        },
       ]
-      const initialState = buildInitialOnlineGameState(1, 0, 0, roomVariant, seats)
+      return seats.length < targetMaxPlayers && !seats.some((s) => s.userId === userId)
+    })
+
+    if (matchingRoom) {
+      const existingSeats: RoomSeatPlayer[] = matchingRoom.game_state?.seats ?? [
+        {
+          userId: matchingRoom.host_id,
+          username: matchingRoom.host_username,
+          seatIndex: 0,
+          team: targetIsTeam2v2 ? 'A' : null,
+        },
+      ]
+      const nextSeatIndex = existingSeats.length
+      const nextSeat: RoomSeatPlayer = {
+        userId,
+        username,
+        seatIndex: nextSeatIndex,
+        team: targetIsTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
+      }
+      const updatedSeats = [...existingSeats, nextSeat]
+      const isNowFull = updatedSeats.length >= targetMaxPlayers
+
+      const normalizedSettings: RoomSettingsConfig = {
+        variant: cleanVariant,
+        maxPlayers: targetMaxPlayers,
+        targetScore: matchingRoom.game_state?.roomSettings?.targetScore ?? targetScore,
+        turnDurationSec: targetTurnDurationSec,
+        allowUndo: matchingRoom.game_state?.roomSettings?.allowUndo ?? true,
+        isTeam2v2: targetIsTeam2v2,
+        assistMode: targetAssistMode,
+      }
+
+      const nextGameState: OnlineGameState = isNowFull
+        ? buildInitialOnlineGameState(
+            1,
+            0,
+            0,
+            cleanVariant,
+            updatedSeats,
+            normalizedSettings,
+          )
+        : ({
+            ...(matchingRoom.game_state ?? {}),
+            variant: cleanVariant,
+            roomSettings: normalizedSettings,
+            seats: updatedSeats,
+          } as OnlineGameState)
 
       const { data: joined, error } = await supabase
         .from('game_rooms')
         .update({
-          guest_id: userId,
-          guest_username: username,
-          status: 'playing',
-          game_state: initialState,
+          guest_id: matchingRoom.guest_id ?? userId,
+          guest_username: matchingRoom.guest_username ?? username,
+          status: isNowFull ? 'playing' : 'waiting',
+          game_state: nextGameState,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', target.id)
+        .eq('id', matchingRoom.id)
         .eq('status', 'waiting')
         .select('*')
         .maybeSingle()
@@ -320,7 +390,14 @@ export async function findOrCreateQuickMatch(
     }
   }
 
-  return createRoom(userId, username, false, cleanVariant, { maxPlayers: 2 })
+  return createRoom(userId, username, false, cleanVariant, {
+    maxPlayers: targetMaxPlayers,
+    targetScore,
+    turnDurationSec: targetTurnDurationSec,
+    allowUndo: customSettings?.allowUndo ?? true,
+    isTeam2v2: targetIsTeam2v2,
+    assistMode: targetAssistMode,
+  })
 }
 
 export async function joinRoomByCode(

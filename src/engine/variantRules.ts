@@ -16,6 +16,8 @@ export interface VariantRuleConfig {
 }
 
 export interface RoomSettingsConfig {
+  isTeam2v2?: boolean
+  assistMode?: boolean
   variant: DominoVariantId
   maxPlayers: 2 | 3 | 4
   targetScore: number
