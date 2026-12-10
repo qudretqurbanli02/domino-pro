@@ -4,24 +4,26 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Check, Copy, Crown, DoorOpen, Eye, Layers, Link2, Loader2, MessageCircle, Mic, MicOff, RotateCcw, Send, Share2, SkipForward, Swords, Trophy, Undo2, User, Volume2, VolumeX, X, Zap } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import { useFriendVoiceChat } from '../hooks/useFriendVoiceChat'
-import { supabase } from '../lib/supabase'
 import { fetchSocialOverview, sendFriendMessage, sendUserNotification, type FriendItem } from '../lib/socialApi'
 import {
   buildInitialOnlineGameState,
   closeRoom,
   fetchRoomById,
   pushGameState,
+  subscribeToRoom,
   forfeitRoomKeepalive,
   type GameRoomRow,
   type OnlineChatMessage,
   type OnlineGameState,
   type ReactionEmojiId,
+  type RoomSeatPlayer,
   type UndoSnapshot,
 } from '../lib/multiplayerApi'
 import { DominoTile } from './DominoTile'
 import { GameBoard, type TileFlightOrigin } from './GameBoard'
 import { AnimatedScoreValue } from './AnimatedScoreValue'
 import { BazaarModal } from './BazaarModal'
+import { PlayerAvatar } from './PlayerAvatar'
 import {
   EmojiPickerBar,
   OpponentReactionBubble,
@@ -165,7 +167,7 @@ export function OnlineGameScreen({
   const pendingSyncUntilRef = useRef<number>(0)
   const lastOwnTileIdRef = useRef<string | null>(null)
   const timeoutHandledTurnKeyRef = useRef<string | null>(null)
-  const timeoutCallbackRef = useRef<((forRole: 'host' | 'guest') => void) | null>(null)
+  const timeoutCallbackRef = useRef<((forUserId: string) => void) | null>(null)
   const prevUndoReqRef = useRef<{
     id: string
     requester: 'host' | 'guest'
@@ -174,6 +176,7 @@ export function OnlineGameScreen({
   const [activeOppEmoji, setActiveOppEmoji] = useState<{
     id: ReactionEmojiId
     key: string
+    sender?: string
   } | null>(null)
   const lastSeenReactionIdRef = useRef<string | null>(null)
   const emojiHideTimerRef = useRef<number | null>(null)
@@ -204,15 +207,18 @@ export function OnlineGameScreen({
   const [dealPhase, setDealPhase] = useState<'shuffling' | 'dealing' | 'ready'>('ready')
   const [visibleMyCount, setVisibleMyCount] = useState(7)
   const [visibleOppCount, setVisibleOppCount] = useState(7)
+  const [visibleSeatCounts, setVisibleSeatCounts] = useState<Record<string, number>>({})
   const [flyingTarget, setFlyingTarget] = useState<{
     id: number
-    to: 'player' | 'opponent' | 'bazaar' | 'bazaar'
+    to: 'player' | 'opponent' | 'bazaar'
+    seat?: number
   } | null>(null)
   const [undealtCount, setUndealtCount] = useState(28)
   const [visibleBazaarCount, setVisibleBazaarCount] = useState(0)
 
   const animatedRoundRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
+  const readyFallbackTimerRef = useRef<number | null>(null)
   const shuffleSoundStopRef = useRef<(() => void) | null>(null)
   const dealIntervalRef = useRef<number | null>(null)
 
@@ -224,6 +230,10 @@ export function OnlineGameScreen({
     if (shuffleTimerRef.current) {
       window.clearTimeout(shuffleTimerRef.current)
       shuffleTimerRef.current = null
+    }
+    if (readyFallbackTimerRef.current) {
+      window.clearTimeout(readyFallbackTimerRef.current)
+      readyFallbackTimerRef.current = null
     }
     if (dealIntervalRef.current) {
       window.clearInterval(dealIntervalRef.current)
@@ -258,11 +268,11 @@ export function OnlineGameScreen({
   )
 
   const triggerOpponentEmojiDisplay = useCallback(
-    (emojiId: ReactionEmojiId, uniqueKey: string) => {
+    (emojiId: ReactionEmojiId, uniqueKey: string, sender?: string) => {
       if (emojiHideTimerRef.current) {
         window.clearTimeout(emojiHideTimerRef.current)
       }
-      setActiveOppEmoji({ id: emojiId, key: uniqueKey })
+      setActiveOppEmoji({ id: emojiId, key: uniqueKey, sender })
       emojiHideTimerRef.current = window.setTimeout(() => {
         setActiveOppEmoji((prev) => (prev?.key === uniqueKey ? null : prev))
       }, 2000)
@@ -334,10 +344,14 @@ export function OnlineGameScreen({
         }
 
         if (isUndoApprovedTransition) {
-          const currentUserId = useAppStore.getState().user?.id
+          const currentUserId = useAppStore.getState().user?.id ?? ''
           const amIHost = incoming.host_id === currentUserId
-          const prevMyHand = amIHost ? prevGs.hostHand : prevGs.guestHand
-          const nextMyHand = amIHost ? nextGs.hostHand : nextGs.guestHand
+          const prevMyHand =
+            (currentUserId ? prevGs.handsByUserId?.[currentUserId] : undefined) ??
+            (amIHost ? prevGs.hostHand : prevGs.guestHand)
+          const nextMyHand =
+            (currentUserId ? nextGs.handsByUserId?.[currentUserId] : undefined) ??
+            (amIHost ? nextGs.hostHand : nextGs.guestHand)
           const returnedTile =
             nextMyHand.find((t) => !prevMyHand.some((c) => c.id === t.id)) ??
             null
@@ -352,9 +366,14 @@ export function OnlineGameScreen({
         ) {
           playTilePlaceSound(soundEnabled)
           if (typeof document !== 'undefined') {
-            const oppEl = document.querySelector(
-              '[data-opp-hand="true"] [data-tile-id="' + nextGs.latestTileId + '"]',
-            ) as HTMLElement | null
+            const moverId = prevGs.activeTurnUserId
+            const oppEl =
+              (document.querySelector(
+                '[data-opp-hand="true"] [data-tile-id="' + nextGs.latestTileId + '"]',
+              ) as HTMLElement | null) ??
+              (moverId
+                ? (document.querySelector(`[data-opp-seat="${moverId}"]`) as HTMLElement | null)
+                : null)
             if (oppEl) {
               const rect = oppEl.getBoundingClientRect()
               if (rect.width > 0 && rect.height > 0) {
@@ -371,10 +390,16 @@ export function OnlineGameScreen({
         if (!prevGs.closedByOpponent && nextGs.closedByOpponent) {
           const currentUserId = useAppStore.getState().user?.id
           const amIHost = incoming.host_id === currentUserId
-          const leaverName = amIHost
-            ? (incoming.guest_username || 'Rəqib')
-            : (incoming.host_username || 'Rəqib')
-          showToast(`${leaverName} oyunu tərk etdi. Texniki qələbə qazandınız.`)
+          const leaverName =
+            nextGs.roundSummary?.winnerLabel ??
+            (amIHost
+              ? (incoming.guest_username || 'Rəqib')
+              : (incoming.host_username || 'Rəqib'))
+          showToast(
+            nextGs.roundSummary?.winnerLabel
+              ? `${leaverName} — otaq bağlandı.`
+              : `${leaverName} oyunu tərk etdi. Texniki qələbə qazandınız.`,
+          )
         }
 
         return incoming
@@ -385,7 +410,7 @@ export function OnlineGameScreen({
         setLatestTileOrigin(oppOrigin)
       }
     },
-    [soundEnabled, triggerOnlineUndoFlight],
+    [soundEnabled, triggerOnlineUndoFlight, showToast],
   )
 
   useEffect(() => {
@@ -475,34 +500,22 @@ export function OnlineGameScreen({
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisibility)
 
-    const channel = supabase
-      ? supabase
-          .channel(`room-${roomId}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'game_rooms',
-              filter: `id=eq.${roomId}`,
-            },
-            (payload) => {
-              if (active && payload.new) {
-                applyRoomUpdate(payload.new as GameRoomRow)
-              }
-            },
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED' && active) {
-              setIsOffline(false)
-              void syncNow()
-            }
-          })
-      : null
+    const unsubscribeRoom = subscribeToRoom(
+      roomId,
+      (updatedRoom) => {
+        if (active) {
+          setIsOffline(false)
+          applyRoomUpdate(updatedRoom)
+        }
+      },
+      () => {
+        // fallback handled by periodic syncNow poll
+      },
+    )
 
     const poll = setInterval(() => {
       void syncNow()
-    }, 1500)
+    }, 2500)
 
     return () => {
       active = false
@@ -514,6 +527,7 @@ export function OnlineGameScreen({
         window.clearTimeout(reconnectBannerTimer)
       }
       clearIntroTimers()
+      animatedRoundRef.current = null
       if (emojiHideTimerRef.current) {
         window.clearTimeout(emojiHideTimerRef.current)
       }
@@ -523,11 +537,9 @@ export function OnlineGameScreen({
       if (returnHighlightTimerRef.current) {
         window.clearTimeout(returnHighlightTimerRef.current)
       }
-      if (channel && supabase) {
-        void supabase.removeChannel(channel)
-      }
+      unsubscribeRoom()
     }
-  }, [roomId, applyRoomUpdate, clearIntroTimers])
+  }, [roomId, applyRoomUpdate, clearIntroTimers, setActiveRoomId, setScreen])
 
   const isHost = room?.host_id === user?.id
   const myRole: 'host' | 'guest' = isHost ? 'host' : 'guest'
@@ -539,43 +551,104 @@ export function OnlineGameScreen({
     room?.game_state?.roomSettings?.targetScore ??
     onlineVariantCfg.targetScore ??
     DEFAULT_TARGET_MATCH_SCORE
+  const roomSettings = room?.game_state?.roomSettings
   const configuredMaxPlayers =
-    room?.game_state?.roomSettings?.maxPlayers ??
+    roomSettings?.maxPlayers ??
     ((room?.game_state?.seats?.length ?? 0) >= 3 ? room!.game_state!.seats!.length : 2)
+  const isTeam2v2 = configuredMaxPlayers === 4 && Boolean(roomSettings?.isTeam2v2)
+  const turnDurationSec = roomSettings?.turnDurationSec ?? TURN_DURATION_SEC
+  const assistMode = roomSettings?.assistMode ?? true
+  const rawSeats = room?.game_state?.seats
+  const roomHostId = room?.host_id
+  const roomHostUsername = room?.host_username
+  const roomGuestId = room?.guest_id
+  const roomGuestUsername = room?.guest_username
   const onlineSeats = useMemo(() => {
-    const rawSeats = room?.game_state?.seats ?? []
-    if (rawSeats.length > 0) return rawSeats
-    const list: Array<{
-      userId: string
-      username: string
-      seatIndex: number
-      team: 'A' | 'B' | null
-    }> = []
-    if (room?.host_id) {
+    if (rawSeats && rawSeats.length > 0) return rawSeats
+    const list: RoomSeatPlayer[] = []
+    if (roomHostId) {
       list.push({
-        userId: room.host_id,
-        username: room.host_username,
+        userId: roomHostId,
+        username: roomHostUsername ?? 'Host',
         seatIndex: 0,
-        team: configuredMaxPlayers === 4 ? 'A' : null,
+        team: isTeam2v2 ? 'A' : null,
       })
     }
-    if (room?.guest_id) {
+    if (roomGuestId) {
       list.push({
-        userId: room.guest_id,
-        username: room.guest_username ?? 'Rəqib',
+        userId: roomGuestId,
+        username: roomGuestUsername ?? 'Rəqib',
         seatIndex: 1,
-        team: configuredMaxPlayers === 4 ? 'B' : null,
+        team: isTeam2v2 ? 'B' : null,
       })
     }
     return list
   }, [
-    room?.game_state?.seats,
-    room?.host_id,
-    room?.host_username,
-    room?.guest_id,
-    room?.guest_username,
-    configuredMaxPlayers,
+    rawSeats,
+    roomHostId,
+    roomHostUsername,
+    roomGuestId,
+    roomGuestUsername,
+    isTeam2v2,
   ])
+
+  const myUserId = user?.id ?? ''
+  const mySeatIndex = useMemo(() => {
+    const idx = onlineSeats.findIndex((s) => s.userId === myUserId)
+    if (idx >= 0) return idx
+    return isHost ? 0 : Math.min(1, Math.max(0, onlineSeats.length - 1))
+  }, [onlineSeats, myUserId, isHost])
+
+  const mySeat = onlineSeats[mySeatIndex] ?? null
+  const otherSeats = useMemo(() => {
+    if (onlineSeats.length <= 1) return []
+    const rotated: RoomSeatPlayer[] = []
+    for (let i = 1; i < onlineSeats.length; i++) {
+      rotated.push(onlineSeats[(mySeatIndex + i) % onlineSeats.length])
+    }
+    return rotated
+  }, [onlineSeats, mySeatIndex])
+
+  const getSeatHand = useCallback(
+    (state: OnlineGameState, seat: RoomSeatPlayer): DominoTileData[] => {
+      if (state.handsByUserId && state.handsByUserId[seat.userId]) {
+        return state.handsByUserId[seat.userId]
+      }
+      if (seat.seatIndex === 0 || seat.userId === roomHostId) return state.hostHand
+      if (seat.seatIndex === 1) return state.guestHand
+      return []
+    },
+    [roomHostId],
+  )
+
+  const getSeatScore = useCallback(
+    (state: OnlineGameState, seat: RoomSeatPlayer): number => {
+      if (isTeam2v2 && seat.team) {
+        return state.teamScores?.[seat.team] ?? (seat.team === 'A' ? state.hostScore : state.guestScore)
+      }
+      if (state.scoresByUserId && typeof state.scoresByUserId[seat.userId] === 'number') {
+        return state.scoresByUserId[seat.userId]
+      }
+      return seat.seatIndex === 0 || seat.userId === roomHostId ? state.hostScore : state.guestScore
+    },
+    [isTeam2v2, roomHostId],
+  )
+
+  const activeTurnUserId = gs
+    ? (gs.activeTurnUserId ??
+      (gs.turn === 'host'
+        ? (roomHostId ?? onlineSeats[0]?.userId)
+        : (roomGuestId ?? onlineSeats[1]?.userId ?? roomHostId)))
+    : undefined
+
+  const activeTurnSeat = useMemo(() => {
+    if (!gs) return null
+    return (
+      onlineSeats.find((s) => s.userId === activeTurnUserId) ??
+      (gs.turn === 'host' ? onlineSeats[0] : onlineSeats[1]) ??
+      null
+    )
+  }, [gs, onlineSeats, activeTurnUserId])
 
   useEffect(() => {
     const currentReq = gs?.undoRequest ?? null
@@ -637,12 +710,22 @@ export function OnlineGameScreen({
   useEffect(() => {
     const incomingReaction = gs?.reaction
     if (!incomingReaction) return
-    if (incomingReaction.sender === myRole) return
+    const isFromMe = incomingReaction.senderUserId
+      ? incomingReaction.senderUserId === myUserId
+      : incomingReaction.sender === myRole
+    if (isFromMe) return
     if (lastSeenReactionIdRef.current === incomingReaction.id) return
 
     lastSeenReactionIdRef.current = incomingReaction.id
-    triggerOpponentEmojiDisplay(incomingReaction.emojiId, incomingReaction.id)
-  }, [gs?.reaction, myRole, triggerOpponentEmojiDisplay])
+    const senderSeatName = incomingReaction.senderUserId
+      ? onlineSeats.find((s) => s.userId === incomingReaction.senderUserId)?.username
+      : undefined
+    triggerOpponentEmojiDisplay(
+      incomingReaction.emojiId,
+      incomingReaction.id,
+      senderSeatName,
+    )
+  }, [gs?.reaction, myRole, myUserId, onlineSeats, triggerOpponentEmojiDisplay])
 
   const handleSendEmoji = async (emojiId: ReactionEmojiId) => {
     if (!room || !gs) return
@@ -653,12 +736,17 @@ export function OnlineGameScreen({
     const payload = {
       id: `${myRole}-${now}-${Math.random().toString(36).slice(2, 6)}`,
       sender: myRole,
+      senderUserId: myUserId,
       emojiId,
       sentAt: now,
     }
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
     const nextState: OnlineGameState = {
       ...gs,
+      stateSeq: nextSeq,
       reaction: payload,
     }
 
@@ -678,7 +766,10 @@ export function OnlineGameScreen({
 
     lastSeenChatIdRef.current = latest.id
 
-    if (latest.sender !== myRole && !isChatOpen) {
+    const isMine = latest.senderUserId
+      ? latest.senderUserId === myUserId
+      : latest.sender === myRole
+    if (!isMine && !isChatOpen) {
       setUnreadChatCount((prev) => prev + 1)
       setIncomingChatToast(latest)
       playDrawSound(soundEnabled)
@@ -689,7 +780,7 @@ export function OnlineGameScreen({
         setIncomingChatToast((prev) => (prev?.id === latest.id ? null : prev))
       }, 4200)
     }
-  }, [gs?.chatMessages, myRole, isChatOpen, soundEnabled])
+  }, [gs?.chatMessages, myRole, myUserId, isChatOpen, soundEnabled])
 
   useEffect(() => {
     if (!isChatOpen) return
@@ -709,12 +800,14 @@ export function OnlineGameScreen({
     const now = Date.now()
     const senderName =
       user?.username ??
+      mySeat?.username ??
       (isHost ? room.host_username : room.guest_username) ??
       'Oyunçu'
 
     const newMsg: OnlineChatMessage = {
       id: `${myRole}-chat-${now}-${Math.random().toString(36).slice(2, 6)}`,
       sender: myRole,
+      senderUserId: myUserId,
       senderName,
       text: cleaned,
       sentAt: now,
@@ -723,8 +816,12 @@ export function OnlineGameScreen({
     lastSeenChatIdRef.current = newMsg.id
     setChatInput('')
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
     const nextState: OnlineGameState = {
       ...gs,
+      stateSeq: nextSeq,
       chatMessages: [...(gs.chatMessages ?? []).slice(-39), newMsg],
     }
 
@@ -757,14 +854,19 @@ export function OnlineGameScreen({
       return
     }
 
-    const myTotal = isHost ? gs.hostHand.length : gs.guestHand.length
-    const oppTotal = isHost ? gs.guestHand.length : gs.hostHand.length
-    const totalToDeal = myTotal + oppTotal
-
-    const bazaarTotal = Math.max(0, 28 - totalToDeal)
+    const seatsForDeal = onlineSeats.length >= 2
+      ? onlineSeats
+      : [
+          { userId: room.host_id, username: room.host_username, seatIndex: 0, team: null },
+          { userId: room.guest_id ?? 'guest', username: room.guest_username ?? 'Rəqib', seatIndex: 1, team: null },
+        ]
+    const seatTotals = seatsForDeal.map((s) => getSeatHand(gs, s).length)
+    const totalToDeal = seatTotals.reduce((a, b) => a + b, 0)
+    const bazaarTotal = Math.max(0, gs.bazaar.length)
 
     setVisibleMyCount(0)
     setVisibleOppCount(0)
+    setVisibleSeatCounts({})
     setVisibleBazaarCount(0)
     setUndealtCount(28)
     setFlyingTarget(null)
@@ -772,15 +874,19 @@ export function OnlineGameScreen({
     setLastDrawnHint(null)
     setBazaarSlots(gs?.bazaar ? [...gs.bazaar] : [])
     setDealPhase('shuffling')
-    shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
+    shuffleSoundStopRef.current = playShuffleSound(
+      useAppStore.getState().soundEnabled,
+    )
 
     shuffleTimerRef.current = window.setTimeout(() => {
+      shuffleTimerRef.current = null
       setDealPhase('dealing')
-        // safe-ready-fallback
-        window.setTimeout(() => { setDealPhase((p) => (p === 'dealing' ? 'ready' : p)) }, 4200)
+      readyFallbackTimerRef.current = window.setTimeout(() => {
+        readyFallbackTimerRef.current = null
+        setDealPhase((p) => (p === 'dealing' ? 'ready' : p))
+      }, 4800)
       let step = 0
-      let curMy = 0
-      let curOpp = 0
+      const seatCursor = new Array(seatsForDeal.length).fill(0) as number[]
 
       dealIntervalRef.current = window.setInterval(() => {
         if (step >= totalToDeal) {
@@ -799,36 +905,53 @@ export function OnlineGameScreen({
                 window.clearInterval(dealIntervalRef.current)
                 dealIntervalRef.current = null
               }
+              if (readyFallbackTimerRef.current) {
+                window.clearTimeout(readyFallbackTimerRef.current)
+                readyFallbackTimerRef.current = null
+              }
               setVisibleBazaarCount(bazaarTotal)
               setFlyingTarget(null)
               setDealPhase('ready')
               return
             }
-            playDrawSound(soundEnabled)
+            playDrawSound(useAppStore.getState().soundEnabled)
             bStep += 1
             setVisibleBazaarCount(bStep)
             setFlyingTarget({ id: 500 + bStep, to: 'bazaar' })
-          }, 95)
+          }, 85)
           return
         }
 
-        playDrawSound(soundEnabled)
+        playDrawSound(useAppStore.getState().soundEnabled)
         setUndealtCount(Math.max(0, 28 - step - 1))
 
-        if ((step % 2 === 0 && curMy < myTotal) || curOpp >= oppTotal) {
-          curMy += 1
-          setVisibleMyCount(curMy)
-          setFlyingTarget({ id: step, to: 'player' })
-        } else {
-          curOpp += 1
-          setVisibleOppCount(curOpp)
-          setFlyingTarget({ id: step, to: 'opponent' })
+        const seatIdx = step % seatsForDeal.length
+        const targetSeat = seatsForDeal[seatIdx]
+        seatCursor[seatIdx] += 1
+        const newCount = seatCursor[seatIdx]
+
+        if (targetSeat) {
+          setVisibleSeatCounts((prev) => ({
+            ...prev,
+            [targetSeat.userId]: newCount,
+          }))
+          const relPos =
+            (seatIdx - mySeatIndex + seatsForDeal.length) % seatsForDeal.length
+          if (relPos === 0) {
+            setVisibleMyCount(newCount)
+            setFlyingTarget({ id: step, to: 'player', seat: 0 })
+          } else {
+            if (seatsForDeal.length <= 2) {
+              setVisibleOppCount(newCount)
+            }
+            setFlyingTarget({ id: step, to: 'opponent', seat: relPos })
+          }
         }
 
         step += 1
-      }, 160)
+      }, 135)
     }, 1550)
-  }, [room, gs, isHost, soundEnabled, clearIntroTimers])
+  }, [room, gs, onlineSeats, mySeatIndex, getSeatHand, clearIntroTimers])
 
   useEffect(() => {
     if (gs && gs.rootTile !== null && dealPhase !== 'ready') {
@@ -846,17 +969,51 @@ export function OnlineGameScreen({
     if (recordedMatchRef.current) return
     recordedMatchRef.current = true
 
-    const myFinalScore = isHost ? gs.hostScore : gs.guestScore
     if (gs.closedByOpponent && (isAdminOnline || gs.roundSummary?.winner === 'draw')) {
       return
     }
-    const didIWin = gs.closedByOpponent
-      ? gs.abandonedBy === oppRole ||
+
+    let didIWin = false
+    if (gs.closedByOpponent) {
+      didIWin =
+        gs.roundSummary?.winnerUserId === myUserId ||
+        gs.abandonedBy === oppRole ||
         (!gs.abandonedBy && gs.roundSummary?.winner === myRole)
-      : myFinalScore >= targetMatchScore
+    } else if (isTeam2v2 && mySeat?.team) {
+      const myTeamScore = gs.teamScores?.[mySeat.team] ?? (mySeat.team === 'A' ? gs.hostScore : gs.guestScore)
+      didIWin = myTeamScore >= targetMatchScore
+    } else if (onlineSeats.length > 2) {
+      const scoresMap = gs.scoresByUserId ?? {}
+      const myFinal = scoresMap[myUserId] ?? (isHost ? gs.hostScore : gs.guestScore)
+      const maxFinal = Math.max(...Object.values(scoresMap), myFinal)
+      didIWin =
+        gs.roundSummary?.reason === 'timeout'
+          ? gs.roundSummary.winnerUserId === myUserId
+          : myFinal >= targetMatchScore && myFinal === maxFinal
+    } else {
+      const myFinalScore = isHost ? gs.hostScore : gs.guestScore
+      didIWin =
+        gs.roundSummary?.reason === 'timeout'
+          ? gs.roundSummary.winner === myRole
+          : myFinalScore >= targetMatchScore
+    }
+
     if (didIWin) playWinSound(soundEnabled)
     void recordMatchResult(didIWin)
-  }, [gs, isHost, soundEnabled, recordMatchResult])
+  }, [
+    gs,
+    isHost,
+    isAdminOnline,
+    isTeam2v2,
+    mySeat,
+    myUserId,
+    onlineSeats.length,
+    myRole,
+    oppRole,
+    targetMatchScore,
+    soundEnabled,
+    recordMatchResult,
+  ])
 
   useEffect(() => {
     if (!roomId || typeof window === 'undefined') return
@@ -871,29 +1028,35 @@ export function OnlineGameScreen({
     }
   }, [roomId, room?.status, gs?.matchOver, gs?.closedByOpponent])
 
-  onlineMatchEndedRef.current = Boolean(gs?.matchOver || gs?.closedByOpponent)
+  useEffect(() => {
+    onlineMatchEndedRef.current = Boolean(gs?.matchOver || gs?.closedByOpponent)
+  }, [gs?.matchOver, gs?.closedByOpponent])
 
   const latestAbandonCtxRef = useRef<{
     active: boolean
     roomId: string
     gs: OnlineGameState | null
     myRole: 'host' | 'guest'
+    myUserId: string
     isAdmin: boolean
-  }>({ active: false, roomId: '', gs: null, myRole: 'host', isAdmin: false })
+  }>({ active: false, roomId: '', gs: null, myRole: 'host', myUserId: '', isAdmin: false })
 
-  latestAbandonCtxRef.current = {
-    active: Boolean(
-      room &&
-        gs &&
-        room.status === 'playing' &&
-        !gs.matchOver &&
-        !gs.closedByOpponent,
-    ),
-    roomId: room?.id ?? '',
-    gs,
-    myRole,
-    isAdmin: isAdminOnline,
-  }
+  useEffect(() => {
+    latestAbandonCtxRef.current = {
+      active: Boolean(
+        room &&
+          gs &&
+          room.status === 'playing' &&
+          !gs.matchOver &&
+          !gs.closedByOpponent,
+      ),
+      roomId: room?.id ?? '',
+      gs,
+      myRole,
+      myUserId,
+      isAdmin: isAdminOnline,
+    }
+  }, [room, gs, myRole, myUserId, isAdminOnline])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -910,11 +1073,13 @@ export function OnlineGameScreen({
       } catch {
         // ignore storage errors
       }
-      forfeitRoomKeepalive(ctx.roomId, ctx.gs, ctx.myRole, ctx.isAdmin)
+      forfeitRoomKeepalive(ctx.roomId, ctx.gs, ctx.myRole, ctx.isAdmin, ctx.myUserId)
     }
     window.addEventListener('pagehide', handlePageHide)
     return () => window.removeEventListener('pagehide', handlePageHide)
   }, [])
+
+  const handleLeaveRoomRef = useRef<() => Promise<void>>(async () => {})
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -930,7 +1095,7 @@ export function OnlineGameScreen({
       if (onlineMatchEndedRef.current) {
         win.__dominoMatchGuardActive = false
         hasPushedHistoryGuardRef.current = false
-        void handleLeaveRoom()
+        void handleLeaveRoomRef.current()
         return
       }
       window.history.pushState({ dominoOnlineGuard: true }, '')
@@ -964,27 +1129,46 @@ export function OnlineGameScreen({
       if (!isAdminOnline) {
         void recordMatchResult(false)
       }
+      const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
+      const isMulti = onlineSeats.length > 2
+      const pipsByUserId: Record<string, number> = {}
+      const tilesByUserId: Record<string, DominoTileData[]> = {}
+      onlineSeats.forEach((s) => {
+        const h = getSeatHand(gs, s)
+        tilesByUserId[s.userId] = h
+        pipsByUserId[s.userId] = calculateHandPips(h)
+      })
       const nextState: OnlineGameState = {
         ...gs,
-        stateSeq: (gs.stateSeq ?? 0) + 1,
+        stateSeq: nextSeq,
         closedByOpponent: true,
         abandonedBy: isAdminOnline ? null : myRole,
         matchOver: true,
         rematchRequest: null,
         roundSummary: {
-          winner: isAdminOnline ? 'draw' : oppRole,
+          winner: isAdminOnline || isMulti ? 'draw' : oppRole,
+          winnerUserId: isAdminOnline || isMulti ? null : (otherSeats[0]?.userId ?? null),
+          winnerLabel: isMulti
+            ? `${mySeat?.username ?? user?.username ?? 'Oyunçu'} oyunu tərk etdi`
+            : undefined,
           reason: 'forfeit',
           pointsAwarded: 0,
           hostRemainingPips: calculateHandPips(gs.hostHand),
           guestRemainingPips: calculateHandPips(gs.guestHand),
           hostRemainingTiles: gs.hostHand,
           guestRemainingTiles: gs.guestHand,
+          pipsByUserId,
+          tilesByUserId,
         },
       }
       await syncStateToServer(room.id, nextState, 'finished')
     } else if (room && gs) {
+      const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
       const nextState: OnlineGameState = {
         ...gs,
+        stateSeq: nextSeq,
         closedByOpponent: true,
         rematchRequest: null,
       }
@@ -1005,6 +1189,10 @@ export function OnlineGameScreen({
     setActiveRoomId(null)
     setScreen('home')
   }
+
+  useEffect(() => {
+    handleLeaveRoomRef.current = handleLeaveRoom
+  })
 
   const inviteUrl = useMemo(() => {
     if (typeof window === 'undefined' || !room?.room_code) return ''
@@ -1087,13 +1275,18 @@ export function OnlineGameScreen({
 
   const myHand: DominoTileData[] = useMemo(() => {
     if (!gs) return []
+    if (gs.handsByUserId && gs.handsByUserId[myUserId]) {
+      return gs.handsByUserId[myUserId]
+    }
     return isHost ? gs.hostHand : gs.guestHand
-  }, [gs, isHost])
+  }, [gs, myUserId, isHost])
 
   const oppHand: DominoTileData[] = useMemo(() => {
     if (!gs) return []
+    const firstOpp = otherSeats[0]
+    if (firstOpp) return getSeatHand(gs, firstOpp)
     return isHost ? gs.guestHand : gs.hostHand
-  }, [gs, isHost])
+  }, [gs, otherSeats, getSeatHand, isHost])
 
   const displayedMyHand = useMemo(() => {
     const base = dealPhase === 'ready' ? myHand : myHand.slice(0, visibleMyCount)
@@ -1110,12 +1303,14 @@ export function OnlineGameScreen({
   const displayedBazaarCount =
     dealPhase === 'ready' && gs ? gs.bazaar.length : 0
 
-  const isMyTurn =
+  const isMyTurn = Boolean(
     dealPhase === 'ready' &&
-    gs?.turn === myRole &&
-    !gs?.roundSummary &&
-    !gs?.matchOver &&
-    onlineUndoFlight === null
+      gs &&
+      !gs.roundSummary &&
+      !gs.matchOver &&
+      onlineUndoFlight === null &&
+      (activeTurnUserId ? activeTurnUserId === myUserId : gs.turn === myRole),
+  )
 
   const playerCanMove = gs
     ? hasAnyLegalMove(myHand, gs.leftEnd, gs.rightEnd)
@@ -1156,59 +1351,208 @@ export function OnlineGameScreen({
     return () => window.clearTimeout(timer)
   }, [mustDrawFromBazaar])
 
-  const finalizeRoundState = (
-    baseState: OnlineGameState,
-    winner: 'host' | 'guest' | 'draw',
-    reason: 'domino' | 'blocked' | 'timeout',
-  ): OnlineGameState => {
-    const hPips = calculateHandPips(baseState.hostHand)
-    const gPips = calculateHandPips(baseState.guestHand)
-    const points =
-      reason === 'timeout'
-        ? 0
-        : winner === 'host'
-          ? gPips
-          : winner === 'guest'
-            ? hPips
-            : 0
+  const finalizeRoundState = useCallback(
+    (
+      baseState: OnlineGameState,
+      winnerInfo:
+        | 'host'
+        | 'guest'
+        | 'draw'
+        | {
+            winnerRole?: 'host' | 'guest' | 'draw'
+            winnerUserId?: string | null
+            winnerTeam?: 'A' | 'B' | null
+            winnerLabel?: string
+          },
+      reason: 'domino' | 'blocked' | 'timeout',
+      bonusOnly = false,
+    ): OnlineGameState => {
+      const winnerRole =
+        typeof winnerInfo === 'string'
+          ? winnerInfo
+          : (winnerInfo.winnerRole ?? 'draw')
+      const winnerUserId =
+        typeof winnerInfo === 'string'
+          ? winnerInfo === 'host'
+            ? (onlineSeats[0]?.userId ?? roomHostId ?? null)
+            : winnerInfo === 'guest'
+              ? (onlineSeats[1]?.userId ?? roomGuestId ?? null)
+              : null
+          : (winnerInfo.winnerUserId ?? null)
+      const winnerTeam =
+        typeof winnerInfo === 'string' ? null : (winnerInfo.winnerTeam ?? null)
 
-    const nextHostScore =
-      reason === 'timeout' && winner === 'host'
-        ? Math.max(baseState.hostScore, targetMatchScore)
-        : winner === 'host'
-          ? baseState.hostScore + points
-          : baseState.hostScore
-    const nextGuestScore =
-      reason === 'timeout' && winner === 'guest'
-        ? Math.max(baseState.guestScore, targetMatchScore)
-        : winner === 'guest'
-          ? baseState.guestScore + points
-          : baseState.guestScore
+      const pipsByUserId: Record<string, number> = {}
+      const tilesByUserId: Record<string, DominoTileData[]> = {}
+      onlineSeats.forEach((s) => {
+        const hand = getSeatHand(baseState, s)
+        tilesByUserId[s.userId] = [...hand]
+        pipsByUserId[s.userId] = calculateHandPips(hand)
+      })
 
-    const isMatchDone =
-      reason === 'timeout' ||
-      nextHostScore >= targetMatchScore ||
-      nextGuestScore >= targetMatchScore
+      const hPips = calculateHandPips(baseState.hostHand)
+      const gPips = calculateHandPips(baseState.guestHand)
 
-    return {
-      ...baseState,
-      hostScore: nextHostScore,
-      guestScore: nextGuestScore,
-      matchOver: isMatchDone,
-      rematchRequest: null,
-      undoSnapshot: null,
-      undoRequest: null,
-      roundSummary: {
-        winner,
-        reason,
-        pointsAwarded: points,
-        hostRemainingPips: hPips,
-        guestRemainingPips: gPips,
-        hostRemainingTiles: [...baseState.hostHand],
-        guestRemainingTiles: [...baseState.guestHand],
-      },
-    }
-  }
+      const nextScoresByUserId: Record<string, number> = {
+        ...(baseState.scoresByUserId ?? {}),
+      }
+      onlineSeats.forEach((s) => {
+        if (typeof nextScoresByUserId[s.userId] !== 'number') {
+          nextScoresByUserId[s.userId] =
+            s.seatIndex === 0 ? baseState.hostScore : baseState.guestScore
+        }
+      })
+
+      const nextTeamScores = {
+        A: baseState.teamScores?.A ?? baseState.hostScore,
+        B: baseState.teamScores?.B ?? baseState.guestScore,
+      }
+
+      let points = 0
+      let computedWinnerLabel =
+        typeof winnerInfo === 'string' ? undefined : winnerInfo.winnerLabel
+
+      if (isTeam2v2) {
+        const resolvedTeam: 'A' | 'B' | null =
+          winnerTeam ??
+          (winnerUserId
+            ? (onlineSeats.find((s) => s.userId === winnerUserId)?.team ?? null)
+            : winnerRole === 'host'
+              ? 'A'
+              : winnerRole === 'guest'
+                ? 'B'
+                : null)
+        const teamAPips = onlineSeats
+          .filter((s) => s.team === 'A')
+          .reduce((sum, s) => sum + (pipsByUserId[s.userId] ?? 0), 0)
+        const teamBPips = onlineSeats
+          .filter((s) => s.team === 'B')
+          .reduce((sum, s) => sum + (pipsByUserId[s.userId] ?? 0), 0)
+
+        if (resolvedTeam === 'A') {
+          points = bonusOnly || reason === 'timeout' ? 0 : teamBPips
+          nextTeamScores.A =
+            reason === 'timeout'
+              ? Math.max(nextTeamScores.A, targetMatchScore)
+              : nextTeamScores.A + points
+          onlineSeats
+            .filter((s) => s.team === 'A')
+            .forEach((s) => {
+              nextScoresByUserId[s.userId] = nextTeamScores.A
+            })
+          computedWinnerLabel =
+            computedWinnerLabel ??
+            (bonusOnly ? 'Komanda A hədəf xala çatdı!' : 'Komanda A raundu qazandı!')
+        } else if (resolvedTeam === 'B') {
+          points = bonusOnly || reason === 'timeout' ? 0 : teamAPips
+          nextTeamScores.B =
+            reason === 'timeout'
+              ? Math.max(nextTeamScores.B, targetMatchScore)
+              : nextTeamScores.B + points
+          onlineSeats
+            .filter((s) => s.team === 'B')
+            .forEach((s) => {
+              nextScoresByUserId[s.userId] = nextTeamScores.B
+            })
+          computedWinnerLabel =
+            computedWinnerLabel ??
+            (bonusOnly ? 'Komanda B hədəf xala çatdı!' : 'Komanda B raundu qazandı!')
+        }
+      } else if (winnerUserId) {
+        points =
+          bonusOnly || reason === 'timeout'
+            ? 0
+            : onlineSeats.reduce(
+                (sum, s) =>
+                  s.userId === winnerUserId ? sum : sum + (pipsByUserId[s.userId] ?? 0),
+                0,
+              )
+        nextScoresByUserId[winnerUserId] =
+          reason === 'timeout'
+            ? Math.max(nextScoresByUserId[winnerUserId] ?? 0, targetMatchScore)
+            : (nextScoresByUserId[winnerUserId] ?? 0) + points
+        const winnerSeatName =
+          onlineSeats.find((s) => s.userId === winnerUserId)?.username ?? 'Oyunçu'
+        if (!computedWinnerLabel && onlineSeats.length > 2) {
+          computedWinnerLabel = bonusOnly
+            ? `${winnerSeatName} hədəf xala çatdı!`
+            : `${winnerSeatName} raundu qazandı!`
+        }
+      } else {
+        points =
+          bonusOnly || reason === 'timeout'
+            ? 0
+            : winnerRole === 'host'
+              ? gPips
+              : winnerRole === 'guest'
+                ? hPips
+                : 0
+      }
+
+      const hostUid = onlineSeats[0]?.userId ?? roomHostId ?? ''
+      const guestUid = onlineSeats[1]?.userId ?? roomGuestId ?? ''
+      const nextHostScore = isTeam2v2
+        ? nextTeamScores.A
+        : (nextScoresByUserId[hostUid] ??
+          (reason === 'timeout' && winnerRole === 'host'
+            ? Math.max(baseState.hostScore, targetMatchScore)
+            : winnerRole === 'host'
+              ? baseState.hostScore + points
+              : baseState.hostScore))
+      const nextGuestScore = isTeam2v2
+        ? nextTeamScores.B
+        : (nextScoresByUserId[guestUid] ??
+          (reason === 'timeout' && winnerRole === 'guest'
+            ? Math.max(baseState.guestScore, targetMatchScore)
+            : winnerRole === 'guest'
+              ? baseState.guestScore + points
+              : baseState.guestScore))
+
+      const isMatchDone =
+        reason === 'timeout' ||
+        (isTeam2v2
+          ? nextTeamScores.A >= targetMatchScore || nextTeamScores.B >= targetMatchScore
+          : Object.values(nextScoresByUserId).some((sc) => sc >= targetMatchScore) ||
+            nextHostScore >= targetMatchScore ||
+            nextGuestScore >= targetMatchScore)
+
+      return {
+        ...baseState,
+        scoresByUserId: nextScoresByUserId,
+        teamScores: nextTeamScores,
+        hostScore: nextHostScore,
+        guestScore: nextGuestScore,
+        matchOver: isMatchDone,
+        rematchRequest: null,
+        undoSnapshot: null,
+        undoRequest: null,
+        roundSummary: {
+          winner: winnerRole,
+          winnerUserId,
+          winnerTeam: isTeam2v2
+            ? (winnerTeam ??
+              (winnerUserId
+                ? (onlineSeats.find((s) => s.userId === winnerUserId)?.team ?? null)
+                : winnerRole === 'host'
+                  ? 'A'
+                  : winnerRole === 'guest'
+                    ? 'B'
+                    : null))
+            : null,
+          winnerLabel: computedWinnerLabel,
+          reason,
+          pointsAwarded: points,
+          hostRemainingPips: hPips,
+          guestRemainingPips: gPips,
+          hostRemainingTiles: [...baseState.hostHand],
+          guestRemainingTiles: [...baseState.guestHand],
+          pipsByUserId,
+          tilesByUserId,
+        },
+      }
+    },
+    [onlineSeats, roomHostId, roomGuestId, getSeatHand, isTeam2v2, targetMatchScore],
+  )
 
   const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
     if (!room || !gs || !isMyTurn || moveLockRef.current) return
@@ -1220,6 +1564,7 @@ export function OnlineGameScreen({
     const snapshot: UndoSnapshot = {
       hostHand: [...gs.hostHand],
       guestHand: [...gs.guestHand],
+      handsByUserId: gs.handsByUserId ? { ...gs.handsByUserId } : undefined,
       bazaar: [...gs.bazaar],
       rootTile: gs.rootTile,
       leftArm: [...gs.leftArm],
@@ -1229,21 +1574,6 @@ export function OnlineGameScreen({
       latestTileId: gs.latestTileId,
     }
 
-    if (typeof document !== 'undefined') {
-      const sourceEl = document.querySelector(
-        '[data-player-hand="true"] [data-tile-id="' + tile.id + '"]',
-      ) as HTMLElement | null
-      if (sourceEl) {
-        const rect = sourceEl.getBoundingClientRect()
-        if (rect.width > 0 && rect.height > 0) {
-          setLatestTileOrigin({
-            tileId: tile.id,
-            clientX: rect.left + rect.width / 2,
-            clientY: rect.top + rect.height / 2,
-          })
-        }
-      }
-    }
     if (typeof document !== 'undefined') {
       const sourceEl = document.querySelector(
         '[data-player-hand="true"] [data-tile-id="' + tile.id + '"]',
@@ -1287,8 +1617,18 @@ export function OnlineGameScreen({
     }
 
     const updatedMyHand = myHand.filter((t) => t.id !== tile.id)
+    const nextHandsByUserId: Record<string, DominoTileData[]> = {
+      ...(gs.handsByUserId ?? {}),
+    }
+    onlineSeats.forEach((s) => {
+      if (!nextHandsByUserId[s.userId]) {
+        nextHandsByUserId[s.userId] = getSeatHand(gs, s)
+      }
+    })
+    if (myUserId) nextHandsByUserId[myUserId] = updatedMyHand
+
     const nextHostHand = isHost ? updatedMyHand : gs.hostHand
-    const nextGuestHand = !isHost ? updatedMyHand : gs.guestHand
+    const nextGuestHand = !isHost && mySeatIndex === 1 ? updatedMyHand : gs.guestHand
 
     const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
     lastLocalSeqRef.current = nextSeq
@@ -1299,16 +1639,59 @@ export function OnlineGameScreen({
       nextLeftArm,
       nextRightArm,
     )
-    const nextHostScoreWithBonus = gs.hostScore + (isHost ? bonusPts : 0)
-    const nextGuestScoreWithBonus = gs.guestScore + (!isHost ? bonusPts : 0)
+    const nextScoresByUserId: Record<string, number> = {
+      ...(gs.scoresByUserId ?? {}),
+    }
+    onlineSeats.forEach((s) => {
+      if (typeof nextScoresByUserId[s.userId] !== 'number') {
+        nextScoresByUserId[s.userId] = getSeatScore(gs, s)
+      }
+    })
+    const nextTeamScores = {
+      A: gs.teamScores?.A ?? gs.hostScore,
+      B: gs.teamScores?.B ?? gs.guestScore,
+    }
     if (bonusPts > 0) {
+      if (isTeam2v2 && mySeat?.team) {
+        nextTeamScores[mySeat.team] += bonusPts
+        onlineSeats
+          .filter((s) => s.team === mySeat.team)
+          .forEach((s) => {
+            nextScoresByUserId[s.userId] = nextTeamScores[mySeat.team!]
+          })
+      } else if (myUserId) {
+        nextScoresByUserId[myUserId] = (nextScoresByUserId[myUserId] ?? 0) + bonusPts
+      }
       showToast(`+${bonusPts} xal (${onlineVariantCfg.shortLabel})!`)
+    }
+
+    const nextHostScoreWithBonus = isTeam2v2
+      ? nextTeamScores.A
+      : (nextScoresByUserId[onlineSeats[0]?.userId ?? room.host_id] ??
+        gs.hostScore + (isHost ? bonusPts : 0))
+    const nextGuestScoreWithBonus = isTeam2v2
+      ? nextTeamScores.B
+      : (nextScoresByUserId[onlineSeats[1]?.userId ?? room.guest_id ?? ''] ??
+        gs.guestScore + (!isHost ? bonusPts : 0))
+
+    const nextSeat = onlineSeats[(mySeatIndex + 1) % Math.max(1, onlineSeats.length)]
+    const nextTurnUserId = nextSeat?.userId
+    const nextTurnRole: 'host' | 'guest' =
+      nextTurnUserId === room.host_id ? 'host' : 'guest'
+    const nextTimeoutsByUserId = {
+      ...(gs.timeoutsByUserId ?? {}),
+      ...(myUserId ? { [myUserId]: 0 } : {}),
     }
 
     let nextState: OnlineGameState = {
       ...gs,
       variant: activeVariant,
       stateSeq: nextSeq,
+      scoresByUserId: nextScoresByUserId,
+      teamScores: nextTeamScores,
+      handsByUserId: nextHandsByUserId,
+      activeTurnUserId: nextTurnUserId,
+      timeoutsByUserId: nextTimeoutsByUserId,
       hostScore: nextHostScoreWithBonus,
       guestScore: nextGuestScoreWithBonus,
       hostHand: nextHostHand,
@@ -1319,33 +1702,95 @@ export function OnlineGameScreen({
       leftEnd: nextLeftEnd,
       rightEnd: nextRightEnd,
       latestTileId: tile.id,
-      turn: oppRole,
+      turn: nextTurnRole,
       turnStartedAt: Date.now(),
       hostConsecutiveTimeouts: isHost ? 0 : (gs.hostConsecutiveTimeouts ?? 0),
       guestConsecutiveTimeouts: !isHost ? 0 : (gs.guestConsecutiveTimeouts ?? 0),
-      undoSnapshot: room.is_private ? snapshot : null,
+      undoSnapshot: room.is_private && onlineSeats.length === 2 ? snapshot : null,
       undoRequest: null,
     }
 
-    if (
-      nextHostScoreWithBonus >= targetMatchScore ||
-      nextGuestScoreWithBonus >= targetMatchScore
-    ) {
-      const bonusWinner =
-        nextHostScoreWithBonus >= targetMatchScore ? 'host' : 'guest'
-      nextState = finalizeRoundState(nextState, bonusWinner, 'domino')
+    const myTotalScore = isTeam2v2 && mySeat?.team
+      ? nextTeamScores[mySeat.team]
+      : (nextScoresByUserId[myUserId] ?? (isHost ? nextHostScoreWithBonus : nextGuestScoreWithBonus))
+
+    if (myTotalScore >= targetMatchScore) {
+      const finishedEmpty = updatedMyHand.length === 0
+      nextState = finalizeRoundState(
+        nextState,
+        {
+          winnerRole: myRole,
+          winnerUserId: myUserId || (isHost ? room.host_id : room.guest_id),
+          winnerTeam: mySeat?.team ?? null,
+          winnerLabel: !finishedEmpty
+            ? isTeam2v2
+              ? `Komanda ${mySeat?.team ?? 'A'} hədəf xala çatdı!`
+              : `${user?.username ?? mySeat?.username ?? 'Oyunçu'} hədəf xala çatdı!`
+            : undefined,
+        },
+        'domino',
+        !finishedEmpty,
+      )
     } else if (updatedMyHand.length === 0) {
-      nextState = finalizeRoundState(nextState, myRole, 'domino')
+      nextState = finalizeRoundState(
+        nextState,
+        {
+          winnerRole: myRole,
+          winnerUserId: myUserId || (isHost ? room.host_id : room.guest_id),
+          winnerTeam: mySeat?.team ?? null,
+        },
+        'domino',
+      )
     } else if (
       gs.bazaar.length === 0 &&
-      !hasAnyLegalMove(nextHostHand, nextLeftEnd, nextRightEnd) &&
-      !hasAnyLegalMove(nextGuestHand, nextLeftEnd, nextRightEnd)
+      onlineSeats.every((s) =>
+        !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
+      )
     ) {
-      const hPips = calculateHandPips(nextHostHand)
-      const gPips = calculateHandPips(nextGuestHand)
-      const blockedWinner =
-        hPips < gPips ? 'host' : gPips < hPips ? 'guest' : 'draw'
-      nextState = finalizeRoundState(nextState, blockedWinner, 'blocked')
+      if (isTeam2v2) {
+        const teamAPips = onlineSeats
+          .filter((s) => s.team === 'A')
+          .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
+        const teamBPips = onlineSeats
+          .filter((s) => s.team === 'B')
+          .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
+        const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
+            winnerTeam: winTeam,
+          },
+          'blocked',
+        )
+      } else {
+        let minPips = Infinity
+        let bestSeat: RoomSeatPlayer | null = null
+        let tie = false
+        for (const s of onlineSeats) {
+          const p = calculateHandPips(nextHandsByUserId[s.userId] ?? [])
+          if (p < minPips) {
+            minPips = p
+            bestSeat = s
+            tie = false
+          } else if (p === minPips) {
+            tie = true
+          }
+        }
+        const blockedWinnerRole = tie
+          ? 'draw'
+          : bestSeat?.userId === room.host_id
+            ? 'host'
+            : 'guest'
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: blockedWinnerRole,
+            winnerUserId: tie ? null : (bestSeat?.userId ?? null),
+          },
+          'blocked',
+        )
+      }
     }
 
     setRoom((prev) =>
@@ -1366,16 +1811,33 @@ export function OnlineGameScreen({
   }
 
   const handleTurnTimeout = useCallback(
-    async (timedOutRole: 'host' | 'guest') => {
+    async (timedOutUserId: string) => {
       if (!room || !gs || gs.roundSummary || gs.matchOver) return
 
+      const timedOutSeat =
+        onlineSeats.find((s) => s.userId === timedOutUserId) ??
+        (timedOutUserId === room.host_id ? onlineSeats[0] : onlineSeats[1])
+      const timedOutSeatIdx = Math.max(
+        0,
+        onlineSeats.findIndex((s) => s.userId === timedOutSeat?.userId),
+      )
+      const timedOutRole: 'host' | 'guest' =
+        timedOutSeat?.userId === room.host_id ? 'host' : 'guest'
+      const nextSeat =
+        onlineSeats[(timedOutSeatIdx + 1) % Math.max(1, onlineSeats.length)]
       const otherRole: 'host' | 'guest' =
-        timedOutRole === 'host' ? 'guest' : 'host'
+        nextSeat?.userId === room.host_id ? 'host' : 'guest'
+
       const prevTimeouts =
-        timedOutRole === 'host'
+        gs.timeoutsByUserId?.[timedOutUserId] ??
+        (timedOutRole === 'host'
           ? (gs.hostConsecutiveTimeouts ?? 0)
-          : (gs.guestConsecutiveTimeouts ?? 0)
+          : (gs.guestConsecutiveTimeouts ?? 0))
       const nextTimeouts = prevTimeouts + 1
+      const nextTimeoutsByUserId = {
+        ...(gs.timeoutsByUserId ?? {}),
+        [timedOutUserId]: nextTimeouts,
+      }
 
       const nextHostTimeouts =
         timedOutRole === 'host'
@@ -1389,28 +1851,41 @@ export function OnlineGameScreen({
       setIsBazaarOpen(false)
       setSelectedTileId(null)
 
+      const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
+
       if (nextTimeouts >= 2) {
         const winState = finalizeRoundState(
           {
             ...gs,
+            stateSeq: nextSeq,
+            timeoutsByUserId: nextTimeoutsByUserId,
             hostConsecutiveTimeouts: nextHostTimeouts,
             guestConsecutiveTimeouts: nextGuestTimeouts,
           },
-          otherRole,
+          {
+            winnerRole: onlineSeats.length > 2 ? 'draw' : otherRole,
+            winnerUserId: nextSeat?.userId ?? null,
+            winnerTeam: nextSeat?.team ?? null,
+            winnerLabel:
+              onlineSeats.length > 2
+                ? `${timedOutSeat?.username ?? 'Oyunçu'} ardıcıl 2 dəfə vaxt itirdi`
+                : undefined,
+          },
           'timeout',
         )
         setRoom({ ...room, status: 'finished', game_state: winState })
         showToast(
-          timedOutRole === myRole
+          timedOutUserId === myUserId
             ? 'Ardıcıl 2 dəfə vaxt bitdi — texniki məğlubiyyət'
-            : 'Rəqib ardıcıl 2 dəfə vaxt itirdi — texniki qələbə!',
+            : `${timedOutSeat?.username ?? 'Rəqib'} ardıcıl 2 dəfə vaxt itirdi!`,
         )
         await syncStateToServer(room.id, winState, 'finished')
         return
       }
 
       let activeHand = [
-        ...(timedOutRole === 'host' ? gs.hostHand : gs.guestHand),
+        ...(timedOutSeat ? getSeatHand(gs, timedOutSeat) : timedOutRole === 'host' ? gs.hostHand : gs.guestHand),
       ]
       let activeBazaar = [...gs.bazaar]
 
@@ -1424,9 +1899,9 @@ export function OnlineGameScreen({
         activeBazaar = rest
         activeHand.push(drawn)
         setJustDrawnTileId(drawn.id)
-    window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
+        window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
 
-    if (canPlayTile(drawn, gs.leftEnd, gs.rightEnd)) {
+        if (canPlayTile(drawn, gs.leftEnd, gs.rightEnd)) {
           chosenTile = drawn
         }
       }
@@ -1443,27 +1918,12 @@ export function OnlineGameScreen({
         const chosenSide = sides[0] ?? 'right'
         if (typeof document !== 'undefined') {
           const selector =
-            timedOutRole === myRole
+            timedOutUserId === myUserId
               ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
               : '[data-opp-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
-          const sourceEl = document.querySelector(selector) as HTMLElement | null
-          if (sourceEl) {
-            const rect = sourceEl.getBoundingClientRect()
-            if (rect.width > 0 && rect.height > 0) {
-              setLatestTileOrigin({
-                tileId: chosenTile.id,
-                clientX: rect.left + rect.width / 2,
-                clientY: rect.top + rect.height / 2,
-              })
-            }
-          }
-        }
-        if (typeof document !== 'undefined') {
-          const selector =
-            timedOutRole === myRole
-              ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
-              : '[data-opp-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
-          const sourceEl = document.querySelector(selector) as HTMLElement | null
+          const sourceEl =
+            (document.querySelector(selector) as HTMLElement | null) ??
+            (document.querySelector(`[data-opp-seat="${timedOutUserId}"]`) as HTMLElement | null)
           if (sourceEl) {
             const rect = sourceEl.getBoundingClientRect()
             if (rect.width > 0 && rect.height > 0) {
@@ -1502,22 +1962,69 @@ export function OnlineGameScreen({
         nextLatestId = chosenTile.id
       }
 
+      const nextHandsByUserId: Record<string, DominoTileData[]> = {
+        ...(gs.handsByUserId ?? {}),
+      }
+      onlineSeats.forEach((s) => {
+        if (!nextHandsByUserId[s.userId]) {
+          nextHandsByUserId[s.userId] = getSeatHand(gs, s)
+        }
+      })
+      nextHandsByUserId[timedOutUserId] = activeHand
+
       const nextHostHand =
         timedOutRole === 'host' ? activeHand : gs.hostHand
       const nextGuestHand =
-        timedOutRole === 'guest' ? activeHand : gs.guestHand
+        timedOutRole === 'guest' && timedOutSeatIdx === 1 ? activeHand : gs.guestHand
 
       const timeoutBonusPts = chosenTile
         ? calculateOpenEndsBonus(activeVariant, nextRoot, nextLeftArm, nextRightArm)
         : 0
-      const nextHostScoreTimeout =
-        gs.hostScore + (timedOutRole === 'host' ? timeoutBonusPts : 0)
-      const nextGuestScoreTimeout =
-        gs.guestScore + (timedOutRole === 'guest' ? timeoutBonusPts : 0)
+
+      const nextScoresByUserId: Record<string, number> = {
+        ...(gs.scoresByUserId ?? {}),
+      }
+      onlineSeats.forEach((s) => {
+        if (typeof nextScoresByUserId[s.userId] !== 'number') {
+          nextScoresByUserId[s.userId] = getSeatScore(gs, s)
+        }
+      })
+      const nextTeamScores = {
+        A: gs.teamScores?.A ?? gs.hostScore,
+        B: gs.teamScores?.B ?? gs.guestScore,
+      }
+      if (timeoutBonusPts > 0) {
+        if (isTeam2v2 && timedOutSeat?.team) {
+          nextTeamScores[timedOutSeat.team] += timeoutBonusPts
+          onlineSeats
+            .filter((s) => s.team === timedOutSeat.team)
+            .forEach((s) => {
+              nextScoresByUserId[s.userId] = nextTeamScores[timedOutSeat.team!]
+            })
+        } else {
+          nextScoresByUserId[timedOutUserId] =
+            (nextScoresByUserId[timedOutUserId] ?? 0) + timeoutBonusPts
+        }
+      }
+
+      const nextHostScoreTimeout = isTeam2v2
+        ? nextTeamScores.A
+        : (nextScoresByUserId[onlineSeats[0]?.userId ?? room.host_id] ??
+          gs.hostScore + (timedOutRole === 'host' ? timeoutBonusPts : 0))
+      const nextGuestScoreTimeout = isTeam2v2
+        ? nextTeamScores.B
+        : (nextScoresByUserId[onlineSeats[1]?.userId ?? room.guest_id ?? ''] ??
+          gs.guestScore + (timedOutRole === 'guest' ? timeoutBonusPts : 0))
 
       let nextState: OnlineGameState = {
         ...gs,
         variant: activeVariant,
+        stateSeq: nextSeq,
+        scoresByUserId: nextScoresByUserId,
+        teamScores: nextTeamScores,
+        handsByUserId: nextHandsByUserId,
+        activeTurnUserId: nextSeat?.userId,
+        timeoutsByUserId: nextTimeoutsByUserId,
         hostScore: nextHostScoreTimeout,
         guestScore: nextGuestScoreTimeout,
         hostHand: nextHostHand,
@@ -1537,25 +2044,78 @@ export function OnlineGameScreen({
         undoRequest: null,
       }
 
-      if (
-        nextHostScoreTimeout >= targetMatchScore ||
-        nextGuestScoreTimeout >= targetMatchScore
-      ) {
-        const timeoutBonusWinner =
-          nextHostScoreTimeout >= targetMatchScore ? 'host' : 'guest'
-        nextState = finalizeRoundState(nextState, timeoutBonusWinner, 'domino')
+      const timedOutScoreVal = isTeam2v2 && timedOutSeat?.team
+        ? nextTeamScores[timedOutSeat.team]
+        : (nextScoresByUserId[timedOutUserId] ??
+          (timedOutRole === 'host' ? nextHostScoreTimeout : nextGuestScoreTimeout))
+
+      if (timedOutScoreVal >= targetMatchScore) {
+        const finishedEmpty = activeHand.length === 0
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: timedOutRole,
+            winnerUserId: timedOutUserId,
+            winnerTeam: timedOutSeat?.team ?? null,
+          },
+          'domino',
+          !finishedEmpty,
+        )
       } else if (activeHand.length === 0) {
-        nextState = finalizeRoundState(nextState, timedOutRole, 'domino')
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: timedOutRole,
+            winnerUserId: timedOutUserId,
+            winnerTeam: timedOutSeat?.team ?? null,
+          },
+          'domino',
+        )
       } else if (
         activeBazaar.length === 0 &&
-        !hasAnyLegalMove(nextHostHand, nextLeftEnd, nextRightEnd) &&
-        !hasAnyLegalMove(nextGuestHand, nextLeftEnd, nextRightEnd)
+        onlineSeats.every((s) =>
+          !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
+        )
       ) {
-        const hPips = calculateHandPips(nextHostHand)
-        const gPips = calculateHandPips(nextGuestHand)
-        const blockedWinner =
-          hPips < gPips ? 'host' : gPips < hPips ? 'guest' : 'draw'
-        nextState = finalizeRoundState(nextState, blockedWinner, 'blocked')
+        if (isTeam2v2) {
+          const teamAPips = onlineSeats
+            .filter((s) => s.team === 'A')
+            .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
+          const teamBPips = onlineSeats
+            .filter((s) => s.team === 'B')
+            .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
+          const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
+              winnerTeam: winTeam,
+            },
+            'blocked',
+          )
+        } else {
+          let minPips = Infinity
+          let bestSeat: RoomSeatPlayer | null = null
+          let tie = false
+          for (const s of onlineSeats) {
+            const p = calculateHandPips(nextHandsByUserId[s.userId] ?? [])
+            if (p < minPips) {
+              minPips = p
+              bestSeat = s
+              tie = false
+            } else if (p === minPips) {
+              tie = true
+            }
+          }
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: tie ? 'draw' : bestSeat?.userId === room.host_id ? 'host' : 'guest',
+              winnerUserId: tie ? null : (bestSeat?.userId ?? null),
+            },
+            'blocked',
+          )
+        }
       }
 
       setRoom({
@@ -1565,9 +2125,9 @@ export function OnlineGameScreen({
       })
 
       showToast(
-        timedOutRole === myRole
+        timedOutUserId === myUserId
           ? 'Vaxt bitdi! Sistem avtomatik gediş etdi.'
-          : 'Rəqibin vaxtı bitdi — növbə sizə keçdi.',
+          : `${timedOutSeat?.username ?? 'Rəqib'} vaxtı bitirdi — növbə keçdi.`,
       )
 
       await syncStateToServer(
@@ -1576,16 +2136,30 @@ export function OnlineGameScreen({
         nextState.matchOver ? 'finished' : 'playing',
       )
     },
-    [room, gs, myRole, soundEnabled, showToast, syncStateToServer],
+    [
+      room,
+      gs,
+      onlineSeats,
+      myUserId,
+      isTeam2v2,
+      activeVariant,
+      targetMatchScore,
+      getSeatHand,
+      getSeatScore,
+      finalizeRoundState,
+      soundEnabled,
+      showToast,
+      syncStateToServer,
+    ],
   )
 
   useEffect(() => {
-    timeoutCallbackRef.current = (role) => {
-      void handleTurnTimeout(role)
+    timeoutCallbackRef.current = (uid) => {
+      void handleTurnTimeout(uid)
     }
   }, [handleTurnTimeout])
 
-  // 30 saniyəlik geri sayım taymeri
+  // Geri sayım taymeri (otaq ayarına uyğun)
   useEffect(() => {
     if (
       dealPhase !== 'ready' ||
@@ -1594,42 +2168,63 @@ export function OnlineGameScreen({
       gs.matchOver ||
       onlineUndoFlight !== null
     ) {
-      setSecondsLeft(TURN_DURATION_SEC)
+      setSecondsLeft(turnDurationSec)
       return
     }
 
     const startedAt = gs.turnStartedAt ?? Date.now()
-    const turnKey = `${gs.roundNumber}-${gs.turn}-${startedAt}`
+    const currentTurnUid =
+      activeTurnUserId ?? (gs.turn === 'host' ? roomHostId : roomGuestId) ?? ''
+    const currentTurnIdx = Math.max(
+      0,
+      onlineSeats.findIndex((s) => s.userId === currentTurnUid),
+    )
+    const fallbackSeatUid =
+      onlineSeats[(currentTurnIdx + 1) % Math.max(1, onlineSeats.length)]?.userId ?? ''
+    const turnKey = `${gs.roundNumber}-${currentTurnUid}-${startedAt}`
 
     const tick = () => {
       const elapsedMs = Date.now() - startedAt
       const remaining = Math.min(
-        TURN_DURATION_SEC,
-        Math.max(0, Math.ceil((TURN_DURATION_SEC * 1000 - elapsedMs) / 1000)),
+        turnDurationSec,
+        Math.max(0, Math.ceil((turnDurationSec * 1000 - elapsedMs) / 1000)),
       )
       setSecondsLeft(remaining)
 
       if (
-        gs.turn === myRole &&
-        elapsedMs >= TURN_DURATION_SEC * 1000 &&
+        currentTurnUid &&
+        currentTurnUid === myUserId &&
+        elapsedMs >= turnDurationSec * 1000 &&
         timeoutHandledTurnKeyRef.current !== turnKey
       ) {
         timeoutHandledTurnKeyRef.current = turnKey
-        timeoutCallbackRef.current?.(myRole)
+        timeoutCallbackRef.current?.(currentTurnUid)
       } else if (
-        gs.turn === oppRole &&
-        elapsedMs >= (TURN_DURATION_SEC + 4) * 1000 &&
+        currentTurnUid &&
+        currentTurnUid !== myUserId &&
+        myUserId === fallbackSeatUid &&
+        elapsedMs >= (turnDurationSec + 4) * 1000 &&
         timeoutHandledTurnKeyRef.current !== turnKey
       ) {
         timeoutHandledTurnKeyRef.current = turnKey
-        timeoutCallbackRef.current?.(oppRole)
+        timeoutCallbackRef.current?.(currentTurnUid)
       }
     }
 
     tick()
     const timer = window.setInterval(tick, 250)
     return () => window.clearInterval(timer)
-  }, [dealPhase, gs, myRole, oppRole, onlineUndoFlight])
+  }, [
+    dealPhase,
+    gs,
+    turnDurationSec,
+    activeTurnUserId,
+    roomHostId,
+    roomGuestId,
+    onlineSeats,
+    myUserId,
+    onlineUndoFlight,
+  ])
 
   const handleSelectTile = (tile: DominoTileData) => {
     if (!isMyTurn || !gs) return
@@ -1645,7 +2240,12 @@ export function OnlineGameScreen({
       return
     }
 
-    if (sides.length === 1 || gs.leftEnd === gs.rightEnd) {
+    if (
+      sides.length === 1 ||
+      (gs.leftEnd === gs.rightEnd &&
+        (activeVariant !== 'telefon' ||
+          (gs.leftArm.length === 0 && gs.rightArm.length === 0)))
+    ) {
       setSelectedTileId(null)
       void executeOnlineMove(tile, sides[0] ?? 'right')
       return
@@ -1670,10 +2270,20 @@ export function OnlineGameScreen({
     const restBazaar = gs.bazaar.filter((_, idx) => idx !== index)
     const nextMyHand = [...myHand, drawn]
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
+    const nextHandsByUserId: Record<string, DominoTileData[]> = {
+      ...(gs.handsByUserId ?? {}),
+    }
+    if (myUserId) nextHandsByUserId[myUserId] = nextMyHand
+
     const nextState: OnlineGameState = {
       ...gs,
+      stateSeq: nextSeq,
+      handsByUserId: nextHandsByUserId,
       hostHand: isHost ? nextMyHand : gs.hostHand,
-      guestHand: !isHost ? nextMyHand : gs.guestHand,
+      guestHand: !isHost && mySeatIndex === 1 ? nextMyHand : gs.guestHand,
       bazaar: restBazaar,
       turnStartedAt: Date.now(),
       undoSnapshot: null,
@@ -1703,10 +2313,23 @@ export function OnlineGameScreen({
   const handlePassTurn = async () => {
     if (!room || !gs || !isMyTurn || gs.bazaar.length > 0) return
 
-    const oppCurrentHand = isHost ? gs.guestHand : gs.hostHand
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
+    const nextSeat = onlineSeats[(mySeatIndex + 1) % Math.max(1, onlineSeats.length)]
+    const nextTurnUserId = nextSeat?.userId
+    const nextTurnRole: 'host' | 'guest' =
+      nextTurnUserId === room.host_id ? 'host' : 'guest'
+
     let nextState: OnlineGameState = {
       ...gs,
-      turn: oppRole,
+      stateSeq: nextSeq,
+      activeTurnUserId: nextTurnUserId,
+      timeoutsByUserId: {
+        ...(gs.timeoutsByUserId ?? {}),
+        ...(myUserId ? { [myUserId]: 0 } : {}),
+      },
+      turn: nextTurnRole,
       turnStartedAt: Date.now(),
       hostConsecutiveTimeouts: isHost ? 0 : (gs.hostConsecutiveTimeouts ?? 0),
       guestConsecutiveTimeouts: !isHost ? 0 : (gs.guestConsecutiveTimeouts ?? 0),
@@ -1714,12 +2337,50 @@ export function OnlineGameScreen({
       undoRequest: null,
     }
 
-    if (!hasAnyLegalMove(oppCurrentHand, gs.leftEnd, gs.rightEnd)) {
-      const hPips = calculateHandPips(gs.hostHand)
-      const gPips = calculateHandPips(gs.guestHand)
-      const blockedWinner =
-        hPips < gPips ? 'host' : gPips < hPips ? 'guest' : 'draw'
-      nextState = finalizeRoundState(nextState, blockedWinner, 'blocked')
+    const anyoneCanMove = onlineSeats.some((s) =>
+      hasAnyLegalMove(getSeatHand(gs, s), gs.leftEnd, gs.rightEnd),
+    )
+
+    if (!anyoneCanMove) {
+      if (isTeam2v2) {
+        const teamAPips = onlineSeats
+          .filter((s) => s.team === 'A')
+          .reduce((sum, s) => sum + calculateHandPips(getSeatHand(gs, s)), 0)
+        const teamBPips = onlineSeats
+          .filter((s) => s.team === 'B')
+          .reduce((sum, s) => sum + calculateHandPips(getSeatHand(gs, s)), 0)
+        const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
+            winnerTeam: winTeam,
+          },
+          'blocked',
+        )
+      } else {
+        let minPips = Infinity
+        let bestSeat: RoomSeatPlayer | null = null
+        let tie = false
+        for (const s of onlineSeats) {
+          const p = calculateHandPips(getSeatHand(gs, s))
+          if (p < minPips) {
+            minPips = p
+            bestSeat = s
+            tie = false
+          } else if (p === minPips) {
+            tie = true
+          }
+        }
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: tie ? 'draw' : bestSeat?.userId === room.host_id ? 'host' : 'guest',
+            winnerUserId: tie ? null : (bestSeat?.userId ?? null),
+          },
+          'blocked',
+        )
+      }
     }
 
     setRoom((prev) =>
@@ -1743,6 +2404,7 @@ export function OnlineGameScreen({
       !room ||
       !gs ||
       !room.is_private ||
+      onlineSeats.length > 2 ||
       gs.roundSummary ||
       gs.turn !== oppRole ||
       !gs.undoSnapshot ||
@@ -1751,11 +2413,16 @@ export function OnlineGameScreen({
       return
     }
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
     const nextState: OnlineGameState = {
       ...gs,
+      stateSeq: nextSeq,
       undoRequest: {
         id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         requester: myRole,
+        requesterUserId: myUserId,
         status: 'pending',
       },
     }
@@ -1774,6 +2441,9 @@ export function OnlineGameScreen({
       return
     }
 
+    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+    lastLocalSeqRef.current = nextSeq
+
     if (approve && gs.undoSnapshot) {
       const snap = gs.undoSnapshot
       const oppSnapHand = oppRole === 'host' ? snap.hostHand : snap.guestHand
@@ -1785,8 +2455,18 @@ export function OnlineGameScreen({
         triggerOnlineUndoFlight(returnedTile, 'to-opp')
       }
 
+      const oppUid = oppRole === 'host' ? room.host_id : (room.guest_id ?? otherSeats[0]?.userId)
+      const restoredHandsByUserId = snap.handsByUserId ?? {
+        ...(gs.handsByUserId ?? {}),
+        ...(room.host_id ? { [room.host_id]: snap.hostHand } : {}),
+        ...(room.guest_id ? { [room.guest_id]: snap.guestHand } : {}),
+      }
+
       const nextState: OnlineGameState = {
         ...gs,
+        stateSeq: nextSeq,
+        handsByUserId: restoredHandsByUserId,
+        activeTurnUserId: oppUid,
         hostHand: snap.hostHand,
         guestHand: snap.guestHand,
         bazaar: snap.bazaar,
@@ -1806,6 +2486,7 @@ export function OnlineGameScreen({
     } else {
       const nextState: OnlineGameState = {
         ...gs,
+        stateSeq: nextSeq,
         undoSnapshot: null,
         undoRequest: null,
       }
@@ -1816,13 +2497,19 @@ export function OnlineGameScreen({
 
   const handleNextOnlineRound = async () => {
     if (!room || !gs) return
+    const freshBase = buildInitialOnlineGameState(
+      gs.roundNumber + 1,
+      gs.hostScore,
+      gs.guestScore,
+      activeVariant,
+      onlineSeats,
+      room.game_state?.roomSettings,
+      gs.scoresByUserId,
+      gs.teamScores,
+    )
+    lastLocalSeqRef.current = freshBase.stateSeq ?? 1
     const fresh: OnlineGameState = {
-      ...buildInitialOnlineGameState(
-        gs.roundNumber + 1,
-        gs.hostScore,
-        gs.guestScore,
-        activeVariant,
-      ),
+      ...freshBase,
       chatMessages: gs.chatMessages ?? [],
     }
     setRoom({ ...room, game_state: fresh })
@@ -1833,7 +2520,15 @@ export function OnlineGameScreen({
     if (!room || !gs || !gs.matchOver || gs.closedByOpponent) return
 
     if (gs.rematchRequest === oppRole) {
-      const freshMatch = buildInitialOnlineGameState(1, 0, 0, activeVariant)
+      const freshMatch = buildInitialOnlineGameState(
+        1,
+        0,
+        0,
+        activeVariant,
+        onlineSeats,
+        room.game_state?.roomSettings,
+      )
+      lastLocalSeqRef.current = freshMatch.stateSeq ?? 1
       animatedRoundRef.current = null
       setShowSummaryModal(false)
       setRoom({ ...room, status: 'playing', game_state: freshMatch })
@@ -1842,8 +2537,11 @@ export function OnlineGameScreen({
     }
 
     if (!gs.rematchRequest) {
+      const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
       const nextState: OnlineGameState = {
         ...gs,
+        stateSeq: nextSeq,
         rematchRequest: myRole,
       }
       setRoom({ ...room, game_state: nextState })
@@ -1862,12 +2560,18 @@ export function OnlineGameScreen({
 
   const loserRemainingTiles: DominoTileData[] = useMemo(() => {
     if (!gs?.roundSummary) return []
+    if (onlineSeats.length > 2 && gs.roundSummary.tilesByUserId) {
+      const winnerUid = gs.roundSummary.winnerUserId
+      return Object.entries(gs.roundSummary.tilesByUserId)
+        .filter(([uid]) => uid !== winnerUid)
+        .flatMap(([, tiles]) => tiles)
+    }
     const hostTiles = gs.roundSummary.hostRemainingTiles ?? gs.hostHand
     const guestTiles = gs.roundSummary.guestRemainingTiles ?? gs.guestHand
     if (gs.roundSummary.winner === 'host') return guestTiles
     if (gs.roundSummary.winner === 'guest') return hostTiles
     return []
-  }, [gs])
+  }, [gs, onlineSeats.length])
 
   if (!room) {
     return (
@@ -1895,7 +2599,7 @@ export function OnlineGameScreen({
     const standbyOffsets = SHUFFLE_OFFSETS.slice(0, 14)
     return (
       <div
-        className={`relative fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
+        className={`fixed inset-0 h-full overflow-hidden bg-gradient-to-b ${tableGradient} flex flex-col justify-between px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3.5 select-none`}
       >
         {/* Arxa fonda hazır oyun masası və daşlar */}
         <div className="flex items-center justify-between max-w-4xl w-full mx-auto h-13 shrink-0 opacity-75 pointer-events-none">
@@ -1961,7 +2665,7 @@ export function OnlineGameScreen({
 
         {/* Ön planda rəqib gözləmə və dəvət kartı */}
         <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[3px] flex items-center justify-center p-4 text-center">
-          <div className="w-full max-w-sm rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/45 p-6 shadow-2xl space-y-5">
+          <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-3xl bg-[#0b3f30]/95 border-2 border-amber-400/45 p-5 sm:p-6 shadow-2xl space-y-4">
             <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto" />
 
             <div>
@@ -1992,9 +2696,9 @@ export function OnlineGameScreen({
                   <span className="px-2.5 py-0.5 rounded-full bg-sky-400/15 border border-sky-400/30 text-sky-200">
                     {onlineSeats.length}/{configuredMaxPlayers} oyunçu
                   </span>
-                  {configuredMaxPlayers === 4 && (
+                  {configuredMaxPlayers >= 3 && (
                     <span className="px-2.5 py-0.5 rounded-full bg-purple-400/15 border border-purple-400/30 text-purple-200">
-                      2×2 Komanda
+                      {isTeam2v2 ? '2×2 Komanda' : `${configuredMaxPlayers} Nəfər Təkli`}
                     </span>
                   )}
                 </div>
@@ -2002,7 +2706,7 @@ export function OnlineGameScreen({
                 <div className="grid grid-cols-2 gap-1.5 text-left">
                   {Array.from({ length: configuredMaxPlayers }).map((_, seatIdx) => {
                     const occupant = onlineSeats[seatIdx]
-                    const teamTag = configuredMaxPlayers === 4 ? (seatIdx % 2 === 0 ? 'Komanda A' : 'Komanda B') : null
+                    const teamTag = isTeam2v2 ? (seatIdx % 2 === 0 ? 'Komanda A' : 'Komanda B') : null
                     return (
                       <div
                         key={seatIdx}
@@ -2162,23 +2866,36 @@ export function OnlineGameScreen({
     )
   }
 
-  const myScore = isHost ? gs.hostScore : gs.guestScore
-  const oppScore = isHost ? gs.guestScore : gs.hostScore
-  const oppName = isHost
-    ? room.guest_username ?? 'Rəqib'
-    : room.host_username
+  const myScore = isTeam2v2 && mySeat?.team
+    ? (gs.teamScores?.[mySeat.team] ?? (mySeat.team === 'A' ? gs.hostScore : gs.guestScore))
+    : mySeat
+      ? getSeatScore(gs, mySeat)
+      : (isHost ? gs.hostScore : gs.guestScore)
+
+  const oppTeamKey: 'A' | 'B' | null = isTeam2v2 && mySeat?.team
+    ? (mySeat.team === 'A' ? 'B' : 'A')
+    : null
+
+  const oppScore = isTeam2v2 && oppTeamKey
+    ? (gs.teamScores?.[oppTeamKey] ?? (oppTeamKey === 'A' ? gs.hostScore : gs.guestScore))
+    : otherSeats[0]
+      ? getSeatScore(gs, otherSeats[0])
+      : (isHost ? gs.guestScore : gs.hostScore)
+
+  const oppName = otherSeats[0]?.username ?? (isHost ? room.guest_username ?? 'Rəqib' : room.host_username)
+  const activeTurnPlayerName = activeTurnSeat?.username ?? oppName
 
   const statusBanner =
     dealPhase === 'shuffling'
-      ? 'Daşlar qarışdırılır...'
+      ? t('shuffling_tiles')
       : dealPhase === 'dealing'
-        ? 'Daşlar paylanır...'
+        ? t('dealing_tiles')
         : onlineUndoFlight
-          ? 'Daş geri qaytarılır...'
+          ? t('undoing_tile')
           : gs.roundSummary
             ? t('round_over')
             : !isMyTurn
-              ? `${oppName} gediş edir (${secondsLeft}s)...`
+              ? `${activeTurnPlayerName} ${t('thinking_suffix')} (${secondsLeft}s)`
               : validDropSides.length > 0
                 ? t('choose_side_hint')
                 : playerCanMove
@@ -2187,27 +2904,41 @@ export function OnlineGameScreen({
                     ? t('draw_tile')
                     : t('pass_turn')
 
-
-
-  const myLeftTiles = isHost
-    ? (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
-    : (gs.roundSummary?.guestRemainingTiles ?? gs.guestHand)
-  const oppLeftTiles = isHost
-    ? (gs.roundSummary?.guestRemainingTiles ?? gs.guestHand)
-    : (gs.roundSummary?.hostRemainingTiles ?? gs.hostHand)
+  const myLeftTiles =
+    gs.roundSummary?.tilesByUserId?.[myUserId] ??
+    (isHost
+      ? (gs.roundSummary?.hostRemainingTiles ?? myHand)
+      : (gs.roundSummary?.guestRemainingTiles ?? myHand))
+  const oppLeftTiles =
+    (otherSeats[0] ? gs.roundSummary?.tilesByUserId?.[otherSeats[0].userId] : undefined) ??
+    (isHost
+      ? (gs.roundSummary?.guestRemainingTiles ?? oppHand)
+      : (gs.roundSummary?.hostRemainingTiles ?? oppHand))
 
   const canRequestFriendUndo = Boolean(
     room.is_private &&
+      onlineSeats.length === 2 &&
+      (roomSettings?.allowUndo ?? true) &&
       dealPhase === 'ready' &&
       !gs.roundSummary &&
       gs.turn === oppRole &&
       gs.undoSnapshot,
   )
 
-  onlineMatchEndedRef.current = Boolean(gs.matchOver || gs.closedByOpponent)
-
   const isLowTime =
     dealPhase === 'ready' && !gs.roundSummary && secondsLeft <= 10
+
+  const didMySideWinRound = Boolean(
+    gs.roundSummary &&
+      ((isTeam2v2 && mySeat?.team && gs.roundSummary.winnerTeam === mySeat.team) ||
+        (gs.roundSummary.winnerUserId && gs.roundSummary.winnerUserId === myUserId) ||
+        (!isTeam2v2 && onlineSeats.length <= 2 && gs.roundSummary.winner === myRole)),
+  )
+  const didOppSideWinRound = Boolean(
+    gs.roundSummary &&
+      ((isTeam2v2 && oppTeamKey && gs.roundSummary.winnerTeam === oppTeamKey) ||
+        (!isTeam2v2 && onlineSeats.length <= 2 && gs.roundSummary.winner === oppRole)),
+  )
 
   return (
     <div
@@ -2220,13 +2951,25 @@ export function OnlineGameScreen({
           className="justify-self-start flex items-center gap-1 px-3 py-2 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-bold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 text-amber-300" />
-          <span>Çıx</span>
+          <span>{t('exit_btn')}</span>
         </button>
 
-        <div className="justify-self-center flex items-center gap-3 px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
+        <div className="justify-self-center flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-1 rounded-full bg-black/45 border border-amber-400/30 shadow-[0_4px_16px_rgba(0,0,0,0.3)]">
           <div className="text-center min-w-[34px]">
-            <div className="text-[10px] text-emerald-300 font-bold leading-tight">SİZ</div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={gs.roundSummary && showSummaryModal ? (gs.roundSummary.winner === myRole ? Math.max(0, myScore - gs.roundSummary.pointsAwarded) : myScore) : myScore} showBadge={false} highlightColor="#34d399" /></div>
+            <div className="text-[10px] text-emerald-300 font-bold leading-tight">
+              {isTeam2v2 ? 'BİZ' : 'SİZ'}
+            </div>
+            <div className="text-sm font-black text-white leading-tight">
+              <AnimatedScoreValue
+                value={
+                  gs.roundSummary && showSummaryModal && didMySideWinRound
+                    ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
+                    : myScore
+                }
+                showBadge={false}
+                highlightColor="#34d399"
+              />
+            </div>
           </div>
 
           <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -2258,7 +3001,7 @@ export function OnlineGameScreen({
                   125.66 *
                   (1 -
                     (dealPhase === 'ready' && !gs.roundSummary
-                      ? Math.max(0, Math.min(1, secondsLeft / 30))
+                      ? Math.max(0, Math.min(1, secondsLeft / Math.max(1, turnDurationSec)))
                       : 1))
                 }
                 className="transition-[stroke-dashoffset,stroke] duration-500 ease-linear"
@@ -2274,12 +3017,37 @@ export function OnlineGameScreen({
             </div>
           </div>
 
-          <div className="text-center min-w-[34px]">
-            <div className="text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[56px]">
-              {oppName.slice(0, 8)}
+          {onlineSeats.length >= 3 && !isTeam2v2 ? (
+            <div className="flex items-center gap-2">
+              {otherSeats.map((s) => (
+                <div key={s.userId} className="text-center min-w-[28px]">
+                  <div className="text-[9px] text-rose-300 font-bold leading-tight truncate max-w-[44px]">
+                    {s.username.slice(0, 5)}
+                  </div>
+                  <div className="text-xs font-black text-white leading-tight">
+                    {getSeatScore(gs, s)}
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="text-sm font-black text-white leading-tight"><AnimatedScoreValue value={gs.roundSummary && showSummaryModal ? (gs.roundSummary.winner === oppRole ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded) : oppScore) : oppScore} showBadge={false} highlightColor="#fb7185" /></div>
-          </div>
+          ) : (
+            <div className="text-center min-w-[34px]">
+              <div className="text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[64px]">
+                {isTeam2v2 ? 'RƏQİB KOM.' : oppName.slice(0, 8)}
+              </div>
+              <div className="text-sm font-black text-white leading-tight">
+                <AnimatedScoreValue
+                  value={
+                    gs.roundSummary && showSummaryModal && didOppSideWinRound
+                      ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
+                      : oppScore
+                  }
+                  showBadge={false}
+                  highlightColor="#fb7185"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="justify-self-end flex items-center gap-1.5 shrink-0">
@@ -2303,79 +3071,158 @@ export function OnlineGameScreen({
           <OpponentReactionBubble
             emojiId={activeOppEmoji?.id ?? null}
             reactionKey={activeOppEmoji?.key ?? null}
-            senderLabel={oppName}
+            senderLabel={activeOppEmoji?.sender ?? oppName}
           />
         </div>
 
-        <div
-          className={`w-full flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl border transition-colors ${
-            dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
-              ? 'bg-amber-400/15 border-amber-400/55 shadow-md'
-              : 'bg-black/25 border-white/10'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-rose-500/25 border border-rose-400/45 text-amber-300 flex items-center justify-center">
-              <User className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">{oppName}</div>
-              <div className="text-[10px] text-amber-300 whitespace-nowrap">
-                {displayedOppTiles.length} {t('tiles_left')}
-                {gs.roundSummary && displayedOppTiles.length > 0
-                  ? ` • ${calculateHandPips(displayedOppTiles)} ${t('pts')}`
-                  : ''}
-              </div>
-            </div>
-          </div>
+        {onlineSeats.length >= 3 ? (
+          <div className={`w-full grid ${onlineSeats.length === 4 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 mb-1`}>
+            {otherSeats.map((s) => {
+              const sHand = getSeatHand(gs, s)
+              const visCount = dealPhase === 'ready' ? sHand.length : (visibleSeatCounts[s.userId] ?? 0)
+              const visTiles = sHand.slice(0, visCount)
+              const isSeatTurn = dealPhase === 'ready' && !gs.roundSummary && activeTurnUserId === s.userId
+              const isPartner = Boolean(isTeam2v2 && mySeat?.team && s.team === mySeat.team)
 
-          <div data-opp-hand="true" className="flex items-center gap-1.5 shrink-0">
-            <span
-              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
+              return (
+                <div
+                  key={s.userId}
+                  data-opp-seat={s.userId}
+                  className={`rounded-2xl border p-1.5 sm:p-2 transition-colors flex flex-col gap-1 ${
+                    isSeatTurn
+                      ? 'bg-amber-400/15 border-amber-400/60 shadow-md'
+                      : isPartner
+                        ? 'bg-emerald-500/12 border-emerald-400/35'
+                        : 'bg-black/25 border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <div
+                        className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center ${
+                          isPartner
+                            ? 'bg-emerald-500/25 border-emerald-400/45 text-emerald-300'
+                            : 'bg-rose-500/20 border-rose-400/40 text-amber-300'
+                        }`}
+                      >
+                        <User className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
+                          <span className="truncate">{s.username}</span>
+                          {isPartner && (
+                            <span className="shrink-0 px-1 py-0.5 rounded bg-emerald-400/20 text-emerald-300 text-[8px] font-black">
+                              ORTAQ
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[9px] text-amber-300 truncate">
+                          {visTiles.length} {t('tiles_left')}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isSeatTurn && (
+                      <span className="px-1.5 py-0.5 rounded-lg bg-amber-400/25 text-amber-200 text-[9px] font-black animate-pulse shrink-0">
+                        ...
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    data-opp-hand="true"
+                    className="flex items-center gap-0.5 overflow-x-auto no-scrollbar min-h-[42px] px-0.5"
+                  >
+                    {visTiles.map((tile, idx) => (
+                      <div key={tile.id ?? idx} data-tile-id={tile.id} className="shrink-0">
+                        <DominoTile
+                          top={tile.a}
+                          bottom={tile.b}
+                          theme={tileTheme}
+                          size="sm"
+                          faceDown={!gs.roundSummary && !(isAdminOnline && adminPrivileges.xrayOpponentTiles)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <>
+            <div
+              data-opp-seat={otherSeats[0]?.userId ?? (isHost ? room.guest_id ?? 'guest' : room.host_id)}
+              className={`w-full flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl border transition-colors ${
                 dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
-                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 animate-pulse'
-                  : 'bg-black/35 border-white/10 text-emerald-100/80'
+                  ? 'bg-amber-400/15 border-amber-400/55 shadow-md'
+                  : 'bg-black/25 border-white/10'
               }`}
             >
-              {dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
-                ? 'Düşünür...'
-                : 'Onlayn'}
-            </span>
-          </div>
-        </div>
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-rose-500/25 border border-rose-400/45 text-amber-300 flex items-center justify-center">
+                  <User className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">{oppName}</div>
+                  <div className="text-[10px] text-amber-300 whitespace-nowrap">
+                    {displayedOppTiles.length} {t('tiles_left')}
+                    {gs.roundSummary && displayedOppTiles.length > 0
+                      ? ` • ${calculateHandPips(displayedOppTiles)} ${t('pts')}`
+                      : ''}
+                  </div>
+                </div>
+              </div>
 
-        <div
-          data-opp-hand="true"
-          className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
-        >
-          {displayedOppTiles.map((tile, idx) => (
-            <motion.div
-              key={tile.id ?? idx}
-              data-tile-id={tile.id}
-              layout
-              initial={{ opacity: 0, y: 28, scale: 0.75 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                scale: gs.roundSummary ? 1.04 : 1,
-              }}
-              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-              className={
-                gs.roundSummary
-                  ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
-                  : ''
-              }
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
+                    dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
+                      ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 animate-pulse'
+                      : 'bg-black/35 border-white/10 text-emerald-100/80'
+                  }`}
+                >
+                  {dealPhase === 'ready' && !isMyTurn && !gs.roundSummary
+                    ? 'Düşünür...'
+                    : 'Onlayn'}
+                </span>
+              </div>
+            </div>
+
+            <div
+              data-opp-hand="true"
+              className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
             >
-              <DominoTile
-                top={tile.a}
-                bottom={tile.b}
-                theme={tileTheme}
-                size="sm"
-                faceDown={!gs.roundSummary && !(isAdminOnline && adminPrivileges.xrayOpponentTiles)}
-              />
-            </motion.div>
-          ))}
-        </div>
+              {displayedOppTiles.map((tile, idx) => (
+                <motion.div
+                  key={tile.id ?? idx}
+                  data-tile-id={tile.id}
+                  layout
+                  initial={{ opacity: 0, y: 28, scale: 0.75 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    scale: gs.roundSummary ? 1.04 : 1,
+                  }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                  className={
+                    gs.roundSummary
+                      ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
+                      : ''
+                  }
+                >
+                  <DominoTile
+                    top={tile.a}
+                    bottom={tile.b}
+                    theme={tileTheme}
+                    size="sm"
+                    faceDown={!gs.roundSummary && !(isAdminOnline && adminPrivileges.xrayOpponentTiles)}
+                  />
+                </motion.div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Dostun Geri Alma Sorğusu Bildirişi */}
@@ -2446,7 +3293,7 @@ export function OnlineGameScreen({
           latestTileId={gs.latestTileId}
           latestTileOrigin={latestTileOrigin}
           winningTileId={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? gs.latestTileId : null}
-          winningFrom={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? (gs.roundSummary.winner === myRole ? 'player' : 'opponent') : null}
+          winningFrom={gs.roundSummary?.reason === 'domino' && gs.roundSummary.winner !== 'draw' ? (didMySideWinRound ? 'player' : 'opponent') : null}
           tileTheme={tileTheme}
           tableBorderClass={tableBorder}
           validDropSides={validDropSides}
@@ -2516,10 +3363,11 @@ export function OnlineGameScreen({
                     )
                   })}
 
-                                {dealPhase === 'dealing' && undealtCount === 0 && visibleBazaarCount < 14 && (
+                {dealPhase === 'dealing' && undealtCount === 0 && gs.bazaar.length > 0 && visibleBazaarCount < Math.min(14, gs.bazaar.length) && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    {Array.from({ length: 14 }).map((_, i) => {
-                      const progress = i / 13
+                    {Array.from({ length: Math.min(14, gs.bazaar.length) }).map((_, i, arr) => {
+                      const denom = Math.max(1, arr.length - 1)
+                      const progress = i / denom
                       const angleRad = (-Math.PI * 0.42) + progress * (Math.PI * 0.84)
                       const arcX = Math.cos(angleRad) * 62 - 22
                       const arcY = Math.sin(angleRad) * 56
@@ -2565,27 +3413,42 @@ export function OnlineGameScreen({
                   </div>
                 )}
 
-                {dealPhase === 'dealing' && flyingTarget && flyingTarget.to !== 'bazaar' && (
-                  <motion.div
-                    key={flyingTarget.id}
-                    initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
-                    animate={
-                      flyingTarget.to === 'player'
-                        ? { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
-                        : { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
-                    }
-                    transition={{ duration: 0.13, ease: 'easeOut' }}
-                    className="absolute z-20"
-                  >
-                    <DominoTile
-                      top={0}
-                      bottom={0}
-                      theme={tileTheme}
-                      size="sm"
-                      faceDown
-                    />
-                  </motion.div>
-                )}
+                {dealPhase === 'dealing' && flyingTarget && flyingTarget.to !== 'bazaar' && (() => {
+                  const sIdx = flyingTarget.seat ?? (flyingTarget.to === 'player' ? 0 : 1)
+                  const totalPlayers = Math.max(2, onlineSeats.length)
+                  const coords =
+                    sIdx === 0
+                      ? { x: -14, y: 165, rotate: -12 }
+                      : totalPlayers === 4
+                        ? sIdx === 1
+                          ? { x: -115, y: -155, rotate: -18 }
+                          : sIdx === 2
+                            ? { x: 0, y: -165, rotate: 0 }
+                            : { x: 115, y: -155, rotate: 18 }
+                        : totalPlayers === 3
+                          ? sIdx === 1
+                            ? { x: -95, y: -160, rotate: -14 }
+                            : { x: 95, y: -160, rotate: 14 }
+                          : { x: 14, y: -165, rotate: 12 }
+
+                  return (
+                    <motion.div
+                      key={flyingTarget.id}
+                      initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                      animate={{ ...coords, scale: 0.78, opacity: 0.15 }}
+                      transition={{ duration: 0.13, ease: 'easeOut' }}
+                      className="absolute z-20"
+                    >
+                      <DominoTile
+                        top={0}
+                        bottom={0}
+                        theme={tileTheme}
+                        size="sm"
+                        faceDown
+                      />
+                    </motion.div>
+                  )
+                })()}
               </div>
             </motion.div>
           )}
@@ -2636,10 +3499,14 @@ export function OnlineGameScreen({
       {/* Oyunçunun Əli + Geri Al + Emoji Göndərmə Paneli */}
       <div className="max-w-4xl w-full mx-auto shrink-0">
         <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-1.5 rounded-2xl bg-black/25 border border-white/10">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
-              {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <PlayerAvatar
+              username={user?.username ?? 'DP'}
+              avatarId={user?.avatarId}
+              avatarUrl={user?.avatarUrl}
+              frameId={user?.frameId}
+              size="xs"
+            />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-white flex items-center gap-1">
                 <span className="truncate">{user?.username}</span>
@@ -2657,7 +3524,7 @@ export function OnlineGameScreen({
               </div>
               <div className="text-[10px] text-amber-300 whitespace-nowrap">
                 {calculateHandPips(displayedMyHand)} {t('pts')}
-                <span className="hidden sm:inline"> • {t('target_score')}</span>
+                <span className="hidden sm:inline"> • {targetMatchScore} {t('pts')}</span>
               </div>
             </div>
           </div>
@@ -2771,7 +3638,7 @@ export function OnlineGameScreen({
           </div>
         </div>
 
-        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1 pt-5 overflow-x-auto overflow-y-hidden h-[112px] pb-1.5 pt-4 shrink-0 w-full`}>
+        <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1.5 pt-4 overflow-x-auto overflow-y-hidden h-[112px] shrink-0 w-full`}>
           {displayedMyHand.map((tile) => {
             const playable =
               isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)
@@ -2806,7 +3673,7 @@ export function OnlineGameScreen({
                   bottom={tile.b}
                   theme={tileTheme}
                   size="md"
-                  playable={playable}
+                  playable={playable && assistMode}
                   selected={selectedTileId === tile.id}
                   onClick={() => handleSelectTile(tile)}
                 />
@@ -2830,60 +3697,102 @@ export function OnlineGameScreen({
         onClose={() => setIsBazaarOpen(false)}
       />
 
-      {/* Oyun Bağlananda Hər İki Oyunçunun Daşları və Cəmi */}
+      {/* Oyun Bağlananda Bütün Oyunçuların Daşları və Cəmi */}
       {gs.roundSummary?.reason === 'blocked' && !showSummaryModal && (
         <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-3">
           <motion.div
             initial={{ scale: 0.85, opacity: 0, y: 12 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 26 }}
-            className="w-full max-w-md rounded-3xl bg-[#072e23]/95 border-2 border-amber-400/70 p-4 text-center shadow-[0_0_45px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-3"
+            className="w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#072e23]/95 border-2 border-amber-400/70 p-4 text-center shadow-[0_0_45px_rgba(0,0,0,0.75)] backdrop-blur-md space-y-2.5"
           >
             <div className="inline-block px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-xs font-black text-amber-300 tracking-wide">
               OYUN BAĞLANDI — DAŞLAR AÇILIR
             </div>
 
-            <div className="rounded-2xl bg-[#041c15] border border-rose-400/30 p-2.5">
-              <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
-                <span className="text-rose-300">{oppName}</span>
-                <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-200">
-                  Cəmi: {calculateHandPips(oppLeftTiles)} xal
-                </span>
-              </div>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {oppLeftTiles.length > 0 ? (
-                  oppLeftTiles.map((tile, idx) => (
-                    <div key={`oblk-scr-opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
-                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
-                      <span className="text-[10px] font-bold text-rose-200/85">{tile.a + tile.b}</span>
+            {onlineSeats.length >= 3 ? (
+              onlineSeats.map((s) => {
+                const isMe = s.userId === myUserId
+                const sTiles = gs.roundSummary?.tilesByUserId?.[s.userId] ?? getSeatHand(gs, s)
+                return (
+                  <div
+                    key={s.userId}
+                    className={`rounded-2xl bg-[#041c15] border p-2.5 ${
+                      isMe ? 'border-emerald-400/35' : 'border-rose-400/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-extrabold mb-1.5 px-1">
+                      <span className={isMe ? 'text-emerald-300' : 'text-rose-300'}>
+                        {isMe ? `${s.username} (Siz)` : s.username}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-lg ${
+                          isMe ? 'bg-emerald-500/20 text-emerald-200' : 'bg-rose-500/20 text-rose-200'
+                        }`}
+                      >
+                        Cəmi: {calculateHandPips(sTiles)} xal
+                      </span>
                     </div>
-                  ))
-                ) : (
-                  <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
-                )}
-              </div>
-            </div>
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {sTiles.length > 0 ? (
+                        sTiles.map((tile, idx) => (
+                          <div key={`oblk-${s.userId}-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                            <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                            <span className="text-[9px] font-bold text-emerald-100/80">{tile.a + tile.b}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
+                      )}
+                    </div>
+                  </div>
+                )
+              })
+            ) : (
+              <>
+                <div className="rounded-2xl bg-[#041c15] border border-rose-400/30 p-2.5">
+                  <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
+                    <span className="text-rose-300">{oppName}</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-200">
+                      Cəmi: {calculateHandPips(oppLeftTiles)} xal
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {oppLeftTiles.length > 0 ? (
+                      oppLeftTiles.map((tile, idx) => (
+                        <div key={`oblk-scr-opp-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                          <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                          <span className="text-[10px] font-bold text-rose-200/85">{tile.a + tile.b}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
+                    )}
+                  </div>
+                </div>
 
-            <div className="rounded-2xl bg-[#041c15] border border-emerald-400/30 p-2.5">
-              <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
-                <span className="text-emerald-300">Siz</span>
-                <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-200">
-                  Cəmi: {calculateHandPips(myLeftTiles)} xal
-                </span>
-              </div>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {myLeftTiles.length > 0 ? (
-                  myLeftTiles.map((tile, idx) => (
-                    <div key={`oblk-scr-my-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
-                      <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
-                      <span className="text-[10px] font-bold text-emerald-200/85">{tile.a + tile.b}</span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
-                )}
-              </div>
-            </div>
+                <div className="rounded-2xl bg-[#041c15] border border-emerald-400/30 p-2.5">
+                  <div className="flex items-center justify-between text-xs font-extrabold mb-2 px-1">
+                    <span className="text-emerald-300">Siz</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-200">
+                      Cəmi: {calculateHandPips(myLeftTiles)} xal
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {myLeftTiles.length > 0 ? (
+                      myLeftTiles.map((tile, idx) => (
+                        <div key={`oblk-scr-my-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                          <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                          <span className="text-[10px] font-bold text-emerald-200/85">{tile.a + tile.b}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-xs text-emerald-200/60">Daş qalmayıb (0 xal)</span>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </motion.div>
         </div>
       )}
@@ -2892,8 +3801,11 @@ export function OnlineGameScreen({
       {gs.roundSummary && showSummaryModal && (() => {
         const isRoomClosedNeutral =
           gs.roundSummary.reason === 'forfeit' && gs.roundSummary.winner === 'draw'
-        const isVictory = !isRoomClosedNeutral && gs.roundSummary.winner === myRole
-        const isDefeat = !isRoomClosedNeutral && gs.roundSummary.winner === oppRole
+        const isVictory = !isRoomClosedNeutral && didMySideWinRound
+        const isDefeat =
+          !isRoomClosedNeutral &&
+          !isVictory &&
+          gs.roundSummary.winner !== 'draw'
         const hasRightAction = !gs.matchOver || !gs.closedByOpponent
 
         const cardBorderClass = isRoomClosedNeutral
@@ -2930,19 +3842,21 @@ export function OnlineGameScreen({
             ? isVictory
               ? 'Təbriklər, Qalib Gəldiniz!'
               : isDefeat
-                ? 'Matç Başa Çatdı'
+                ? gs.roundSummary.winnerLabel || 'Matç Başa Çatdı'
                 : t('match_over')
             : isVictory
               ? t('you_won_round')
               : isDefeat
-                ? t('opponent_won_round')
+                ? (gs.roundSummary.winnerLabel || t('opponent_won_round'))
                 : t('draw_round')
 
         const reasonSubtitleText =
           gs.roundSummary.reason === 'forfeit'
             ? gs.roundSummary.winner === 'draw'
-              ? `${oppName} masanı tərk etdiyi üçün oyun statistika təsiri olmadan bağlandı.`
-              : gs.roundSummary.winner === myRole
+              ? gs.roundSummary.winnerLabel
+                ? `${gs.roundSummary.winnerLabel} — oyun statistika təsiri olmadan bağlandı.`
+                : `${oppName} masanı tərk etdiyi üçün oyun statistika təsiri olmadan bağlandı.`
+              : isVictory
                 ? `${oppName} oyunu tərk etdi. Texniki qələbə qazandınız.`
                 : 'Oyunu tərk etdiyiniz üçün texniki məğlubiyyət qeydə alındı.'
             : gs.roundSummary.reason === 'timeout'
@@ -3026,9 +3940,11 @@ export function OnlineGameScreen({
                 loserRemainingTiles.length > 0 && (
                   <div className="mt-3.5 rounded-2xl bg-[#041913]/90 border border-amber-400/25 p-3">
                     <div className="text-[11px] font-extrabold text-amber-300 mb-2">
-                      {gs.roundSummary.winner === myRole
-                        ? `${oppName} əlində qalan daşlar:`
-                        : 'Sizin əlinizdə qalan daşlar:'}
+                      {isVictory
+                        ? onlineSeats.length > 2
+                          ? 'Digər oyunçuların əlində qalan daşlar:'
+                          : `${oppName} əlində qalan daşlar:`
+                        : 'Sizin və digər rəqiblərin qalan daşları:'}
                     </div>
                     <div className="flex flex-wrap justify-center gap-1.5">
                       {loserRemainingTiles.map((tile, idx) => (
@@ -3063,68 +3979,97 @@ export function OnlineGameScreen({
 
               {/* Bağlı Oyun (Blocked) Daş Müqayisəsi */}
               {gs.roundSummary.reason === 'blocked' && (
-                <div className="mt-3.5 rounded-2xl bg-[#041913]/90 border border-amber-400/25 p-3 space-y-3">
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] font-extrabold text-rose-300 mb-1.5">
-                      <span>{oppName} daşları:</span>
-                      <span>Cəmi: {calculateHandPips(oppLeftTiles)} xal</span>
-                    </div>
-                    {oppLeftTiles.length > 0 ? (
-                      <div className="flex flex-wrap justify-center gap-1.5">
-                        {oppLeftTiles.map((tile, idx) => (
-                          <div
-                            key={`opp-${tile.id}-${idx}`}
-                            className="flex flex-col items-center gap-0.5"
-                          >
-                            <DominoTile
-                              top={tile.a}
-                              bottom={tile.b}
-                              theme={tileTheme}
-                              size="sm"
-                            />
-                            <span className="text-[10px] font-bold text-rose-200/80">
-                              {tile.a + tile.b}
-                            </span>
+                <div className="mt-3.5 rounded-2xl bg-[#041913]/90 border border-amber-400/25 p-3 space-y-2.5">
+                  {onlineSeats.length >= 3 ? (
+                    onlineSeats.map((s) => {
+                      const isMe = s.userId === myUserId
+                      const sTiles = gs.roundSummary?.tilesByUserId?.[s.userId] ?? getSeatHand(gs, s)
+                      return (
+                        <div key={`sum-blk-${s.userId}`} className="pt-2 first:pt-0 border-t first:border-t-0 border-white/10">
+                          <div className={`flex items-center justify-between text-[11px] font-extrabold mb-1.5 ${isMe ? 'text-emerald-300' : 'text-rose-300'}`}>
+                            <span>{isMe ? 'Sizin daşlarınız:' : `${s.username}:`}</span>
+                            <span>Cəmi: {calculateHandPips(sTiles)} {t('pts')}</span>
                           </div>
-                        ))}
+                          {sTiles.length > 0 ? (
+                            <div className="flex flex-wrap justify-center gap-1">
+                              {sTiles.map((tile, idx) => (
+                                <div key={`sum-${s.userId}-${tile.id}-${idx}`} className="flex flex-col items-center gap-0.5">
+                                  <DominoTile top={tile.a} bottom={tile.b} theme={tileTheme} size="sm" />
+                                  <span className="text-[9px] font-bold text-emerald-100/80">{tile.a + tile.b}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-emerald-200/60">0 {t('pts')}</div>
+                          )}
+                        </div>
+                      )
+                    })
+                  ) : (
+                    <>
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] font-extrabold text-rose-300 mb-1.5">
+                          <span>{oppName} daşları:</span>
+                          <span>Cəmi: {calculateHandPips(oppLeftTiles)} xal</span>
+                        </div>
+                        {oppLeftTiles.length > 0 ? (
+                          <div className="flex flex-wrap justify-center gap-1.5">
+                            {oppLeftTiles.map((tile, idx) => (
+                              <div
+                                key={`opp-${tile.id}-${idx}`}
+                                className="flex flex-col items-center gap-0.5"
+                              >
+                                <DominoTile
+                                  top={tile.a}
+                                  bottom={tile.b}
+                                  theme={tileTheme}
+                                  size="sm"
+                                />
+                                <span className="text-[10px] font-bold text-rose-200/80">
+                                  {tile.a + tile.b}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="text-[11px] text-emerald-200/60">0 xal</div>
-                    )}
-                  </div>
 
-                  <div className="pt-2 border-t border-white/10">
-                    <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-300 mb-1.5">
-                      <span>Sizin daşlarınız:</span>
-                      <span>Cəmi: {calculateHandPips(myLeftTiles)} xal</span>
-                    </div>
-                    {myLeftTiles.length > 0 ? (
-                      <div className="flex flex-wrap justify-center gap-1.5">
-                        {myLeftTiles.map((tile, idx) => (
-                          <div
-                            key={`my-${tile.id}-${idx}`}
-                            className="flex flex-col items-center gap-0.5"
-                          >
-                            <DominoTile
-                              top={tile.a}
-                              bottom={tile.b}
-                              theme={tileTheme}
-                              size="sm"
-                            />
-                            <span className="text-[10px] font-bold text-emerald-200/80">
-                              {tile.a + tile.b}
-                            </span>
+                      <div className="pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-300 mb-1.5">
+                          <span>Sizin daşlarınız:</span>
+                          <span>Cəmi: {calculateHandPips(myLeftTiles)} xal</span>
+                        </div>
+                        {myLeftTiles.length > 0 ? (
+                          <div className="flex flex-wrap justify-center gap-1.5">
+                            {myLeftTiles.map((tile, idx) => (
+                              <div
+                                key={`my-${tile.id}-${idx}`}
+                                className="flex flex-col items-center gap-0.5"
+                              >
+                                <DominoTile
+                                  top={tile.a}
+                                  bottom={tile.b}
+                                  theme={tileTheme}
+                                  size="sm"
+                                />
+                                <span className="text-[10px] font-bold text-emerald-200/80">
+                                  {tile.a + tile.b}
+                                </span>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        ) : (
+                          <div className="text-[11px] text-emerald-200/60">0 xal</div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="text-[11px] text-emerald-200/60">0 xal</div>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* Peşəkar VS Hesab Kartı */}
+              {/* Peşəkar VS / Masa Hesab Kartı */}
               <div className="mt-4 rounded-2xl bg-[#041913]/90 border border-white/10 p-3.5 shadow-inner">
                 {showPointsPill && (
                   <div className="mb-2.5 flex justify-center">
@@ -3134,83 +4079,110 @@ export function OnlineGameScreen({
                   </div>
                 )}
 
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                  {/* SİZ */}
-                  <div
-                    className={`rounded-xl p-2.5 border transition ${
-                      isVictory
-                        ? 'bg-emerald-400/10 border-emerald-400/35'
-                        : 'bg-white/[0.03] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                      SİZ
-                    </div>
-                    <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
-                      <AnimatedScoreValue
-                        value={myScore}
-                        initialFrom={
-                          gs.roundSummary.winner === myRole
-                            ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
-                            : myScore
-                        }
-                        delayMs={
-                          gs.roundSummary.reason === 'domino' &&
-                          gs.roundSummary.winner !== 'draw' &&
-                          loserRemainingTiles.length > 0
-                            ? loserRemainingTiles.length * 90 + 480
-                            : 300
-                        }
-                        durationMs={850}
-                        badgeSide="right"
-                        highlightColor="#34d399"
-                      />
-                    </div>
+                {onlineSeats.length >= 3 && !isTeam2v2 ? (
+                  <div className="space-y-1.5">
+                    {onlineSeats.map((s) => {
+                      const sc = getSeatScore(gs, s)
+                      const isWinnerSeat = gs.roundSummary?.winnerUserId === s.userId
+                      const isMe = s.userId === myUserId
+                      return (
+                        <div
+                          key={`score-row-${s.userId}`}
+                          className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                            isWinnerSeat
+                              ? 'bg-emerald-400/15 border-emerald-400/40'
+                              : 'bg-white/[0.03] border-white/[0.06]'
+                          }`}
+                        >
+                          <span className={`text-xs font-extrabold ${isMe ? 'text-emerald-300' : 'text-white'}`}>
+                            {isMe ? `${s.username} (SİZ)` : s.username}
+                          </span>
+                          <span className="text-base font-black text-amber-300 tabular-nums">
+                            {sc} / {targetMatchScore}
+                          </span>
+                        </div>
+                      )
+                    })}
                   </div>
+                ) : (
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                    {/* SİZ */}
+                    <div
+                      className={`rounded-xl p-2.5 border transition ${
+                        isVictory
+                          ? 'bg-emerald-400/10 border-emerald-400/35'
+                          : 'bg-white/[0.03] border-white/[0.06]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                        {isTeam2v2 ? 'BİZİM KOM.' : 'SİZ'}
+                      </div>
+                      <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
+                        <AnimatedScoreValue
+                          value={myScore}
+                          initialFrom={
+                            didMySideWinRound
+                              ? Math.max(0, myScore - gs.roundSummary.pointsAwarded)
+                              : myScore
+                          }
+                          delayMs={
+                            gs.roundSummary.reason === 'domino' &&
+                            gs.roundSummary.winner !== 'draw' &&
+                            loserRemainingTiles.length > 0
+                              ? loserRemainingTiles.length * 90 + 480
+                              : 300
+                          }
+                          durationMs={850}
+                          badgeSide="right"
+                          highlightColor="#34d399"
+                        />
+                      </div>
+                    </div>
 
-                  {/* VS Ayırıcısı */}
-                  <div className="flex flex-col items-center justify-center px-1">
-                    <span className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/10 flex items-center justify-center text-[10px] font-black text-emerald-200/70">
-                      VS
-                    </span>
-                    <span className="mt-1 text-[9px] font-bold text-emerald-200/45 tabular-nums">
-                      101 xal
-                    </span>
-                  </div>
+                    {/* VS Ayırıcısı */}
+                    <div className="flex flex-col items-center justify-center px-1">
+                      <span className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/10 flex items-center justify-center text-[10px] font-black text-emerald-200/70">
+                        VS
+                      </span>
+                      <span className="mt-1 text-[9px] font-bold text-emerald-200/45 tabular-nums">
+                        {targetMatchScore} {t('pts')}
+                      </span>
+                    </div>
 
-                  {/* Rəqib */}
-                  <div
-                    className={`rounded-xl p-2.5 border transition min-w-0 ${
-                      isDefeat
-                        ? 'bg-rose-500/10 border-rose-400/35'
-                        : 'bg-white/[0.03] border-white/[0.06]'
-                    }`}
-                  >
-                    <div className="text-[10px] font-black text-rose-300 truncate">
-                      {oppName}
-                    </div>
-                    <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
-                      <AnimatedScoreValue
-                        value={oppScore}
-                        initialFrom={
-                          gs.roundSummary.winner === oppRole
-                            ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
-                            : oppScore
-                        }
-                        delayMs={
-                          gs.roundSummary.reason === 'domino' &&
-                          gs.roundSummary.winner !== 'draw' &&
-                          loserRemainingTiles.length > 0
-                            ? loserRemainingTiles.length * 90 + 480
-                            : 300
-                        }
-                        durationMs={850}
-                        badgeSide="left"
-                        highlightColor="#fb7185"
-                      />
+                    {/* Rəqib */}
+                    <div
+                      className={`rounded-xl p-2.5 border transition min-w-0 ${
+                        isDefeat
+                          ? 'bg-rose-500/10 border-rose-400/35'
+                          : 'bg-white/[0.03] border-white/[0.06]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-black text-rose-300 truncate">
+                        {isTeam2v2 ? 'RƏQİB KOM.' : oppName}
+                      </div>
+                      <div className="mt-0.5 text-xl font-black text-white tabular-nums flex items-center justify-center">
+                        <AnimatedScoreValue
+                          value={oppScore}
+                          initialFrom={
+                            didOppSideWinRound
+                              ? Math.max(0, oppScore - gs.roundSummary.pointsAwarded)
+                              : oppScore
+                          }
+                          delayMs={
+                            gs.roundSummary.reason === 'domino' &&
+                            gs.roundSummary.winner !== 'draw' &&
+                            loserRemainingTiles.length > 0
+                              ? loserRemainingTiles.length * 90 + 480
+                              : 300
+                          }
+                          durationMs={850}
+                          badgeSide="left"
+                          highlightColor="#fb7185"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Təkrar Oyun Dəvəti (yalnız otaq açıqdırsa) */}
@@ -3346,7 +4318,7 @@ export function OnlineGameScreen({
               <div className="flex items-center gap-2 min-w-0">
                 <MessageCircle className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="text-sm font-black text-amber-300 truncate">
-                  {oppName} ilə çat
+                  {onlineSeats.length > 2 ? 'Masa Çatı' : `${oppName} ilə çat`}
                 </span>
               </div>
               <button
@@ -3365,7 +4337,9 @@ export function OnlineGameScreen({
                 </div>
               ) : (
                 (gs.chatMessages ?? []).map((msg) => {
-                  const isMine = msg.sender === myRole
+                  const isMine = msg.senderUserId
+                    ? msg.senderUserId === myUserId
+                    : msg.sender === myRole
                   const timeStr = new Date(msg.sentAt).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -3498,8 +4472,9 @@ export function OnlineGameScreen({
             </div>
 
             {(() => {
-              const myCurrentScore = isHost ? gs.hostScore : gs.guestScore
-              const oppCurrentScore = isHost ? gs.guestScore : gs.hostScore
+              const myCurrentScore = myScore
+              const oppCurrentScore = oppScore
+              const firstOppSeat = otherSeats[0]
 
               const applyOnlinePatch = async (patch: Partial<OnlineGameState>) => {
                 const nextSeq = (gs.stateSeq ?? 0) + 1
@@ -3511,6 +4486,53 @@ export function OnlineGameScreen({
                 lastLocalSeqRef.current = nextSeq
                 setRoom((prev) => (prev ? { ...prev, game_state: nextState } : prev))
                 await pushGameState(roomId, nextState)
+              }
+
+              const buildMyScorePatch = (nextVal: number): Partial<OnlineGameState> => {
+                const nextScores = { ...(gs.scoresByUserId ?? {}), [myUserId]: nextVal }
+                if (isTeam2v2 && mySeat?.team) {
+                  const nextTeams = {
+                    A: gs.teamScores?.A ?? gs.hostScore,
+                    B: gs.teamScores?.B ?? gs.guestScore,
+                    [mySeat.team]: nextVal,
+                  }
+                  for (const s of onlineSeats) {
+                    if (s.team === mySeat.team) nextScores[s.userId] = nextVal
+                  }
+                  return {
+                    ...(mySeat.team === 'A' ? { hostScore: nextVal } : { guestScore: nextVal }),
+                    teamScores: nextTeams,
+                    scoresByUserId: nextScores,
+                  }
+                }
+                return {
+                  ...(isHost ? { hostScore: nextVal } : { guestScore: nextVal }),
+                  scoresByUserId: nextScores,
+                }
+              }
+
+              const buildOppScorePatch = (nextVal: number): Partial<OnlineGameState> => {
+                const nextScores = { ...(gs.scoresByUserId ?? {}) }
+                if (isTeam2v2 && oppTeamKey) {
+                  const nextTeams = {
+                    A: gs.teamScores?.A ?? gs.hostScore,
+                    B: gs.teamScores?.B ?? gs.guestScore,
+                    [oppTeamKey]: nextVal,
+                  }
+                  for (const s of onlineSeats) {
+                    if (s.team === oppTeamKey) nextScores[s.userId] = nextVal
+                  }
+                  return {
+                    ...(oppTeamKey === 'A' ? { hostScore: nextVal } : { guestScore: nextVal }),
+                    teamScores: nextTeams,
+                    scoresByUserId: nextScores,
+                  }
+                }
+                if (firstOppSeat) nextScores[firstOppSeat.userId] = nextVal
+                return {
+                  ...(isHost ? { guestScore: nextVal } : { hostScore: nextVal }),
+                  scoresByUserId: nextScores,
+                }
               }
 
               return (
@@ -3532,9 +4554,7 @@ export function OnlineGameScreen({
                           type="button"
                           onClick={() => {
                             const nextVal = Math.max(0, myCurrentScore + d)
-                            void applyOnlinePatch(
-                              isHost ? { hostScore: nextVal } : { guestScore: nextVal },
-                            )
+                            void applyOnlinePatch(buildMyScorePatch(nextVal))
                           }}
                           className="py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/30 border border-amber-400/35 text-[11px] font-black text-amber-200 cursor-pointer"
                         >
@@ -3556,9 +4576,7 @@ export function OnlineGameScreen({
                           const v = Number(onlineMyScoreInput)
                           if (!Number.isNaN(v)) {
                             const nextVal = Math.max(0, Math.round(v))
-                            void applyOnlinePatch(
-                              isHost ? { hostScore: nextVal } : { guestScore: nextVal },
-                            )
+                            void applyOnlinePatch(buildMyScorePatch(nextVal))
                           }
                         }}
                         className="px-3 py-1.5 rounded-xl bg-amber-400 text-[#041d15] text-[11px] font-black shrink-0 cursor-pointer"
@@ -3585,9 +4603,7 @@ export function OnlineGameScreen({
                           type="button"
                           onClick={() => {
                             const nextVal = Math.max(0, oppCurrentScore + d)
-                            void applyOnlinePatch(
-                              isHost ? { guestScore: nextVal } : { hostScore: nextVal },
-                            )
+                            void applyOnlinePatch(buildOppScorePatch(nextVal))
                           }}
                           className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] font-black text-rose-200 cursor-pointer"
                         >
@@ -3596,11 +4612,7 @@ export function OnlineGameScreen({
                       ))}
                       <button
                         type="button"
-                        onClick={() =>
-                          void applyOnlinePatch(
-                            isHost ? { guestScore: 0 } : { hostScore: 0 },
-                          )
-                        }
+                        onClick={() => void applyOnlinePatch(buildOppScorePatch(0))}
                         className="py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/45 text-[11px] font-black text-white cursor-pointer"
                       >
                         0 et
@@ -3620,9 +4632,7 @@ export function OnlineGameScreen({
                           const v = Number(onlineOppScoreInput)
                           if (!Number.isNaN(v)) {
                             const nextVal = Math.max(0, Math.round(v))
-                            void applyOnlinePatch(
-                              isHost ? { guestScore: nextVal } : { hostScore: nextVal },
-                            )
+                            void applyOnlinePatch(buildOppScorePatch(nextVal))
                           }
                         }}
                         className="px-3 py-1.5 rounded-xl bg-rose-400 text-[#190408] text-[11px] font-black shrink-0 cursor-pointer"
@@ -3643,6 +4653,7 @@ export function OnlineGameScreen({
                         onClick={() => {
                           void applyOnlinePatch({
                             turn: myRole,
+                            activeTurnUserId: myUserId,
                             turnStartedAt: Date.now(),
                           })
                           setOnlineAdminOpen(false)
@@ -3654,9 +4665,12 @@ export function OnlineGameScreen({
                       <button
                         type="button"
                         onClick={() => {
-                          void applyOnlinePatch(
-                            isHost ? { guestHand: [] } : { hostHand: [] },
-                          )
+                          const nextHands = { ...(gs.handsByUserId ?? {}) }
+                          if (firstOppSeat) nextHands[firstOppSeat.userId] = []
+                          void applyOnlinePatch({
+                            ...(isHost ? { guestHand: [] } : { hostHand: [] }),
+                            handsByUserId: nextHands,
+                          })
                           setOnlineAdminOpen(false)
                         }}
                         className="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[11px] font-black text-sky-100 cursor-pointer"
@@ -3666,11 +4680,20 @@ export function OnlineGameScreen({
                       <button
                         type="button"
                         onClick={() => {
-                          void applyOnlinePatch(
-                            isHost
-                              ? { hostScore: targetMatchScore, matchOver: true }
-                              : { guestScore: targetMatchScore, matchOver: true },
-                          )
+                          void applyOnlinePatch({
+                            ...buildMyScorePatch(targetMatchScore),
+                            matchOver: true,
+                            roundSummary: {
+                              winner: myRole,
+                              winnerUserId: myUserId,
+                              winnerTeam: isTeam2v2 ? mySeat?.team ?? null : null,
+                              winnerLabel: user?.username ?? 'Qalib',
+                              reason: 'domino',
+                              pointsAwarded: 0,
+                              hostRemainingPips: 0,
+                              guestRemainingPips: 0,
+                            },
+                          })
                           setOnlineAdminOpen(false)
                         }}
                         className="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#041d15] text-xs font-black shadow cursor-pointer flex items-center justify-center gap-1.5"
@@ -3719,11 +4742,12 @@ export function OnlineGameScreen({
                             onClick={() => {
                               const nextBazaar = gs.bazaar.filter((x) => x.id !== t.id)
                               const nextMyHand = [...myHand, t]
-                              void applyOnlinePatch(
-                                isHost
-                                  ? { bazaar: nextBazaar, hostHand: nextMyHand }
-                                  : { bazaar: nextBazaar, guestHand: nextMyHand },
-                              )
+                              const nextHands = { ...(gs.handsByUserId ?? {}), [myUserId]: nextMyHand }
+                              void applyOnlinePatch({
+                                bazaar: nextBazaar,
+                                handsByUserId: nextHands,
+                                ...(isHost ? { hostHand: nextMyHand } : { guestHand: nextMyHand }),
+                              })
                             }}
                             className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/45 text-xs font-black text-sky-100 cursor-pointer"
                           >

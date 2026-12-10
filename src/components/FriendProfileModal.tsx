@@ -18,7 +18,8 @@ import {
   UserMinus,
   X,
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
+import { db, isFirebaseConfigured, tsToIso } from '../lib/firebase'
 import {
   fetchFriendMessages,
   markFriendMessagesAsRead,
@@ -129,9 +130,13 @@ export function FriendProfileModal({
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const onMessagesReadRef = useRef(onMessagesRead)
-  onMessagesReadRef.current = onMessagesRead
   const activeTabRef = useRef(activeTab)
-  activeTabRef.current = activeTab
+  useEffect(() => {
+    onMessagesReadRef.current = onMessagesRead
+  }, [onMessagesRead])
+  useEffect(() => {
+    activeTabRef.current = activeTab
+  }, [activeTab])
 
   const friendId = friend?.profile.id ?? ''
 
@@ -171,42 +176,63 @@ export function FriendProfileModal({
   }, [friendId, activeTab, currentUserId])
 
   useEffect(() => {
-    if (!supabase || !currentUserId || !friendId) return
+    if (!isFirebaseConfigured || !currentUserId || !friendId) return
 
-    const channel = supabase
-      .channel(`friend-chat-${[currentUserId, friendId].sort().join('-')}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'friend_messages',
-        },
-        (payload) => {
-          const row = payload.new as FriendMessage
-          const isRelevant =
-            (row.sender_id === currentUserId && row.receiver_id === friendId) ||
-            (row.sender_id === friendId && row.receiver_id === currentUserId)
-          if (!isRelevant) return
+    const q = query(
+      collection(db, 'friend_messages'),
+      where('participants', 'array-contains', currentUserId),
+      limit(150),
+    )
 
-          setMessages((prev) =>
-            prev.some((m) => m.id === row.id) ? prev : [...prev, row],
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: FriendMessage[] = snapshot.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>
+            return {
+              id: d.id,
+              sender_id: String(raw.sender_id ?? ''),
+              receiver_id: String(raw.receiver_id ?? ''),
+              content: String(raw.content ?? ''),
+              is_read: Boolean(raw.is_read),
+              created_at: tsToIso(raw.created_at),
+            }
+          })
+          .filter(
+            (row) =>
+              (row.sender_id === currentUserId && row.receiver_id === friendId) ||
+              (row.sender_id === friendId && row.receiver_id === currentUserId),
           )
+          .sort(
+            (a, b) =>
+              new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+          )
+          .slice(-120)
 
-          if (
-            activeTabRef.current === 'chat' &&
-            row.sender_id === friendId &&
-            row.receiver_id === currentUserId
-          ) {
-            void markFriendMessagesAsRead(currentUserId, friendId)
-            onMessagesReadRef.current?.(friendId)
-          }
-        },
-      )
-      .subscribe()
+        setMessages(list)
+        setChatError(null)
+
+        if (
+          activeTabRef.current === 'chat' &&
+          list.some(
+            (row) =>
+              row.sender_id === friendId &&
+              row.receiver_id === currentUserId &&
+              !row.is_read,
+          )
+        ) {
+          void markFriendMessagesAsRead(currentUserId, friendId)
+          onMessagesReadRef.current?.(friendId)
+        }
+      },
+      (err) => {
+        console.warn('Friend chat snapshot warning:', err)
+      },
+    )
 
     return () => {
-      void supabase?.removeChannel(channel)
+      unsubscribe()
     }
   }, [currentUserId, friendId])
 

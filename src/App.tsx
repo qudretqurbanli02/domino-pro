@@ -80,7 +80,8 @@ import { FriendProfileModal } from './components/FriendProfileModal'
 import { NotificationsModal } from './components/NotificationsModal'
 import { PlayerAvatar } from './components/PlayerAvatar'
 import { AvatarCustomizerModal } from './components/AvatarCustomizerModal'
-import { supabase } from './lib/supabase'
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
+import { auth, db, isFirebaseConfigured, tsToIso } from './lib/firebase'
 import { AdminPanel, isAdminUser } from './components/AdminPanel'
 import {
   acceptFriendRequest,
@@ -91,7 +92,6 @@ import {
   sendFriendRequest,
   fetchUnreadMessageSenders,
   deleteUserNotification,
-  fetchUserNotifications,
   markAllNotificationsRead,
   markNotificationRead,
   sendUserNotification,
@@ -369,8 +369,10 @@ export function App() {
     setActiveRoomId,
     setLanguage,
     loginAsGuest,
+    loginWithGoogle,
     loginWithEmail,
     registerWithEmail,
+    resetPasswordWithEmail,
     logout,
     setTileTheme,
     setTableTheme,
@@ -393,8 +395,10 @@ export function App() {
   const [usernameInput, setUsernameInput] = useState('')
   const [emailInput, setEmailInput] = useState('')
   const [passwordInput, setPasswordInput] = useState('')
+  const [showAuthPassword, setShowAuthPassword] = useState(false)
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [authNotice, setAuthNotice] = useState<string | null>(null)
 
   const [rankTab, setRankTab] = useState<'weekly' | 'monthly' | 'all_time'>(
     'all_time',
@@ -624,38 +628,51 @@ export function App() {
 
 
   useEffect(() => {
-    if (!user || user.isGuest || !user.id) {
+    if (!user || user.isGuest || !user.id || !isFirebaseConfigured) {
       setNotifications([])
       return
     }
-    let active = true
-    void fetchUserNotifications(user.id).then((list) => {
-      if (active) setNotifications(list)
-    })
 
-    if (!supabase) return
-    const channel = supabase
-      .channel(`user-notifs-${user.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'user_notifications',
-          filter: `user_id=eq.${user.id}`,
-        },
-        (payload: { new: unknown }) => {
-          const row = payload.new as UserNotification
-          setNotifications((prev) =>
-            prev.some((n) => n.id === row.id) ? prev : [row, ...prev],
-          )
-        },
-      )
-      .subscribe()
+    const q = query(
+      collection(db, 'user_notifications'),
+      where('user_id', '==', user.id),
+      limit(40),
+    )
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: UserNotification[] = snapshot.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>
+          return {
+            id: d.id,
+            user_id: String(raw.user_id ?? user.id),
+            actor_id: raw.actor_id ? String(raw.actor_id) : null,
+            actor_username: String(raw.actor_username ?? 'Oyunçu'),
+            type: (raw.type as UserNotification['type']) ?? 'system',
+            title: String(raw.title ?? ''),
+            body: String(raw.body ?? ''),
+            payload:
+              raw.payload && typeof raw.payload === 'object'
+                ? (raw.payload as Record<string, string>)
+                : {},
+            is_read: Boolean(raw.is_read),
+            created_at: tsToIso(raw.created_at),
+          }
+        })
+        list.sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        )
+        setNotifications(list)
+      },
+      (err) => {
+        console.warn('Notifications snapshot warning:', err)
+      },
+    )
 
     return () => {
-      active = false
-      void supabase?.removeChannel(channel)
+      unsubscribe()
     }
   }, [user])
 
@@ -663,7 +680,14 @@ export function App() {
     if (!user || user.isGuest || !user.id) return
     setLobbyError(null)
     setLobbyBusy(true)
-    const res = await createRoom(user.id, user.username, true, dominoVariant, { maxPlayers: roomMaxPlayers, targetScore: roomTargetScore, turnDurationSec: roomTurnSeconds, allowUndo: roomAllowUndo })
+    const res = await createRoom(user.id, user.username, true, dominoVariant, {
+      maxPlayers: roomMaxPlayers,
+      targetScore: roomTargetScore,
+      turnDurationSec: roomTurnSeconds,
+      allowUndo: roomAllowUndo,
+      isTeam2v2: roomMaxPlayers === 4 ? roomIsTeam2v2 : false,
+      assistMode: roomAssistMode,
+    })
     setLobbyBusy(false)
     if (res.error || !res.room) {
       setLobbyError(res.error ?? 'Otaq yaradılmadı.')
@@ -778,7 +802,7 @@ export function App() {
       } else {
         setAccountNotice({
           type: 'ok',
-          text: 'Şifrə uğurla dəyişdirildi!',
+          text: res.message ?? 'Şifrə uğurla dəyişdirildi!',
         })
         setEditCurrentPassVal('')
         setEditNewPassVal('')
@@ -818,7 +842,7 @@ export function App() {
 
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [])
+  }, [setScreen])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -863,6 +887,7 @@ export function App() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setAuthError(null)
+    setAuthNotice(null)
     setAuthLoading(true)
 
     const result =
@@ -870,6 +895,32 @@ export function App() {
         ? await loginWithEmail(emailInput, passwordInput)
         : await registerWithEmail(usernameInput, emailInput, passwordInput)
 
+    setAuthLoading(false)
+    if (result.error) {
+      setAuthError(result.error)
+    } else if (result.message) {
+      setAuthNotice(result.message)
+    }
+  }
+
+  const handleForgotPassword = async () => {
+    setAuthError(null)
+    setAuthNotice(null)
+    setAuthLoading(true)
+    const result = await resetPasswordWithEmail(emailInput)
+    setAuthLoading(false)
+    if (result.error) {
+      setAuthError(result.error)
+    } else if (result.message) {
+      setAuthNotice(result.message)
+    }
+  }
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null)
+    setAuthNotice(null)
+    setAuthLoading(true)
+    const result = await loginWithGoogle()
     setAuthLoading(false)
     if (result.error) {
       setAuthError(result.error)
@@ -972,6 +1023,7 @@ export function App() {
                 onClick={() => {
                   setAuthTab('login')
                   setAuthError(null)
+                  setAuthNotice(null)
                 }}
                 className={`py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
                   authTab === 'login'
@@ -986,6 +1038,7 @@ export function App() {
                 onClick={() => {
                   setAuthTab('register')
                   setAuthError(null)
+                  setAuthNotice(null)
                 }}
                 className={`py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${
                   authTab === 'register'
@@ -1006,8 +1059,14 @@ export function App() {
               </div>
             )}
 
+            {authNotice && (
+              <div className="mb-4 rounded-xl bg-emerald-500/20 border border-emerald-400/50 px-3.5 py-2.5 text-xs font-semibold text-emerald-100 leading-relaxed">
+                {authNotice}
+              </div>
+            )}
+
             {authError && (
-              <div className="mb-4 rounded-xl bg-rose-500/20 border border-rose-400/50 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
+              <div className="mb-4 rounded-xl bg-rose-500/20 border border-rose-400/50 px-3.5 py-2.5 text-xs font-semibold text-rose-200 leading-relaxed">
                 {authError}
               </div>
             )}
@@ -1044,18 +1103,44 @@ export function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-emerald-200 mb-1">
-                  {t('password')}
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl bg-[#052219] border border-emerald-500/30 px-4 py-3 text-sm text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-emerald-200">
+                    {t('password')}
+                  </label>
+                  {authTab === 'login' && (
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      onClick={() => void handleForgotPassword()}
+                      className="text-[11px] font-bold text-amber-300 hover:text-amber-200 transition cursor-pointer disabled:opacity-50"
+                    >
+                      Şifrəni unutdum?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showAuthPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl bg-[#052219] border border-emerald-500/30 pl-4 pr-10 py-3 text-sm text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword((v) => !v)}
+                    aria-label="Şifrəni göstər və ya gizlət"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300/70 hover:text-amber-300 cursor-pointer"
+                  >
+                    {showAuthPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <button
@@ -1074,13 +1159,42 @@ export function App() {
               <div className="h-px flex-1 bg-emerald-400/20" />
             </div>
 
-            <button
-              type="button"
-              onClick={loginAsGuest}
-              className="w-full py-3.5 rounded-xl bg-emerald-700/40 hover:bg-emerald-700/60 border border-emerald-400/40 text-emerald-100 font-bold text-sm transition cursor-pointer"
-            >
-              {t('continue_guest')}
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full py-3.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M3.7 7.6l3.2 2.3C7.7 7.8 9.7 6.4 12 6.4c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.3 5.1z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M12 21.5c2.5 0 4.7-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1-3.3 1-3.8 0-5.1-2.5-5.4-3.8l-3.2 2.5c1.5 3 4.6 5 8.6 5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M21.1 12.3c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.2-1 2.2-2.1 2.9l2.9 2.4c1.7-1.6 2.9-4 2.9-7.6z"
+                  />
+                </svg>
+                <span>Google ilə daxil ol</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={loginAsGuest}
+                className="w-full py-3.5 rounded-xl bg-emerald-700/40 hover:bg-emerald-700/60 border border-emerald-400/40 text-emerald-100 font-bold text-sm transition cursor-pointer"
+              >
+                {t('continue_guest')}
+              </button>
+            </div>
             <p className="mt-2.5 text-[11px] text-center text-emerald-200/65 leading-relaxed">
               {t('guest_note')}
             </p>
@@ -1111,7 +1225,7 @@ export function App() {
 
   const navItems: { id: ScreenId; label: string; icon: typeof Home }[] = [
     { id: 'home', label: t('nav_home'), icon: Home },
-    { id: 'quests', label: 'Tapşırıqlar', icon: Gift },
+    { id: 'quests', label: t('nav_quests'), icon: Gift },
     { id: 'customize', label: t('nav_shop'), icon: Palette },
     { id: 'leaderboard', label: t('nav_rank'), icon: Trophy },
     { id: 'friends', label: t('nav_friends'), icon: Users },
@@ -1566,10 +1680,10 @@ export function App() {
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/45 border border-white/10 text-[11px] font-extrabold text-emerald-100 backdrop-blur-md tabular-nums">
                       <span className="inline-flex items-center gap-1 text-amber-300">
                         <Flame className="w-3 h-3 fill-amber-400/30" />
-                        <span>{user?.streak ?? 0} seriya</span>
+                        <span>{user?.streak ?? 0} {t('streak_label')}</span>
                       </span>
                       <span className="text-white/20">•</span>
-                      <span>{winRate}% qələbə</span>
+                      <span>{winRate}% {t('win_label')}</span>
                     </div>
                   </div>
 
@@ -1578,7 +1692,7 @@ export function App() {
                     <div className="min-w-0 flex-1">
                       <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/95">
                         <Sparkles className="w-3 h-3 text-amber-300" />
-                        <span>VIP Masa Lobbisi</span>
+                        <span>{t('vip_lobby')}</span>
                       </div>
 
                       <h1 className="mt-1 text-2xl sm:text-[26px] font-black text-white tracking-tight leading-none drop-shadow-[0_3px_12px_rgba(0,0,0,0.6)]">
@@ -1586,7 +1700,7 @@ export function App() {
                       </h1>
 
                       <p className="mt-1.5 text-xs font-medium text-emerald-100/80">
-                        Aşağıdan oyun rejimini seçib masaya daxil olun
+                        {t('home_subtitle')}
                       </p>
                     </div>
 
@@ -1613,7 +1727,7 @@ export function App() {
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                       <span className="text-[11px] font-black uppercase tracking-[0.18em] text-amber-300/95">
-                        Oyun Rejimləri
+                        {t('game_modes')}
                       </span>
                     </div>
                     <span className="text-[11px] font-bold text-emerald-200/65">
@@ -1642,14 +1756,14 @@ export function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-base sm:text-lg font-black text-white group-hover:text-emerald-200 transition-colors">
-                            Botla oyna
+                            {t('bot_card_title')}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-black text-emerald-300 shrink-0">
                             AI Arena
                           </span>
                         </div>
                         <p className="text-xs font-medium text-emerald-100/75 mt-1 leading-snug">
-                          Çətinlik dərəcəsini və oyun növünü seç
+                          {t('bot_card_desc')}
                         </p>
                       </div>
                     </div>
@@ -1680,7 +1794,7 @@ export function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-base sm:text-lg font-black text-white group-hover:text-amber-300 transition-colors">
-                            Canlı rəqib
+                            {t('live_card_title')}
                           </span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-[10px] font-black text-amber-300 shrink-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -1688,7 +1802,7 @@ export function App() {
                           </span>
                         </div>
                         <p className="text-xs font-medium text-emerald-100/80 mt-1 leading-snug">
-                          Oyun növünü seç və real rəqiblə 1v1 yarış
+                          {t('live_card_desc')}
                         </p>
                       </div>
                     </div>
@@ -1719,14 +1833,14 @@ export function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-base sm:text-lg font-black text-white group-hover:text-sky-200 transition-colors">
-                            Dostla oyna
+                            {t('friend_card_title')}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/35 text-[10px] font-black text-sky-300 shrink-0">
-                            Özəl Otaq
+                            {t('private_room_tag')}
                           </span>
                         </div>
                         <p className="text-xs font-medium text-sky-100/75 mt-1 leading-snug">
-                          Oyun növünü seç, otaq qur və ya kodla qoşul
+                          {t('friend_card_desc')}
                         </p>
                       </div>
                     </div>
@@ -1782,7 +1896,27 @@ export function App() {
                 </div>
               </div>
 
-              {user?.isGuest ? (
+              {!isFirebaseConfigured ? (
+                <div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/35 p-6 text-center space-y-3">
+                  <Globe className="w-10 h-10 text-amber-300 mx-auto" />
+                  <h3 className="text-base font-extrabold text-white">
+                    {t('offline_online_title')}
+                  </h3>
+                  <p className="text-xs text-emerald-200/80 leading-relaxed max-w-sm mx-auto">
+                    {t('offline_online_desc')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScreen('home')
+                      setLaunchFlow({ mode: 'bot', step: 'difficulty' })
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-extrabold cursor-pointer transition"
+                  >
+                    {t('play_bot_instead')}
+                  </button>
+                </div>
+              ) : user?.isGuest ? (
                 <div className="rounded-3xl bg-[#0b3f30]/85 border border-amber-400/30 p-6 text-center space-y-3">
                   <Globe className="w-10 h-10 text-amber-300 mx-auto" />
                   <h3 className="text-base font-extrabold text-white">Onlayn oyun üçün hesab lazımdır</h3>
@@ -2088,10 +2222,18 @@ export function App() {
                             <li>Para 2×2: Qarşı-qarşıya oturanlar partnyordur — birinin daşı bitsə komanda udur</li>
                           )}
                           {roomMaxPlayers === 4 && !roomIsTeam2v2 && (
-                            <li>4 nəfər təkli: Hər oyunçuya 7 daş paylanır, bazarda daş qalmır</li>
+                            <li>
+                              {dominoVariant === 'telefon'
+                                ? '4 nəfər təkli (Telefon): Hər oyunçuya 5 daş paylanır, 8 daş bazarda qalır'
+                                : '4 nəfər təkli: Hər oyunçuya 7 daş paylanır, bazarda daş qalmır'}
+                            </li>
                           )}
                           {roomMaxPlayers === 3 && (
-                            <li>3 nəfər: Hər oyunçuya 7 daş paylanır, 7 daş bazarda qalır</li>
+                            <li>
+                              {dominoVariant === 'telefon'
+                                ? '3 nəfər (Telefon): Hər oyunçuya 5 daş paylanır, 13 daş bazarda qalır'
+                                : '3 nəfər: Hər oyunçuya 7 daş paylanır, 7 daş bazarda qalır'}
+                            </li>
                           )}
                         </ul>
                       </div>
@@ -2239,43 +2381,6 @@ export function App() {
             const getTilePrice = (idx: number) =>
               TILE_PRICES[idx] ?? 8500 + (idx - 9) * 2500
 
-            const getTierInfo = (price: number, isNew: boolean) => {
-              if (price === 0) {
-                return {
-                  label: 'Standart',
-                  badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35',
-                  isNew,
-                }
-            void getTierInfo
-              }
-              if (price < 1500) {
-                return {
-                  label: 'Klassik+',
-                  badge: 'bg-sky-500/20 text-sky-300 border-sky-400/35',
-                  isNew,
-                }
-              }
-              if (price < 3500) {
-                return {
-                  label: 'Premium',
-                  badge: 'bg-purple-500/20 text-purple-300 border-purple-400/35',
-                  isNew,
-                }
-              }
-              if (price < 6000) {
-                return {
-                  label: 'VIP',
-                  badge: 'bg-amber-400/20 text-amber-300 border-amber-400/45',
-                  isNew,
-                }
-              }
-              return {
-                label: 'Əfsanəvi',
-                badge: 'bg-rose-500/25 text-rose-200 border-rose-400/50',
-                isNew,
-              }
-            }
-
             const getTableSurfaceStyle = (id: string, idx: number) => {
               const key = id.toLowerCase()
               if (key.includes('gold-empire') || idx === 6) {
@@ -2399,7 +2504,7 @@ export function App() {
                 </div>
 
                 {/* Sticky Canlı Masa & Daş Səhnəsi */}
-                <div className="sticky top-0 z-30 rounded-3xl bg-[#052018]/95 backdrop-blur-md border border-amber-400/45 p-3 shadow-[0_16px_34px_rgba(0,0,0,0.75)] space-y-2.5">
+                <div className="sticky top-[54px] z-20 rounded-3xl bg-[#052018]/95 backdrop-blur-md border border-amber-400/45 p-3 shadow-[0_16px_34px_rgba(0,0,0,0.75)] space-y-2.5">
                   <div className="flex items-center justify-between px-0.5">
                     <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5" />
@@ -3084,7 +3189,7 @@ export function App() {
 
                             <button
                               type="button"
-                              onClick={() => void handleCreatePrivateRoom()}
+                              onClick={() => void handleCreatePrivateRoom(friend.profile.id)}
                               className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-extrabold cursor-pointer"
                             >
                               {t('invite')}
@@ -3959,63 +4064,91 @@ export function App() {
                       )}
                     </div>
 
-                    {!user?.isGuest && accountEditField === 'password' && (
-                      <form
-                        onSubmit={handleSaveAccountField}
-                        className="px-3 pb-3 pt-1 border-t border-white/10 space-y-2"
-                      >
-                        <div className="relative">
+                    {!user?.isGuest && accountEditField === 'password' && (() => {
+                      const hasPasswordProvider = Boolean(
+                        auth.currentUser?.providerData.some((p) => p.providerId === 'password'),
+                      )
+                      return (
+                        <form
+                          onSubmit={handleSaveAccountField}
+                          className="px-3 pb-3 pt-1 border-t border-white/10 space-y-2"
+                        >
+                          {!hasPasswordProvider && (
+                            <p className="text-[11px] text-emerald-200/80 leading-relaxed">
+                              Google hesabınıza şifrə əlavə edin — mövcud reytinq və qəpikləriniz qorunacaq, həm Google, həm də e-poçt/şifrə ilə daxil ola biləcəksiniz.
+                            </p>
+                          )}
+
+                          {hasPasswordProvider && (
+                            <div className="relative">
+                              <input
+                                type={showEditPass ? 'text' : 'password'}
+                                required
+                                value={editCurrentPassVal}
+                                onChange={(e) => setEditCurrentPassVal(e.target.value)}
+                                placeholder="Cari şifrə"
+                                className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 pl-3 pr-9 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowEditPass((v) => !v)}
+                                className="absolute right-2.5 top-2.5 text-emerald-300/70 hover:text-amber-300 cursor-pointer"
+                              >
+                                {showEditPass ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="relative">
+                            <input
+                              type={showEditPass ? 'text' : 'password'}
+                              required
+                              minLength={6}
+                              value={editNewPassVal}
+                              onChange={(e) => setEditNewPassVal(e.target.value)}
+                              placeholder="Yeni şifrə (ən azı 6 simvol)"
+                              className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 pl-3 pr-9 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                            />
+                            {!hasPasswordProvider && (
+                              <button
+                                type="button"
+                                onClick={() => setShowEditPass((v) => !v)}
+                                className="absolute right-2.5 top-2.5 text-emerald-300/70 hover:text-amber-300 cursor-pointer"
+                              >
+                                {showEditPass ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+
                           <input
                             type={showEditPass ? 'text' : 'password'}
                             required
-                            value={editCurrentPassVal}
-                            onChange={(e) => setEditCurrentPassVal(e.target.value)}
-                            placeholder="Cari şifrə"
-                            className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 pl-3 pr-9 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
+                            minLength={6}
+                            value={editConfirmPassVal}
+                            onChange={(e) => setEditConfirmPassVal(e.target.value)}
+                            placeholder="Yeni şifrəni təkrarla"
+                            className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 px-3 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
                           />
+
                           <button
-                            type="button"
-                            onClick={() => setShowEditPass((v) => !v)}
-                            className="absolute right-2.5 top-2.5 text-emerald-300/70 hover:text-amber-300 cursor-pointer"
+                            type="submit"
+                            disabled={accountSaving}
+                            className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                           >
-                            {showEditPass ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
+                            {accountSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            {hasPasswordProvider ? 'Şifrəni yenilə' : 'Şifrə təyin et'}
                           </button>
-                        </div>
-
-                        <input
-                          type={showEditPass ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          value={editNewPassVal}
-                          onChange={(e) => setEditNewPassVal(e.target.value)}
-                          placeholder="Yeni şifrə (ən azı 6 simvol)"
-                          className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 px-3 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
-                        />
-
-                        <input
-                          type={showEditPass ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          value={editConfirmPassVal}
-                          onChange={(e) => setEditConfirmPassVal(e.target.value)}
-                          placeholder="Yeni şifrəni təkrarla"
-                          className="w-full rounded-xl bg-[#02120d] border border-emerald-500/35 px-3 py-2.5 text-xs font-bold text-white placeholder-emerald-400/40 focus:outline-none focus:border-amber-400"
-                        />
-
-                        <button
-                          type="submit"
-                          disabled={accountSaving}
-                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#052219] font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                        >
-                          {accountSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          Şifrəni yenilə
-                        </button>
-                      </form>
-                    )}
+                        </form>
+                      )
+                    })()}
                   </div>
                 </div>
 

@@ -132,10 +132,11 @@ export function BazaarModal({
   const normalizedSlots: (DominoTileData | null)[] = (() => {
     const base: (DominoTileData | null)[] =
       slots && slots.length > 0 ? [...slots] : [...tiles]
-    while (base.length < 14) {
+    const targetLen = Math.max(14, base.length)
+    while (base.length < targetLen) {
       base.push(null)
     }
-    return base.slice(0, 14)
+    return base
   })()
 
   const handleSlotClick = (
@@ -287,7 +288,7 @@ export function BazaarModal({
                 )
               )}
 
-              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-3">
+              <div className="rounded-2xl bg-[#052219]/90 border border-emerald-500/25 p-3 max-h-[45vh] overflow-y-auto">
                 <div className="grid grid-cols-7 gap-1.5 sm:gap-2 justify-items-center py-1">
                   {normalizedSlots.map((slotTile, slotIdx) => {
                     const isSelectedSlot = flight?.slotIdx === slotIdx

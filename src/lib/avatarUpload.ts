@@ -1,4 +1,6 @@
-import { supabase } from './supabase'
+import { getApp } from 'firebase/app'
+import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage'
+import { auth, isFirebaseConfigured } from './firebase'
 
 async function resizeImageToSquareBlob(file: File, targetSize = 256): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -47,8 +49,8 @@ export async function uploadCustomAvatar(
   userId: string,
   file: File,
 ): Promise<{ url: string | null; error: string | null }> {
-  if (!supabase) {
-    return { url: null, error: 'Supabase bağlantısı yoxdur.' }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { url: null, error: 'Firebase bağlantısı yoxdur.' }
   }
 
   if (!file.type.startsWith('image/')) {
@@ -61,25 +63,20 @@ export async function uploadCustomAvatar(
 
   try {
     const compressedBlob = await resizeImageToSquareBlob(file, 256)
-    const filePath = `${userId}/avatar_${Date.now()}.jpg`
-
-    const { error: uploadError } = await supabase.storage
-      .from('avatars')
-      .upload(filePath, compressedBlob, {
-        contentType: 'image/jpeg',
-        upsert: true,
-      })
-
-    if (uploadError) {
-      return { url: null, error: uploadError.message }
-    }
-
-    const { data } = supabase.storage.from('avatars').getPublicUrl(filePath)
-    return { url: data.publicUrl, error: null }
+    const storage = getStorage(getApp())
+    const storageRef = ref(storage, `avatars/${userId}/avatar_${Date.now()}.jpg`)
+    await uploadBytes(storageRef, compressedBlob, {
+      contentType: 'image/jpeg',
+    })
+    const url = await getDownloadURL(storageRef)
+    return { url, error: null }
   } catch (err) {
     return {
       url: null,
-      error: err instanceof Error ? err.message : 'Şəkil yüklənmədi.',
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Şəkil yüklənmədi. Hazır avatarlardan birini seçə bilərsiniz.',
     }
   }
 }

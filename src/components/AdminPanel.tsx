@@ -23,7 +23,20 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore'
+import { db, isFirebaseConfigured, tsToIso } from '../lib/firebase'
 import { useAppStore } from '../store/useAppStore'
 
 export const ADMIN_EMAIL = 'qudretqurbanli02@gmail.com'
@@ -141,27 +154,35 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const loadAdminData = useCallback(async () => {
-    if (!supabase || !isAdminUser(currentUser)) return
+    if (!isFirebaseConfigured || !isAdminUser(currentUser)) return
     setLoading(true)
 
-    const [profilesRes, roomsRes] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('*')
-        .order('rating', { ascending: false }),
-      supabase
-        .from('game_rooms')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100),
-    ])
+    try {
+      const [profilesSnap, privateSnap, roomsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'profiles'), orderBy('rating', 'desc'), limit(100))),
+        getDocs(query(collection(db, 'users_private'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'game_rooms'), orderBy('created_at', 'desc'), limit(100))).catch(
+          () => getDocs(query(collection(db, 'game_rooms'), limit(100))),
+        ),
+      ])
 
-    if (profilesRes.data) {
+      const emailMap = new Map<string, string>()
+      if (privateSnap) {
+        for (const d of privateSnap.docs) {
+          const mail = (d.data() as { email?: string }).email
+          if (typeof mail === 'string') {
+            emailMap.set(d.id, mail)
+          }
+        }
+      }
+
       setPlayers(
-        profilesRes.data.map((row) => {
+        profilesSnap.docs.map((d) => {
+          const row = d.data() as Record<string, unknown>
+          const email = emailMap.get(d.id) ?? null
           const isSelf =
-            (currentUser?.id && String(row.id) === currentUser.id) ||
-            (row.email && String(row.email).trim().toLowerCase() === ADMIN_EMAIL)
+            (currentUser?.id && d.id === currentUser.id) ||
+            (email && email.trim().toLowerCase() === ADMIN_EMAIL)
           const rawCoins =
             typeof row.coins === 'number'
               ? row.coins
@@ -169,43 +190,46 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 ? economy.coins
                 : null
           return {
-            id: String(row.id),
+            id: d.id,
             username: String(row.username ?? 'Oyunçu'),
-            email: row.email ? String(row.email) : null,
+            email,
             rating: Number(row.rating ?? 1000),
             coins: rawCoins,
             wins: Number(row.wins ?? 0),
             losses: Number(row.losses ?? 0),
             streak: Number(row.streak ?? 0),
             last_seen_at: row.last_seen_at ? String(row.last_seen_at) : null,
-            updated_at: row.updated_at ? String(row.updated_at) : null,
+            updated_at: row.updated_at ? tsToIso(row.updated_at) : null,
           }
         }),
       )
-    }
 
-    if (roomsRes.data) {
       setRooms(
-        roomsRes.data.map((row) => ({
-          id: String(row.id),
-          room_code: String(row.room_code ?? '------'),
-          status: String(row.status ?? 'waiting'),
-          host_username: String(row.host_username ?? 'Host'),
-          guest_username: row.guest_username ? String(row.guest_username) : null,
-          created_at: row.created_at ? String(row.created_at) : null,
-          game_state: (row.game_state as AdminRoomRow['game_state']) ?? null,
-        })),
+        roomsSnap.docs.map((d) => {
+          const row = d.data() as Record<string, unknown>
+          return {
+            id: d.id,
+            room_code: String(row.room_code ?? '------'),
+            status: String(row.status ?? 'waiting'),
+            host_username: String(row.host_username ?? 'Host'),
+            guest_username: row.guest_username ? String(row.guest_username) : null,
+            created_at: row.created_at ? tsToIso(row.created_at) : null,
+            game_state: (row.game_state as AdminRoomRow['game_state']) ?? null,
+          }
+        }),
+      )
+    } catch (err) {
+      showNotice(
+        `Xəta: ${err instanceof Error ? err.message : 'Admin məlumatları yüklənmədi'}`,
       )
     }
 
     setLoading(false)
-  }, [currentUser?.id, economy.coins])
+  }, [currentUser, economy.coins])
 
   useEffect(() => {
     void loadAdminData()
   }, [loadAdminData])
-
-  if (!isAdminUser(currentUser)) return null
 
   const openPlayerEditor = (player: AdminPlayerRow) => {
     if (editingPlayerId === player.id) {
@@ -225,22 +249,22 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleAdjustRating = async (player: AdminPlayerRow, delta: number) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(player.id)
     const nextRating = Math.max(100, Math.round(player.rating + delta))
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await updateDoc(doc(db, 'profiles', player.id), {
         rating: nextRating,
+        updated_at: serverTimestamp(),
       })
-      .eq('id', player.id)
-
-    setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Yenilənmədi'}`)
       return
     }
+
+    setBusyId(null)
 
     const isSelf =
       player.id === currentUser?.id ||
@@ -257,7 +281,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleAdjustCoins = async (player: AdminPlayerRow, delta: number) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(player.id)
     const isSelf =
       player.id === currentUser?.id ||
@@ -265,30 +289,21 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     const currentCoins = player.coins ?? (isSelf ? economy.coins : 250)
     const nextCoins = Math.max(0, Math.round(currentCoins + delta))
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await updateDoc(doc(db, 'profiles', player.id), {
         coins: nextCoins,
+        updated_at: serverTimestamp(),
       })
-      .eq('id', player.id)
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Yenilənmədi'}`)
+      return
+    }
 
     setBusyId(null)
 
     if (isSelf) {
       adminSetCoins(nextCoins)
-    }
-
-    if (error) {
-      if (error.message.includes('coins')) {
-        showNotice(
-          isSelf
-            ? `Öz balansınız yeniləndi (${nextCoins} qəpik). Digər oyunçular üçün Supabase-də 'coins' sütunu əlavə edin.`
-            : `Supabase 'profiles' cədvəlində 'coins' sütunu yoxdur: ALTER TABLE profiles ADD COLUMN coins integer DEFAULT 250;`,
-        )
-      } else {
-        showNotice(`Xəta: ${error.message}`)
-      }
-      return
     }
 
     setPlayers((prev) =>
@@ -299,44 +314,34 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleSaveFullPlayerEdit = async (player: AdminPlayerRow) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(player.id)
 
-    const nextUsername = editUsername.trim() || player.username
+    const nextUsername = (editUsername.trim() || player.username).slice(0, 32)
     const nextRating = Math.max(100, Math.round(Number(editRating) || player.rating))
     const nextCoins = Math.max(0, Math.round(Number(editCoins) || 0))
     const nextWins = Math.max(0, Math.round(Number(editWins) || 0))
     const nextLosses = Math.max(0, Math.round(Number(editLosses) || 0))
     const nextStreak = Math.max(0, Math.round(Number(editStreak) || 0))
 
-    const basePayload = {
-      username: nextUsername,
-      rating: nextRating,
-      wins: nextWins,
-      losses: nextLosses,
-      streak: nextStreak,
-    }
-
-    let { error } = await supabase
-      .from('profiles')
-      .update({ ...basePayload, coins: nextCoins })
-      .eq('id', player.id)
-
-    let coinsSavedToDb = !error
-    if (error && error.message.includes('coins')) {
-      const retry = await supabase
-        .from('profiles')
-        .update(basePayload)
-        .eq('id', player.id)
-      error = retry.error
-      coinsSavedToDb = false
+    try {
+      await updateDoc(doc(db, 'profiles', player.id), {
+        username: nextUsername,
+        usernameLower: nextUsername.toLowerCase(),
+        rating: nextRating,
+        coins: nextCoins,
+        wins: nextWins,
+        losses: nextLosses,
+        streak: nextStreak,
+        updated_at: serverTimestamp(),
+      })
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Yenilənmədi'}`)
+      return
     }
 
     setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
-      return
-    }
 
     const isSelf =
       player.id === currentUser?.id ||
@@ -367,7 +372,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
               ...p,
               username: nextUsername,
               rating: nextRating,
-              coins: coinsSavedToDb || isSelf ? nextCoins : p.coins,
+              coins: nextCoins,
               wins: nextWins,
               losses: nextLosses,
               streak: nextStreak,
@@ -380,24 +385,24 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleResetPlayerStats = async (player: AdminPlayerRow) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(player.id)
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await updateDoc(doc(db, 'profiles', player.id), {
         rating: 1000,
         wins: 0,
         losses: 0,
         streak: 0,
+        updated_at: serverTimestamp(),
       })
-      .eq('id', player.id)
-
-    setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Sıfırlanmadı'}`)
       return
     }
+
+    setBusyId(null)
 
     const isSelf =
       player.id === currentUser?.id ||
@@ -417,18 +422,20 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleCloseRoom = async (room: AdminRoomRow) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(room.id)
-    const { error } = await supabase
-      .from('game_rooms')
-      .update({ status: 'finished' })
-      .eq('id', room.id)
-
-    setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
+    try {
+      await updateDoc(doc(db, 'game_rooms', room.id), {
+        status: 'finished',
+        updated_at: serverTimestamp(),
+      })
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Otaq bağlanmadı'}`)
       return
     }
+
+    setBusyId(null)
     setRooms((prev) =>
       prev.map((r) => (r.id === room.id ? { ...r, status: 'finished' } : r)),
     )
@@ -436,35 +443,40 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }
 
   const handleDeleteRoom = async (room: AdminRoomRow) => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId(room.id)
-    const { error } = await supabase
-      .from('game_rooms')
-      .delete()
-      .eq('id', room.id)
-
-    setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
+    try {
+      await deleteDoc(doc(db, 'game_rooms', room.id))
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Otaq silinmədi'}`)
       return
     }
+
+    setBusyId(null)
     setRooms((prev) => prev.filter((r) => r.id !== room.id))
     showNotice(`#${room.room_code} otağı silindi`)
   }
 
   const handleClearFinishedRooms = async () => {
-    if (!supabase) return
+    if (!isFirebaseConfigured) return
     setBusyId('clear-finished')
-    const { error } = await supabase
-      .from('game_rooms')
-      .delete()
-      .eq('status', 'finished')
-
-    setBusyId(null)
-    if (error) {
-      showNotice(`Xəta: ${error.message}`)
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'game_rooms'), where('status', '==', 'finished'), limit(100)),
+      )
+      if (!snap.empty) {
+        const batch = writeBatch(db)
+        snap.docs.forEach((d) => batch.delete(d.ref))
+        await batch.commit()
+      }
+    } catch (err) {
+      setBusyId(null)
+      showNotice(`Xəta: ${err instanceof Error ? err.message : 'Təmizlənmədi'}`)
       return
     }
+
+    setBusyId(null)
     setRooms((prev) => prev.filter((r) => r.status !== 'finished'))
     showNotice('Bitmiş bütün otaqlar təmizləndi')
   }
@@ -514,6 +526,8 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
         .length,
     [players],
   )
+
+  if (!isAdminUser(currentUser)) return null
 
   return (
     <div className="fixed inset-0 z-50 bg-gradient-to-b from-[#052119] via-[#072e23] to-[#03150f] text-slate-100 overflow-y-auto">

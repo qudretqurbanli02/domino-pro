@@ -22,6 +22,7 @@ import { DominoTile } from './DominoTile'
 import { GameBoard, type TileFlightOrigin } from './GameBoard'
 import { AnimatedScoreValue } from './AnimatedScoreValue'
 import { BazaarModal } from './BazaarModal'
+import { PlayerAvatar } from './PlayerAvatar'
 import {
   EmojiPickerBar,
   OpponentReactionBubble,
@@ -282,7 +283,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [matchOver, setMatchOver] = useState(false)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const botMatchOverRef = useRef(false)
-  botMatchOverRef.current = matchOver
+  useEffect(() => {
+    botMatchOverRef.current = matchOver
+  }, [matchOver])
   const hasPushedBotHistoryRef = useRef(false)
   const [botTurnSecondsLeft, setBotTurnSecondsLeft] = useState(turnDurationSec)
 
@@ -306,19 +309,21 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const [flyingTarget, setFlyingTarget] = useState<{
     id: number
     to: 'player' | 'opponent' | 'bazaar'
+    seat?: number
   } | null>(null)
   const [undealtCount, setUndealtCount] = useState(28)
   const [visibleBazaarCount, setVisibleBazaarCount] = useState(0)
 
   const botTimerRef = useRef<number | null>(null)
   const shuffleTimerRef = useRef<number | null>(null)
+  const readyFallbackTimerRef = useRef<number | null>(null)
   const shuffleSoundStopRef = useRef<(() => void) | null>(null)
   const dealIntervalRef = useRef<number | null>(null)
   const undoAnimTimerRef = useRef<number | null>(null)
   const returnHighlightTimerRef = useRef<number | null>(null)
 
-  const playerHand = hands[0] ?? []
-  const opponentHand = hands[1] ?? []
+  const playerHand = useMemo(() => hands[0] ?? [], [hands])
+  const opponentHand = useMemo(() => hands[1] ?? [], [hands])
   const playerScore = scores[0] ?? 0
   const opponentScore = scores[1] ?? 0
 
@@ -354,6 +359,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     if (shuffleTimerRef.current) {
       window.clearTimeout(shuffleTimerRef.current)
       shuffleTimerRef.current = null
+    }
+    if (readyFallbackTimerRef.current) {
+      window.clearTimeout(readyFallbackTimerRef.current)
+      readyFallbackTimerRef.current = null
     }
     if (dealIntervalRef.current) {
       window.clearInterval(dealIntervalRef.current)
@@ -508,11 +517,15 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setUndealtCount(28)
       setFlyingTarget(null)
       setDealPhase('shuffling')
-      shuffleSoundStopRef.current = playShuffleSound(soundEnabled)
+      shuffleSoundStopRef.current = playShuffleSound(
+        useAppStore.getState().soundEnabled,
+      )
 
       shuffleTimerRef.current = window.setTimeout(() => {
+        shuffleTimerRef.current = null
         setDealPhase('dealing')
-        window.setTimeout(() => {
+        readyFallbackTimerRef.current = window.setTimeout(() => {
+          readyFallbackTimerRef.current = null
           setDealPhase((p) => (p === 'dealing' ? 'ready' : p))
         }, 4800)
         let step = 0
@@ -522,6 +535,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             if (dealIntervalRef.current) {
               window.clearInterval(dealIntervalRef.current)
               dealIntervalRef.current = null
+            }
+            if (readyFallbackTimerRef.current) {
+              window.clearTimeout(readyFallbackTimerRef.current)
+              readyFallbackTimerRef.current = null
             }
             setHands(dealtHands)
             setUndealtCount(0)
@@ -537,13 +554,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           const cardIdx = Math.floor(step / playerCount)
           const tileToGive = dealtHands[targetSeat]?.[cardIdx]
 
-          playDrawSound(soundEnabled)
+          playDrawSound(useAppStore.getState().soundEnabled)
           setUndealtCount(Math.max(0, 28 - step - 1))
 
           if (tileToGive) {
             setFlyingTarget({
               id: step,
               to: targetSeat === 0 ? 'player' : 'opponent',
+              seat: targetSeat,
             })
             setHands((prev) =>
               prev.map((h, idx) => (idx === targetSeat ? [...h, tileToGive] : h)),
@@ -560,7 +578,6 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       initialScoresCount,
       clearIntroTimers,
       clearUndoTimers,
-      soundEnabled,
     ],
   )
 
@@ -599,6 +616,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current)
       clearIntroTimers()
       clearUndoTimers()
+      didMountInitRef.current = false
     }
   }, [
     dominoVariant,
@@ -665,6 +683,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       reason: 'domino' | 'blocked',
       finalHands: DominoTileData[][],
       currentScores: number[],
+      bonusOnly = false,
     ) => {
       const pipsPerSeat = finalHands.map((h) => calculateHandPips(h))
       const updatedScores = [...currentScores]
@@ -676,29 +695,37 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         const teamAPips = (pipsPerSeat[0] ?? 0) + (pipsPerSeat[2] ?? 0)
         const teamBPips = (pipsPerSeat[1] ?? 0) + (pipsPerSeat[3] ?? 0)
         if (winnerSeat === 0 || winnerSeat === 2) {
-          awarded = teamBPips
+          awarded = bonusOnly ? 0 : teamBPips
           updatedScores[0] = (updatedScores[0] ?? 0) + awarded
           summaryWinner = 'player'
-          winnerLabel =
-            winnerSeat === 0
+          winnerLabel = bonusOnly
+            ? 'Komandanız hədəf xala çatdı!'
+            : winnerSeat === 0
               ? 'Siz domino etdiniz — Komanda qazandı!'
               : 'Ortağınız domino etdi — Komanda qazandı!'
         } else if (winnerSeat === 1 || winnerSeat === 3) {
-          awarded = teamAPips
+          awarded = bonusOnly ? 0 : teamAPips
           updatedScores[1] = (updatedScores[1] ?? 0) + awarded
           summaryWinner = 'opponent'
-          winnerLabel = 'Rəqib komanda raundu qazandı!'
+          winnerLabel = bonusOnly
+            ? 'Rəqib komanda hədəf xala çatdı!'
+            : 'Rəqib komanda raundu qazandı!'
         }
       } else {
         if (typeof winnerSeat === 'number' && winnerSeat >= 0 && winnerSeat < playerCount) {
-          awarded = pipsPerSeat.reduce(
-            (sum, p, idx) => (idx === winnerSeat ? sum : sum + p),
-            0,
-          )
+          awarded = bonusOnly
+            ? 0
+            : pipsPerSeat.reduce(
+                (sum, p, idx) => (idx === winnerSeat ? sum : sum + p),
+                0,
+              )
           updatedScores[winnerSeat] = (updatedScores[winnerSeat] ?? 0) + awarded
           summaryWinner = winnerSeat === 0 ? 'player' : 'opponent'
-          winnerLabel =
-            winnerSeat === 0
+          winnerLabel = bonusOnly
+            ? winnerSeat === 0
+              ? 'Hədəf xala çatdınız — Qalibsiniz!'
+              : `${seatLabels[winnerSeat]?.name ?? 'Bot'} hədəf xala çatdı!`
+            : winnerSeat === 0
               ? t('you_won_round')
               : `${seatLabels[winnerSeat]?.name ?? 'Bot'} raundu qazandı!`
         }
@@ -887,7 +914,14 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         (s) => s >= variantCfg.targetScore,
       )
       if (targetReachedIdx >= 0) {
-        finishRound(targetReachedIdx, 'domino', nextHands, nextScores)
+        const finishedByEmptyHand = nextHands[whoSeat].length === 0
+        finishRound(
+          finishedByEmptyHand ? whoSeat : targetReachedIdx,
+          'domino',
+          nextHands,
+          nextScores,
+          !finishedByEmptyHand,
+        )
         return
       }
 
@@ -955,6 +989,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         rightEnd,
         bazaar.length,
         minOtherCount,
+        {
+          variant: dominoVariant,
+          rootTile,
+          leftArm,
+          rightArm,
+        },
       )
 
       if (action.type === 'play') {
@@ -995,6 +1035,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     roundSummary,
     undoFlight,
     botDifficulty,
+    dominoVariant,
+    rootTile,
+    leftArm,
+    rightArm,
     hands,
     leftEnd,
     rightEnd,
@@ -1052,7 +1096,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       return
     }
 
-    if (sides.length === 1 || leftEnd === rightEnd) {
+    if (
+      sides.length === 1 ||
+      (leftEnd === rightEnd &&
+        (dominoVariant !== 'telefon' ||
+          (leftArm.length === 0 && rightArm.length === 0)))
+    ) {
       setSelectedTileId(null)
       executeMove(0, tile, sides[0] ?? 'right')
       return
@@ -1130,7 +1179,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       const blockedWinner = evaluateBlockedWinnerSeat(hands)
       finishRound(blockedWinner, 'blocked', hands, scores)
     } else {
-      setTurnSeat(1)
+      setTurnSeat((turnSeat + 1) % playerCount)
     }
   }
 
@@ -1217,6 +1266,50 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     }, 1120)
   }
 
+  const turnTimeoutCtxRef = useRef({
+    playerHand,
+    hands,
+    scores,
+    playerCount,
+    leftEnd,
+    rightEnd,
+    bazaar,
+    soundEnabled,
+    executeMove,
+    evaluateBlockedWinnerSeat,
+    finishRound,
+    showToast,
+  })
+  useEffect(() => {
+    turnTimeoutCtxRef.current = {
+      playerHand,
+      hands,
+      scores,
+      playerCount,
+      leftEnd,
+      rightEnd,
+      bazaar,
+      soundEnabled,
+      executeMove,
+      evaluateBlockedWinnerSeat,
+      finishRound,
+      showToast,
+    }
+  }, [
+    playerHand,
+    hands,
+    scores,
+    playerCount,
+    leftEnd,
+    rightEnd,
+    bazaar,
+    soundEnabled,
+    executeMove,
+    evaluateBlockedWinnerSeat,
+    finishRound,
+    showToast,
+  ])
+
   // Oyunçu növbəsində geri sayım və avtomatik gediş
   useEffect(() => {
     if (
@@ -1225,58 +1318,60 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       roundSummary ||
       undoFlight !== null
     ) {
-      setBotTurnSecondsLeft(turnDurationSec)
       return
     }
 
-    setBotTurnSecondsLeft(turnDurationSec)
+    let remaining = turnDurationSec
+    const syncTimer = window.setTimeout(() => {
+      setBotTurnSecondsLeft(remaining)
+    }, 0)
+
     const interval = window.setInterval(() => {
-      setBotTurnSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval)
-          const playable = playerHand.find((t) =>
-            canPlayTile(t, leftEnd, rightEnd),
+      remaining -= 1
+      if (remaining <= 0) {
+        window.clearInterval(interval)
+        setBotTurnSecondsLeft(turnDurationSec)
+        const ctx = turnTimeoutCtxRef.current
+        const playable = ctx.playerHand.find((t) =>
+          canPlayTile(t, ctx.leftEnd, ctx.rightEnd),
+        )
+        if (playable) {
+          const sides = getPlayableSides(playable, ctx.leftEnd, ctx.rightEnd)
+          ctx.executeMove(0, playable, sides[0] ?? 'right')
+          ctx.showToast('Vaxt bitdi — sistem avtomatik gediş etdi')
+        } else if (ctx.bazaar.length > 0) {
+          const [drawn, ...rest] = ctx.bazaar
+          playDrawSound(ctx.soundEnabled)
+          setBazaar(rest)
+          setBazaarSlots((prevSlots) =>
+            prevSlots.map((s) => (s && s.id === drawn.id ? null : s)),
           )
-          if (playable) {
-            const sides = getPlayableSides(playable, leftEnd, rightEnd)
-            executeMove(0, playable, sides[0] ?? 'right')
-            showToast('Vaxt bitdi — sistem avtomatik gediş etdi')
-          } else if (bazaar.length > 0) {
-            const [drawn, ...rest] = bazaar
-            playDrawSound(soundEnabled)
-            setBazaar(rest)
-            setBazaarSlots((prevSlots) =>
-              prevSlots.map((s) => (s && s.id === drawn.id ? null : s)),
-            )
-            setHands((prevHands) =>
-              prevHands.map((h, idx) => (idx === 0 ? [...h, drawn] : h)),
-            )
-            showToast('Vaxt bitdi — bazardan daş çəkildi')
+          setHands((prevHands) =>
+            prevHands.map((h, idx) => (idx === 0 ? [...h, drawn] : h)),
+          )
+          ctx.showToast('Vaxt bitdi — bazardan daş çəkildi')
+        } else {
+          const anyoneCanMove = ctx.hands.some((h) =>
+            hasAnyLegalMove(h, ctx.leftEnd, ctx.rightEnd),
+          )
+          if (!anyoneCanMove) {
+            const blockedWinner = ctx.evaluateBlockedWinnerSeat(ctx.hands)
+            ctx.finishRound(blockedWinner, 'blocked', ctx.hands, ctx.scores)
           } else {
-            showToast('Vaxt bitdi — növbə keçdi')
-            setTurnSeat(1)
+            ctx.showToast('Vaxt bitdi — növbə keçdi')
+            setTurnSeat((prev) => (prev + 1) % ctx.playerCount)
           }
-          return turnDurationSec
         }
-        return prev - 1
-      })
+        return
+      }
+      setBotTurnSecondsLeft(remaining)
     }, 1000)
 
-    return () => window.clearInterval(interval)
-  }, [
-    dealPhase,
-    turnSeat,
-    roundSummary,
-    undoFlight,
-    turnDurationSec,
-    playerHand,
-    leftEnd,
-    rightEnd,
-    bazaar,
-    soundEnabled,
-    executeMove,
-    showToast,
-  ])
+    return () => {
+      window.clearTimeout(syncTimer)
+      window.clearInterval(interval)
+    }
+  }, [dealPhase, turnSeat, roundSummary, undoFlight, turnDurationSec])
 
   const selectedTile = playerHand.find((t) => t.id === selectedTileId) ?? null
   const validDropSides = useMemo(
@@ -1295,23 +1390,48 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     if (!botHintMode || dealPhase !== 'ready' || turnSeat !== 0 || roundSummary) {
       return null
     }
-    const candidates = playerHand.filter((t) => canPlayTile(t, leftEnd, rightEnd))
-    if (candidates.length === 0) return null
-    candidates.sort((a, b) => b.a + b.b - (a.a + a.b))
-    return candidates[0].id
-  }, [botHintMode, dealPhase, turnSeat, roundSummary, playerHand, leftEnd, rightEnd])
+    const action = chooseBotAction(
+      'very-hard',
+      playerHand,
+      leftEnd,
+      rightEnd,
+      bazaar.length,
+      opponentHand.length,
+      {
+        variant: dominoVariant,
+        rootTile,
+        leftArm,
+        rightArm,
+      },
+    )
+    return action.type === 'play' ? action.tile.id : null
+  }, [
+    botHintMode,
+    dealPhase,
+    turnSeat,
+    roundSummary,
+    playerHand,
+    opponentHand.length,
+    leftEnd,
+    rightEnd,
+    bazaar.length,
+    dominoVariant,
+    rootTile,
+    leftArm,
+    rightArm,
+  ])
 
   const statusBanner =
     dealPhase === 'shuffling'
-      ? 'Daşlar qarışdırılır...'
+      ? t('shuffling_tiles')
       : dealPhase === 'dealing'
-        ? 'Daşlar paylanır...'
+        ? t('dealing_tiles')
         : undoFlight
-          ? 'Daş geri qaytarılır...'
+          ? t('undoing_tile')
           : roundSummary
             ? t('round_over')
             : turnSeat !== 0
-              ? `${seatLabels[turnSeat]?.name ?? 'Bot'} düşünür...`
+              ? `${seatLabels[turnSeat]?.name ?? 'Bot'} ${t('thinking_suffix')}`
               : validDropSides.length > 0
                 ? t('choose_side_hint')
                 : playerCanMove
@@ -1461,7 +1581,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           {playerCount === 2 || isTeam2v2 ? (
             <div className="text-center min-w-[34px]">
               <div className="text-[10px] text-rose-300 font-bold leading-tight">
-                {isTeam2v2 ? 'RƏQİB' : 'RƏQİB'}
+                {isTeam2v2 ? 'RƏQİB KOM.' : 'RƏQİB'}
               </div>
               <div className="text-sm font-black text-white leading-tight">
                 <AnimatedScoreValue
@@ -1664,20 +1784,20 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   </div>
 
                   {/* Mini daşlar zolağı */}
-                  <div className="mt-1.5 flex items-center justify-center gap-0.5 min-h-[22px] overflow-hidden">
+                  <div className="mt-1.5 flex items-center justify-center gap-0.5 min-h-[22px] overflow-x-auto no-scrollbar">
                     {bHand.map((tile) =>
                       roundSummary ||
                       (_isAdminMatchUser && _adminPrivs.xrayOpponentTiles) ? (
                         <span
                           key={tile.id}
-                          className="px-1 py-0.5 rounded bg-white/95 text-[#052219] text-[9px] font-black leading-none border border-amber-400/60"
+                          className="shrink-0 px-1 py-0.5 rounded bg-white/95 text-[#052219] text-[9px] font-black leading-none border border-amber-400/60"
                         >
                           {tile.a}|{tile.b}
                         </span>
                       ) : (
                         <span
                           key={tile.id}
-                          className="w-2.5 h-4 rounded-[3px] bg-gradient-to-b from-amber-100 to-amber-300/90 border border-amber-500/50 shadow-xs"
+                          className="shrink-0 w-2.5 h-4 rounded-[3px] bg-gradient-to-b from-amber-100 to-amber-300/90 border border-amber-500/50 shadow-xs"
                         />
                       ),
                     )}
@@ -1812,11 +1932,27 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   <motion.div
                     key={flyingTarget.id}
                     initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
-                    animate={
-                      flyingTarget.to === 'player'
-                        ? { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
-                        : { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
-                    }
+                    animate={(() => {
+                      if (flyingTarget.to === 'player' || flyingTarget.seat === 0) {
+                        return { x: -14, y: 165, scale: 0.78, opacity: 0.15, rotate: -12 }
+                      }
+                      const seat = flyingTarget.seat ?? 1
+                      if (playerCount === 3) {
+                        return seat === 1
+                          ? { x: -105, y: -155, scale: 0.72, opacity: 0.15, rotate: -14 }
+                          : { x: 105, y: -155, scale: 0.72, opacity: 0.15, rotate: 14 }
+                      }
+                      if (playerCount === 4) {
+                        if (seat === 1) {
+                          return { x: -120, y: -155, scale: 0.7, opacity: 0.15, rotate: -16 }
+                        }
+                        if (seat === 2) {
+                          return { x: 0, y: -165, scale: 0.72, opacity: 0.15, rotate: 4 }
+                        }
+                        return { x: 120, y: -155, scale: 0.7, opacity: 0.15, rotate: 16 }
+                      }
+                      return { x: 14, y: -165, scale: 0.78, opacity: 0.15, rotate: 12 }
+                    })()}
                     transition={{ duration: 0.13, ease: 'easeOut' }}
                     className="absolute z-20"
                   >
@@ -1897,9 +2033,13 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       <div className="max-w-4xl w-full mx-auto shrink-0">
         <div className="flex items-center justify-between gap-2 h-10 shrink-0 mb-1.5 px-2 rounded-2xl bg-black/25 border border-white/10">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full bg-amber-400 text-[#06281e] font-black text-xs flex items-center justify-center">
-              {user?.username.slice(0, 2).toUpperCase() ?? 'DP'}
-            </div>
+            <PlayerAvatar
+              size="xs"
+              username={user?.username ?? 'DP'}
+              avatarId={user?.avatarId}
+              avatarUrl={user?.avatarUrl}
+              frameId={user?.frameId}
+            />
             <div className="min-w-0">
               <div className="text-xs font-bold text-white truncate">
                 {user?.username}

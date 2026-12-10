@@ -1,4 +1,25 @@
-import { supabase } from './supabase'
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseConfigured,
+  OperationType,
+  tsToIso,
+} from './firebase'
 import {
   dealMultiplayerHands,
   getVariantConfig,
@@ -115,8 +136,45 @@ export interface GameRoomRow {
   host_username: string
   guest_id: string | null
   guest_username: string | null
+  participantIds?: string[]
   game_state: OnlineGameState | null
+  created_at?: string
   updated_at: string
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v)
+      }
+    }
+    return out as T
+  }
+  return value
+}
+
+function mapRoomDoc(id: string, raw: Record<string, unknown>): GameRoomRow {
+  return {
+    id,
+    room_code: String(raw.room_code ?? ''),
+    is_private: Boolean(raw.is_private),
+    status: (raw.status as GameRoomRow['status']) ?? 'waiting',
+    host_id: String(raw.host_id ?? ''),
+    host_username: String(raw.host_username ?? 'Host'),
+    guest_id: raw.guest_id ? String(raw.guest_id) : null,
+    guest_username: raw.guest_username ? String(raw.guest_username) : null,
+    participantIds: Array.isArray(raw.participantIds)
+      ? raw.participantIds.map(String)
+      : undefined,
+    game_state: (raw.game_state as OnlineGameState) ?? null,
+    created_at: raw.created_at ? tsToIso(raw.created_at) : undefined,
+    updated_at: tsToIso(raw.updated_at),
+  }
 }
 
 function generateRoomCode(): string {
@@ -140,13 +198,19 @@ export function buildInitialOnlineGameState(
 ): OnlineGameState {
   const cleanVariant = normalizeDominoVariant(variant)
   const vCfg = getVariantConfig(cleanVariant)
-  const maxPlayers = customSettings?.maxPlayers ?? (customSeats?.length === 4 ? 4 : customSeats?.length === 3 ? 3 : 2)
+  const maxPlayers =
+    customSettings?.maxPlayers ??
+    (customSeats?.length === 4 ? 4 : customSeats?.length === 3 ? 3 : 2)
+  const normalizedMax: 2 | 3 | 4 = maxPlayers === 3 || maxPlayers === 4 ? maxPlayers : 2
+  const isTeam2v2 = normalizedMax === 4 ? Boolean(customSettings?.isTeam2v2) : false
   const settings: RoomSettingsConfig = {
     variant: cleanVariant,
-    maxPlayers: (maxPlayers === 3 || maxPlayers === 4 ? maxPlayers : 2),
+    maxPlayers: normalizedMax,
     targetScore: customSettings?.targetScore ?? vCfg.targetScore,
     turnDurationSec: customSettings?.turnDurationSec ?? 30,
     allowUndo: customSettings?.allowUndo ?? true,
+    isTeam2v2,
+    assistMode: customSettings?.assistMode ?? true,
   }
 
   const dealt = dealMultiplayerHands(cleanVariant, settings.maxPlayers)
@@ -158,7 +222,8 @@ export function buildInitialOnlineGameState(
 
   seats.forEach((s, idx) => {
     handsByUserId[s.userId] = dealt.hands[idx] ?? []
-    scoresByUserId[s.userId] = prevScoresByUserId?.[s.userId] ?? (idx === 0 ? hostScore : guestScore)
+    scoresByUserId[s.userId] =
+      prevScoresByUserId?.[s.userId] ?? (idx === 0 ? hostScore : guestScore)
     timeoutsByUserId[s.userId] = 0
   })
 
@@ -175,6 +240,7 @@ export function buildInitialOnlineGameState(
     activeTurnUserId,
     timeoutsByUserId,
     roundNumber,
+    stateSeq: 1,
     hostScore,
     guestScore,
     hostHand: dealt.hands[0] ?? [],
@@ -208,59 +274,96 @@ export async function createRoom(
   variant: DominoVariantId = 'classic',
   customSettings?: Partial<RoomSettingsConfig>,
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
-  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { room: null, error: 'Firebase bağlantısı yoxdur.' }
+  }
 
-  await supabase
-    .from('game_rooms')
-    .delete()
-    .eq('host_id', hostId)
-    .eq('status', 'waiting')
+  try {
+    const staleQ = query(
+      collection(db, 'game_rooms'),
+      where('status', '==', 'waiting'),
+      limit(30),
+    )
+    const staleSnap = await getDocs(staleQ)
+    await Promise.all(
+      staleSnap.docs
+        .filter((d) => (d.data() as { host_id?: string }).host_id === hostId)
+        .map((d) => deleteDoc(d.ref).catch(() => {})),
+    )
+  } catch {
+    // ignore cleanup failure
+  }
 
   const roomCode = generateRoomCode()
   const cleanVariant = normalizeDominoVariant(variant)
   const vCfg = getVariantConfig(cleanVariant)
-  const maxPlayers = (customSettings?.maxPlayers === 3 || customSettings?.maxPlayers === 4)
-    ? customSettings.maxPlayers
-    : 2
+  const maxPlayers =
+    customSettings?.maxPlayers === 3 || customSettings?.maxPlayers === 4
+      ? customSettings.maxPlayers
+      : 2
 
+  const isTeam2v2 = maxPlayers === 4 ? Boolean(customSettings?.isTeam2v2) : false
   const settings: RoomSettingsConfig = {
     variant: cleanVariant,
     maxPlayers,
     targetScore: customSettings?.targetScore ?? vCfg.targetScore,
     turnDurationSec: customSettings?.turnDurationSec ?? 30,
     allowUndo: customSettings?.allowUndo ?? true,
+    isTeam2v2,
+    assistMode: customSettings?.assistMode ?? true,
   }
 
+  const safeHostUsername = hostUsername.trim().slice(0, 32) || 'Host'
   const hostSeat: RoomSeatPlayer = {
     userId: hostId,
-    username: hostUsername,
+    username: safeHostUsername,
     seatIndex: 0,
-    team: maxPlayers === 4 ? 'A' : null,
+    team: isTeam2v2 ? 'A' : null,
   }
 
-  const waitingState = {
+  const waitingState = stripUndefinedDeep({
     variant: cleanVariant,
     roomSettings: settings,
     seats: [hostSeat],
-  } as unknown as OnlineGameState
+  }) as unknown as OnlineGameState
 
-  const { data, error } = await supabase
-    .from('game_rooms')
-    .insert({
+  const path = 'game_rooms'
+  try {
+    const ref = await addDoc(collection(db, path), {
       room_code: roomCode,
       is_private: isPrivate,
       status: 'waiting',
       host_id: hostId,
-      host_username: hostUsername,
+      host_username: safeHostUsername,
+      guest_id: null,
+      guest_username: null,
+      participantIds: [hostId],
       game_state: waitingState,
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
     })
-    .select('*')
-    .single()
 
-  if (error || !data) {
-    return { room: null, error: 'Otaq yaradıla bilmədi.' }
+    const nowIso = new Date().toISOString()
+    return {
+      room: {
+        id: ref.id,
+        room_code: roomCode,
+        is_private: isPrivate,
+        status: 'waiting',
+        host_id: hostId,
+        host_username: safeHostUsername,
+        guest_id: null,
+        guest_username: null,
+        participantIds: [hostId],
+        game_state: waitingState,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      error: null,
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path)
   }
-  return { room: data as GameRoomRow, error: null }
 }
 
 export async function findOrCreateQuickMatch(
@@ -269,7 +372,9 @@ export async function findOrCreateQuickMatch(
   variant: DominoVariantId = 'classic',
   customSettings?: Partial<RoomSettingsConfig>,
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
-  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { room: null, error: 'Firebase bağlantısı yoxdur.' }
+  }
 
   const cleanVariant = normalizeDominoVariant(variant)
   const vCfg = getVariantConfig(cleanVariant)
@@ -281,22 +386,31 @@ export async function findOrCreateQuickMatch(
   const targetTurnDurationSec = customSettings?.turnDurationSec ?? 30
   const targetAssistMode = customSettings?.assistMode ?? true
   const targetScore = customSettings?.targetScore ?? vCfg.targetScore
+  const safeUsername = username.trim().slice(0, 32) || 'Oyunçu'
 
-  const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+  const fifteenMinAgoMs = Date.now() - 15 * 60 * 1000
 
-  const { data: openRooms } = await supabase
-    .from('game_rooms')
-    .select('*')
-    .eq('status', 'waiting')
-    .eq('is_private', false)
-    .neq('host_id', userId)
-    .gte('created_at', fifteenMinAgo)
-    .order('created_at', { ascending: true })
-    .limit(25)
+  try {
+    const q = query(
+      collection(db, 'game_rooms'),
+      where('status', '==', 'waiting'),
+      limit(30),
+    )
+    const snap = await getDocs(q)
+    const openRooms = snap.docs
+      .map((d) => mapRoomDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((r) => {
+        if (r.is_private || r.host_id === userId) return false
+        const createdMs = r.created_at ? Date.parse(r.created_at) : Date.now()
+        return Number.isNaN(createdMs) || createdMs >= fifteenMinAgoMs
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(a.created_at ?? a.updated_at) -
+          Date.parse(b.created_at ?? b.updated_at),
+      )
 
-  if (openRooms && openRooms.length > 0) {
-    const typedRooms = openRooms as GameRoomRow[]
-    const matchingRoom = typedRooms.find((r) => {
+    const matchingRoom = openRooms.find((r) => {
       const rVariant = normalizeDominoVariant(r.game_state?.variant)
       const rSettings = r.game_state?.roomSettings
       const rMaxPlayers = rSettings?.maxPlayers ?? 2
@@ -337,7 +451,7 @@ export async function findOrCreateQuickMatch(
       const nextSeatIndex = existingSeats.length
       const nextSeat: RoomSeatPlayer = {
         userId,
-        username,
+        username: safeUsername,
         seatIndex: nextSeatIndex,
         team: targetIsTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
       }
@@ -354,43 +468,62 @@ export async function findOrCreateQuickMatch(
         assistMode: targetAssistMode,
       }
 
-      const nextGameState: OnlineGameState = isNowFull
-        ? buildInitialOnlineGameState(
-            1,
-            0,
-            0,
-            cleanVariant,
-            updatedSeats,
-            normalizedSettings,
-          )
-        : ({
-            ...(matchingRoom.game_state ?? {}),
-            variant: cleanVariant,
-            roomSettings: normalizedSettings,
-            seats: updatedSeats,
-          } as OnlineGameState)
+      const nextGameState: OnlineGameState = stripUndefinedDeep(
+        isNowFull
+          ? buildInitialOnlineGameState(
+              1,
+              0,
+              0,
+              cleanVariant,
+              updatedSeats,
+              normalizedSettings,
+            )
+          : ({
+              ...(matchingRoom.game_state ?? {}),
+              variant: cleanVariant,
+              roomSettings: normalizedSettings,
+              seats: updatedSeats,
+            } as OnlineGameState),
+      )
 
-      const { data: joined, error } = await supabase
-        .from('game_rooms')
-        .update({
-          guest_id: matchingRoom.guest_id ?? userId,
-          guest_username: matchingRoom.guest_username ?? username,
-          status: isNowFull ? 'playing' : 'waiting',
+      const nextParticipants = Array.from(
+        new Set([
+          ...(matchingRoom.participantIds ?? [matchingRoom.host_id]),
+          userId,
+        ]),
+      ).slice(0, 4)
+
+      const nextStatus: 'waiting' | 'playing' = isNowFull ? 'playing' : 'waiting'
+      const nextGuestId = matchingRoom.guest_id ?? userId
+      const nextGuestUsername = matchingRoom.guest_username ?? safeUsername
+
+      await updateDoc(doc(db, 'game_rooms', matchingRoom.id), {
+        guest_id: nextGuestId,
+        guest_username: nextGuestUsername,
+        participantIds: nextParticipants,
+        status: nextStatus,
+        game_state: nextGameState,
+        updated_at: serverTimestamp(),
+      })
+
+      return {
+        room: {
+          ...matchingRoom,
+          guest_id: nextGuestId,
+          guest_username: nextGuestUsername,
+          participantIds: nextParticipants,
+          status: nextStatus,
           game_state: nextGameState,
           updated_at: new Date().toISOString(),
-        })
-        .eq('id', matchingRoom.id)
-        .eq('status', 'waiting')
-        .select('*')
-        .maybeSingle()
-
-      if (!error && joined) {
-        return { room: joined as GameRoomRow, error: null }
+        },
+        error: null,
       }
     }
+  } catch (err) {
+    console.warn('QuickMatch query fallback to createRoom:', err)
   }
 
-  return createRoom(userId, username, false, cleanVariant, {
+  return createRoom(userId, safeUsername, false, cleanVariant, {
     maxPlayers: targetMaxPlayers,
     targetScore,
     turnDurationSec: targetTurnDurationSec,
@@ -405,105 +538,159 @@ export async function joinRoomByCode(
   userId: string,
   username: string,
 ): Promise<{ room: GameRoomRow | null; error: string | null }> {
-  if (!supabase) return { room: null, error: 'Supabase bağlantısı yoxdur.' }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { room: null, error: 'Firebase bağlantısı yoxdur.' }
+  }
 
   const cleanCode = codeInput.trim().toUpperCase()
   if (cleanCode.length < 4) {
     return { room: null, error: 'Otaq kodunu düzgün daxil edin.' }
   }
 
-  const { data: found } = await supabase
-    .from('game_rooms')
-    .select('*')
-    .eq('room_code', cleanCode)
-    .maybeSingle()
+  const safeUsername = username.trim().slice(0, 32) || 'Oyunçu'
 
-  if (!found) {
-    return { room: null, error: 'Bu kodla aktiv otaq tapılmadı.' }
-  }
+  const path = 'game_rooms'
+  try {
+    const q = query(
+      collection(db, path),
+      where('status', '==', 'waiting'),
+      limit(50),
+    )
+    const snap = await getDocs(q)
+    const foundDoc = snap.docs.find(
+      (d) =>
+        String((d.data() as { room_code?: string }).room_code ?? '').toUpperCase() ===
+        cleanCode,
+    )
 
-  const room = found as GameRoomRow
-  const existingSeats: RoomSeatPlayer[] = room.game_state?.seats ?? [
-    {
-      userId: room.host_id,
-      username: room.host_username,
-      seatIndex: 0,
-      team: (room.game_state?.roomSettings?.maxPlayers ?? 2) === 4 ? 'A' : null,
-    },
-  ]
+    if (!foundDoc) {
+      return { room: null, error: 'Bu kodla aktiv otaq tapılmadı.' }
+    }
 
-  if (existingSeats.some((s) => s.userId === userId)) {
-    return { room, error: null }
-  }
+    const room = mapRoomDoc(foundDoc.id, foundDoc.data() as Record<string, unknown>)
+    const maxPlayers = room.game_state?.roomSettings?.maxPlayers ?? 2
+    const isTeam2v2 =
+      maxPlayers === 4 ? Boolean(room.game_state?.roomSettings?.isTeam2v2) : false
+    const existingSeats: RoomSeatPlayer[] = room.game_state?.seats ?? [
+      {
+        userId: room.host_id,
+        username: room.host_username,
+        seatIndex: 0,
+        team: isTeam2v2 ? 'A' : null,
+      },
+    ]
 
-  const maxPlayers = room.game_state?.roomSettings?.maxPlayers ?? 2
-  if (room.status !== 'waiting' || existingSeats.length >= maxPlayers) {
-    return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
-  }
+    if (existingSeats.some((s) => s.userId === userId)) {
+      return { room, error: null }
+    }
 
-  const nextSeatIndex = existingSeats.length
-  const nextSeat: RoomSeatPlayer = {
-    userId,
-    username,
-    seatIndex: nextSeatIndex,
-    team: maxPlayers === 4 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
-  }
-  const updatedSeats = [...existingSeats, nextSeat]
-  const roomVariant = normalizeDominoVariant(room.game_state?.variant)
-  const isNowFull = updatedSeats.length >= maxPlayers
+    if (room.status !== 'waiting' || existingSeats.length >= maxPlayers) {
+      return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
+    }
 
-  const nextGameState: OnlineGameState = isNowFull
-    ? buildInitialOnlineGameState(
-        1,
-        0,
-        0,
-        roomVariant,
-        updatedSeats,
-        room.game_state?.roomSettings,
-      )
-    : ({
-        ...(room.game_state ?? {}),
-        variant: roomVariant,
-        roomSettings: room.game_state?.roomSettings ?? {
-          variant: roomVariant,
-          maxPlayers,
-          targetScore: getVariantConfig(roomVariant).targetScore,
-          turnDurationSec: 30,
-          allowUndo: true,
-        },
-        seats: updatedSeats,
-      } as OnlineGameState)
+    const nextSeatIndex = existingSeats.length
+    const nextSeat: RoomSeatPlayer = {
+      userId,
+      username: safeUsername,
+      seatIndex: nextSeatIndex,
+      team: isTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
+    }
+    const updatedSeats = [...existingSeats, nextSeat]
+    const roomVariant = normalizeDominoVariant(room.game_state?.variant)
+    const isNowFull = updatedSeats.length >= maxPlayers
 
-  const { data: updated, error } = await supabase
-    .from('game_rooms')
-    .update({
-      guest_id: room.guest_id ?? userId,
-      guest_username: room.guest_username ?? username,
-      status: isNowFull ? 'playing' : 'waiting',
+    const nextGameState: OnlineGameState = stripUndefinedDeep(
+      isNowFull
+        ? buildInitialOnlineGameState(
+            1,
+            0,
+            0,
+            roomVariant,
+            updatedSeats,
+            room.game_state?.roomSettings,
+          )
+        : ({
+            ...(room.game_state ?? {}),
+            variant: roomVariant,
+            roomSettings: room.game_state?.roomSettings ?? {
+              variant: roomVariant,
+              maxPlayers,
+              targetScore: getVariantConfig(roomVariant).targetScore,
+              turnDurationSec: 30,
+              allowUndo: true,
+              isTeam2v2,
+              assistMode: true,
+            },
+            seats: updatedSeats,
+          } as OnlineGameState),
+    )
+
+    const nextParticipants = Array.from(
+      new Set([...(room.participantIds ?? [room.host_id]), userId]),
+    ).slice(0, 4)
+    const nextStatus: 'waiting' | 'playing' = isNowFull ? 'playing' : 'waiting'
+    const nextGuestId = room.guest_id ?? userId
+    const nextGuestUsername = room.guest_username ?? safeUsername
+
+    await updateDoc(doc(db, path, room.id), {
+      guest_id: nextGuestId,
+      guest_username: nextGuestUsername,
+      participantIds: nextParticipants,
+      status: nextStatus,
       game_state: nextGameState,
-      updated_at: new Date().toISOString(),
+      updated_at: serverTimestamp(),
     })
-    .eq('id', room.id)
-    .select('*')
-    .single()
 
-  if (error || !updated) {
-    return { room: null, error: 'Otağa qoşulmaq mümkün olmadı.' }
+    return {
+      room: {
+        ...room,
+        guest_id: nextGuestId,
+        guest_username: nextGuestUsername,
+        participantIds: nextParticipants,
+        status: nextStatus,
+        game_state: nextGameState,
+        updated_at: new Date().toISOString(),
+      },
+      error: null,
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
   }
-
-  return { room: updated as GameRoomRow, error: null }
 }
 
-export async function fetchRoomById(
+export async function fetchRoomById(roomId: string): Promise<GameRoomRow | null> {
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return null
+  const path = `game_rooms/${roomId}`
+  try {
+    const snap = await getDoc(doc(db, 'game_rooms', roomId))
+    if (!snap.exists()) return null
+    return mapRoomDoc(snap.id, snap.data() as Record<string, unknown>)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path)
+  }
+}
+
+export function subscribeToRoom(
   roomId: string,
-): Promise<GameRoomRow | null> {
-  if (!supabase) return null
-  const { data } = await supabase
-    .from('game_rooms')
-    .select('*')
-    .eq('id', roomId)
-    .maybeSingle()
-  return (data as GameRoomRow) ?? null
+  onUpdate: (room: GameRoomRow) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) {
+    return () => {}
+  }
+  const path = `game_rooms/${roomId}`
+  return onSnapshot(
+    doc(db, 'game_rooms', roomId),
+    (snap) => {
+      if (snap.exists()) {
+        onUpdate(mapRoomDoc(snap.id, snap.data() as Record<string, unknown>))
+      }
+    },
+    (err) => {
+      if (onError) onError(err)
+      else handleFirestoreError(err, OperationType.GET, path)
+    },
+  )
 }
 
 export async function pushGameState(
@@ -511,26 +698,30 @@ export async function pushGameState(
   nextState: OnlineGameState,
   status: 'playing' | 'finished' = 'playing',
 ): Promise<void> {
-  if (!supabase) return
-  await supabase
-    .from('game_rooms')
-    .update({
-      game_state: nextState,
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
+  const path = `game_rooms/${roomId}`
+  try {
+    await updateDoc(doc(db, 'game_rooms', roomId), {
+      game_state: stripUndefinedDeep(nextState),
       status,
-      updated_at: new Date().toISOString(),
+      updated_at: serverTimestamp(),
     })
-    .eq('id', roomId)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
 export async function closeRoom(roomId: string): Promise<void> {
-  if (!supabase) return
-  await supabase
-    .from('game_rooms')
-    .update({
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
+  const path = `game_rooms/${roomId}`
+  try {
+    await updateDoc(doc(db, 'game_rooms', roomId), {
       status: 'finished',
-      updated_at: new Date().toISOString(),
+      updated_at: serverTimestamp(),
     })
-    .eq('id', roomId)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
 export function forfeitRoomKeepalive(
@@ -538,20 +729,35 @@ export function forfeitRoomKeepalive(
   currentState: OnlineGameState,
   leaverRole: 'host' | 'guest',
   isAdminLeaver = false,
+  leaverUserId?: string,
 ): void {
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-  if (!supabaseUrl || !supabaseAnonKey || !roomId) return
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
 
-  const winnerRole: 'host' | 'guest' | 'draw' = isAdminLeaver
-    ? 'draw'
-    : leaverRole === 'host'
-      ? 'guest'
-      : 'host'
+  const seats = currentState.seats ?? []
+  const isMultiPlayer = seats.length > 2
+  const winnerRole: 'host' | 'guest' | 'draw' =
+    isAdminLeaver || isMultiPlayer
+      ? 'draw'
+      : leaverRole === 'host'
+        ? 'guest'
+        : 'host'
   const hostPips = currentState.hostHand.reduce((sum, t) => sum + t.a + t.b, 0)
   const guestPips = currentState.guestHand.reduce((sum, t) => sum + t.a + t.b, 0)
+  const pipsByUserId: Record<string, number> = {}
+  const tilesByUserId: Record<string, DominoTileData[]> = {}
+  seats.forEach((s) => {
+    const h =
+      currentState.handsByUserId?.[s.userId] ??
+      (s.seatIndex === 0
+        ? currentState.hostHand
+        : s.seatIndex === 1
+          ? currentState.guestHand
+          : [])
+    tilesByUserId[s.userId] = h
+    pipsByUserId[s.userId] = h.reduce((sum, t) => sum + t.a + t.b, 0)
+  })
 
-  const nextState: OnlineGameState = {
+  const nextState: OnlineGameState = stripUndefinedDeep({
     ...currentState,
     stateSeq: (currentState.stateSeq ?? 0) + 1,
     closedByOpponent: true,
@@ -560,32 +766,27 @@ export function forfeitRoomKeepalive(
     rematchRequest: null,
     roundSummary: {
       winner: winnerRole,
+      winnerUserId: isAdminLeaver || isMultiPlayer ? null : null,
+      winnerLabel:
+        isMultiPlayer && leaverUserId
+          ? `${seats.find((s) => s.userId === leaverUserId)?.username ?? 'Oyunçu'} oyunu tərk etdi`
+          : undefined,
       reason: 'forfeit',
       pointsAwarded: 0,
       hostRemainingPips: hostPips,
       guestRemainingPips: guestPips,
       hostRemainingTiles: currentState.hostHand,
       guestRemainingTiles: currentState.guestHand,
+      pipsByUserId,
+      tilesByUserId,
     },
-  }
+  })
 
-  try {
-    void fetch(`${supabaseUrl}/rest/v1/game_rooms?id=eq.${encodeURIComponent(roomId)}`, {
-      method: 'PATCH',
-      keepalive: true,
-      headers: {
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${supabaseAnonKey}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal',
-      },
-      body: JSON.stringify({
-        status: 'finished',
-        game_state: nextState,
-        updated_at: new Date().toISOString(),
-      }),
-    })
-  } catch {
+  void updateDoc(doc(db, 'game_rooms', roomId), {
+    status: 'finished',
+    game_state: nextState,
+    updated_at: serverTimestamp(),
+  }).catch(() => {
     // ignore unload network errors
-  }
+  })
 }

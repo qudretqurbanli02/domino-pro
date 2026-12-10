@@ -190,7 +190,7 @@ export function AvatarCustomizerModal({
                       onClick={() => onApplyAvatarPreset(avatarId)}
                       className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 text-[11px] font-bold transition cursor-pointer"
                     >
-                      Fiqura qəyıt
+                      Fiqura qayıt
                     </button>
                   )}
                 </div>
@@ -439,7 +439,7 @@ export function AvatarCustomizerModal({
                               }
                               setErrorMsg(null)
                               onApplyFrame(frame.id)
-                              setNotice(`${frame.name} ərçivəsi alındı!`)
+                              setNotice(`${frame.name} çərçivəsi alındı!`)
                             }}
                             className={`px-3 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 transition ${
                               canAfford

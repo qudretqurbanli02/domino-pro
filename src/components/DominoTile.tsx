@@ -1,4 +1,4 @@
-﻿import { motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import type { TileThemeId } from '../types/domino'
 
 interface DominoTileProps {
@@ -216,25 +216,8 @@ export function DominoTile({
     )
   }
 
-  return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      whileHover={onClick ? { y: -6, scale: 1.04 } : undefined}
-      whileTap={onClick ? { scale: 0.96 } : undefined}
-      animate={{
-        y: selected ? -14 : 0,
-        scale: selected ? 1.07 : 1,
-      }}
-      transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-      className={`relative ${dimensions} rounded-xl border-2 ${style.face} ${style.border} ${
-        selected
-          ? 'ring-2 ring-amber-400 shadow-[0_12px_24px_rgba(251,191,36,0.45)]'
-          : playable
-            ? 'ring-2 ring-emerald-400/80 shadow-lg'
-            : 'shadow-[0_4px_10px_rgba(0,0,0,0.45)]'
-      } flex ${isVertical ? 'flex-col' : 'flex-row'} items-center justify-between overflow-hidden select-none cursor-pointer`}
-    >
+  const tileContent = (
+    <>
       <div className="flex-1 w-full h-full flex items-center justify-center">
         <PipHalf
           value={top}
@@ -265,6 +248,48 @@ export function DominoTile({
           isHorizontal={!isVertical}
         />
       </div>
+    </>
+  )
+
+  const sharedClassName = `relative ${dimensions} rounded-xl border-2 ${style.face} ${style.border} ${
+    selected
+      ? 'ring-2 ring-amber-400 shadow-[0_12px_24px_rgba(251,191,36,0.45)]'
+      : playable
+        ? 'ring-2 ring-emerald-400/80 shadow-lg'
+        : 'shadow-[0_4px_10px_rgba(0,0,0,0.45)]'
+  } flex ${isVertical ? 'flex-col' : 'flex-row'} items-center justify-between overflow-hidden select-none ${
+    onClick ? 'cursor-pointer' : ''
+  }`
+
+  if (!onClick) {
+    return (
+      <motion.div
+        animate={{
+          y: selected ? -14 : 0,
+          scale: selected ? 1.07 : 1,
+        }}
+        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+        className={sharedClassName}
+      >
+        {tileContent}
+      </motion.div>
+    )
+  }
+
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      whileHover={{ y: -6, scale: 1.04 }}
+      whileTap={{ scale: 0.96 }}
+      animate={{
+        y: selected ? -14 : 0,
+        scale: selected ? 1.07 : 1,
+      }}
+      transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+      className={sharedClassName}
+    >
+      {tileContent}
     </motion.button>
   )
 }

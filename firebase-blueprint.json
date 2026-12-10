@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public domino player profile, stats, and cosmetic preferences (no PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firebase Auth UID", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "description": "Display username", "minLength": 2, "maxLength": 32 },
+        "usernameLower": { "type": "string", "description": "Lowercase username for case-insensitive search", "minLength": 2, "maxLength": 32 },
+        "rating": { "type": "number", "description": "ELO rating" },
+        "wins": { "type": "number", "description": "Total wins" },
+        "losses": { "type": "number", "description": "Total losses" },
+        "streak": { "type": "number", "description": "Current win streak" },
+        "coins": { "type": "number", "description": "Player coin balance" },
+        "tile_theme": { "type": "string", "description": "Selected domino tile theme ID", "maxLength": 40 },
+        "table_theme": { "type": "string", "description": "Selected table theme ID", "maxLength": 40 },
+        "avatar_id": { "type": "string", "description": "Selected avatar preset ID", "maxLength": 48 },
+        "avatar_url": { "type": "string", "description": "Custom avatar URL if uploaded", "maxLength": 1024 },
+        "frame_id": { "type": "string", "description": "Selected profile frame ID", "maxLength": 48 },
+        "unlocked_cosmetics": { "type": "array", "description": "List of unlocked cosmetic item IDs" },
+        "language": { "type": "string", "description": "Preferred UI language code", "enum": ["az", "en", "ru", "tr"] },
+        "last_seen_at": { "type": "string", "format": "date-time", "description": "ISO timestamp of last player heartbeat" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+      },
+      "required": ["id", "username", "usernameLower", "rating", "wins", "losses", "streak", "coins", "updated_at"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private PII record isolated from public player profiles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firebase Auth UID", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "description": "User email address", "maxLength": 254 },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Server timestamp of update" }
+      },
+      "required": ["id", "email", "updated_at"]
+    },
+    "AdminRoleDoc": {
+      "title": "AdminRoleDoc",
+      "description": "Server-controlled admin allowlist record keyed by UID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Admin Firebase Auth UID", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["admin"], "description": "Assigned role" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "role"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted friendship between two players.",
+      "type": "object",
+      "properties": {
+        "requester_id": { "type": "string", "maxLength": 128 },
+        "addressee_id": { "type": "string", "maxLength": 128 },
+        "participants": { "type": "array", "description": "Exact two participant UIDs" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requester_id", "addressee_id", "participants", "status", "created_at", "updated_at"]
+    },
+    "FriendMessage": {
+      "title": "FriendMessage",
+      "description": "Direct chat message between two players.",
+      "type": "object",
+      "properties": {
+        "sender_id": { "type": "string", "maxLength": 128 },
+        "receiver_id": { "type": "string", "maxLength": 128 },
+        "participants": { "type": "array", "description": "Exact two participant UIDs" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sender_id", "receiver_id", "participants", "content", "is_read", "created_at"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app notification such as game invite or system notice.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "maxLength": 128 },
+        "actor_id": { "type": "string", "maxLength": 128 },
+        "actor_username": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["game_invite", "friend_accepted", "system"] },
+        "title": { "type": "string", "maxLength": 100 },
+        "body": { "type": "string", "maxLength": 300 },
+        "payload": { "type": "object" },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "actor_id", "actor_username", "type", "title", "body", "is_read", "created_at"]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "Live multiplayer domino room supporting 2-4 players and 2v2 teams.",
+      "type": "object",
+      "properties": {
+        "room_code": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "is_private": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "host_id": { "type": "string", "maxLength": 128 },
+        "host_username": { "type": "string", "maxLength": 32 },
+        "guest_id": { "type": "string", "maxLength": 128 },
+        "guest_username": { "type": "string", "maxLength": 32 },
+        "participantIds": { "type": "array", "description": "Active player UIDs in room (1..4)" },
+        "game_state": { "type": "object" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["room_code", "is_private", "status", "host_id", "host_username", "participantIds", "game_state", "created_at", "updated_at"]
+    },
+    "VoiceSignal": {
+      "title": "VoiceSignal",
+      "description": "WebRTC signaling message scoped to a game room.",
+      "type": "object",
+      "properties": {
+        "sender_uid": { "type": "string", "maxLength": 128 },
+        "sender_role": { "type": "string", "enum": ["host", "guest"] },
+        "type": { "type": "string", "enum": ["voice-presence", "voice-offer", "voice-answer", "voice-ice", "voice-chunk"] },
+        "isMicOn": { "type": "boolean" },
+        "sdp": { "type": "object" },
+        "candidate": { "type": "object" },
+        "mime": { "type": "string", "maxLength": 64 },
+        "data": { "type": "string", "maxLength": 65536 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sender_uid", "sender_role", "type", "created_at"]
+    },
+    "ConnectionProbe": {
+      "title": "ConnectionProbe",
+      "description": "Read-only connection check document.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public player leaderboard and social profiles without PII."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private PII (email) accessible only to owner or verified admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRoleDoc" },
+      "description": "Trusted admin allowlist records."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend relationships and pending requests."
+    },
+    "/friend_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/FriendMessage" },
+      "description": "Direct chat messages between friends."
+    },
+    "/user_notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Notifications targeted to specific players."
+    },
+    "/game_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/GameRoom" },
+      "description": "Active and historical multiplayer domino rooms."
+    },
+    "/game_rooms/{roomId}/voice_signals/{signalId}": {
+      "schema": { "$ref": "#/entities/VoiceSignal" },
+      "description": "Ephemeral WebRTC signaling messages for voice chat inside a room."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionProbe" },
+      "description": "Connection health probe document for client boot check."
+    }
+  }
+}

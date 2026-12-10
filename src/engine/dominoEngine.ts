@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   BoardSide,
   DominoTileData,
   DropTargetSlot,
@@ -174,7 +174,7 @@ export function computeSnakeBoardLayout(
     const isDouble = item.inward === item.outward
 
     if (rJustTurned) {
-      const w = LONG
+      const w = isDouble ? SHORT : LONG
       const cx = rDir === 1 ? rEdgeX + GAP + w / 2 : rEdgeX - GAP - w / 2
       rEdgeX = rDir === 1 ? cx + w / 2 : cx - w / 2
 
@@ -182,7 +182,7 @@ export function computeSnakeBoardLayout(
         id: item.id,
         displayTop: rDir === 1 ? item.inward : item.outward,
         displayBottom: rDir === 1 ? item.outward : item.inward,
-        orientation: 'horizontal',
+        orientation: isDouble ? 'vertical' : 'horizontal',
         cx,
         cy: rRowY,
         isLatest: latestTileId === item.id,
@@ -272,7 +272,7 @@ export function computeSnakeBoardLayout(
     const isDouble = item.inward === item.outward
 
     if (lJustTurned) {
-      const w = LONG
+      const w = isDouble ? SHORT : LONG
       const cx = lDir === -1 ? lEdgeX - GAP - w / 2 : lEdgeX + GAP + w / 2
       lEdgeX = lDir === -1 ? cx - w / 2 : cx + w / 2
 
@@ -280,7 +280,7 @@ export function computeSnakeBoardLayout(
         id: item.id,
         displayTop: lDir === -1 ? item.outward : item.inward,
         displayBottom: lDir === -1 ? item.inward : item.outward,
-        orientation: 'horizontal',
+        orientation: isDouble ? 'vertical' : 'horizontal',
         cx,
         cy: lRowY,
         isLatest: latestTileId === item.id,

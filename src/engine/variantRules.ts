@@ -111,6 +111,22 @@ export function dealVariantRound(variant?: DominoVariantId | string | null) {
     }
   }
 
+  if (highestDouble === -1) {
+    let bestPips = -1
+    for (const t of playerHand) {
+      if (t.a + t.b > bestPips) {
+        bestPips = t.a + t.b
+        starter = 'player'
+      }
+    }
+    for (const t of opponentHand) {
+      if (t.a + t.b > bestPips) {
+        bestPips = t.a + t.b
+        starter = 'opponent'
+      }
+    }
+  }
+
   return { playerHand, opponentHand, bazaar, starter }
 }
 
@@ -118,15 +134,17 @@ export function dealMultiplayerHands(
   variant: DominoVariantId | string | null | undefined,
   playerCount: number,
 ) {
-  const cfg = getVariantConfig(variant)
+  const cleanVariant = normalizeDominoVariant(variant)
+  const cfg = getVariantConfig(cleanVariant)
   const count = Math.min(4, Math.max(2, playerCount))
+  const handSize = cleanVariant === 'telefon' && count >= 3 ? 5 : cfg.handSize
   const deck = shuffleArray(createCustomDominoSet(cfg.maxPip))
   const hands: DominoTileData[][] = []
 
   for (let i = 0; i < count; i++) {
-    hands.push(deck.slice(i * cfg.handSize, (i + 1) * cfg.handSize))
+    hands.push(deck.slice(i * handSize, (i + 1) * handSize))
   }
-  const bazaar = cfg.allowBazaarDraw ? deck.slice(count * cfg.handSize) : []
+  const bazaar = cfg.allowBazaarDraw ? deck.slice(count * handSize) : []
 
   let highestDouble = -1
   let starterIndex = 0
@@ -135,6 +153,18 @@ export function dealMultiplayerHands(
       if (t.a === t.b && t.a > highestDouble) {
         highestDouble = t.a
         starterIndex = p
+      }
+    }
+  }
+
+  if (highestDouble === -1) {
+    let bestPips = -1
+    for (let p = 0; p < count; p++) {
+      for (const t of hands[p]) {
+        if (t.a + t.b > bestPips) {
+          bestPips = t.a + t.b
+          starterIndex = p
+        }
       }
     }
   }

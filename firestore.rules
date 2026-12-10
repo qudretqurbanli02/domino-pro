@@ -1,0 +1,407 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email in ['qudretqurbanli02@gmail.com', 'gudretgurbanli@gmail.com'] ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['id', 'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins', 'updated_at'])
+        && data.keys().hasOnly([
+          'id', 'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins',
+          'tile_theme', 'table_theme', 'avatar_id', 'avatar_url', 'frame_id',
+          'unlocked_cosmetics', 'language', 'last_seen_at', 'updated_at'
+        ])
+        && data.id is string && data.id == userId && isValidId(data.id)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.usernameLower is string && data.usernameLower.size() >= 1 && data.usernameLower.size() <= 32
+        && data.rating is number && data.rating >= 0 && data.rating <= 100000
+        && data.wins is number && data.wins >= 0 && data.wins <= 1000000
+        && data.losses is number && data.losses >= 0 && data.losses <= 1000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 100000
+        && data.coins is number && data.coins >= 0 && data.coins <= 100000000
+        && (!('tile_theme' in data) || isValidOptionalString(data.tile_theme, 40))
+        && (!('table_theme' in data) || isValidOptionalString(data.table_theme, 40))
+        && (!('avatar_id' in data) || isValidOptionalString(data.avatar_id, 48))
+        && (!('avatar_url' in data) || isValidOptionalString(data.avatar_url, 1024))
+        && (!('frame_id' in data) || isValidOptionalString(data.frame_id, 48))
+        && (!('language' in data) || (data.language is string && data.language in ['az', 'en', 'ru', 'tr']))
+        && (!('last_seen_at' in data) || isValidOptionalString(data.last_seen_at, 64))
+        && (!('unlocked_cosmetics' in data) || (
+          data.unlocked_cosmetics is list &&
+          data.unlocked_cosmetics.size() <= 100 &&
+          (data.unlocked_cosmetics.size() == 0 || data.unlocked_cosmetics[0] is string)
+        ))
+        && data.updated_at == request.time;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['id', 'email', 'updated_at'])
+        && data.keys().hasOnly(['id', 'email', 'updated_at'])
+        && data.id is string && data.id == userId && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updated_at == request.time;
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['requester_id', 'addressee_id', 'participants', 'status', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['requester_id', 'addressee_id', 'participants', 'status', 'created_at', 'updated_at'])
+        && isValidId(data.requester_id)
+        && isValidId(data.addressee_id)
+        && data.requester_id != data.addressee_id
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[1] is string
+        && data.requester_id in data.participants
+        && data.addressee_id in data.participants
+        && data.status is string && data.status in ['pending', 'accepted']
+        && data.created_at is timestamp
+        && data.updated_at == request.time;
+    }
+
+    function isValidFriendMessage(data) {
+      return data.keys().hasAll(['sender_id', 'receiver_id', 'participants', 'content', 'is_read', 'created_at'])
+        && data.keys().hasOnly(['sender_id', 'receiver_id', 'participants', 'content', 'is_read', 'created_at'])
+        && isValidId(data.sender_id)
+        && isValidId(data.receiver_id)
+        && data.sender_id != data.receiver_id
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[1] is string
+        && data.sender_id in data.participants
+        && data.receiver_id in data.participants
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 500
+        && data.is_read is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['user_id', 'actor_id', 'actor_username', 'type', 'title', 'body', 'is_read', 'created_at'])
+        && data.keys().hasOnly(['user_id', 'actor_id', 'actor_username', 'type', 'title', 'body', 'payload', 'is_read', 'created_at'])
+        && isValidId(data.user_id)
+        && isValidId(data.actor_id)
+        && data.actor_id != data.user_id
+        && data.actor_username is string && data.actor_username.size() >= 1 && data.actor_username.size() <= 32
+        && data.type is string && data.type in ['game_invite', 'friend_accepted', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 300
+        && (!('payload' in data) || (data.payload is map && data.payload.keys().size() <= 10))
+        && data.is_read is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidGameRoom(data) {
+      return data.keys().hasAll(['room_code', 'is_private', 'status', 'host_id', 'host_username', 'participantIds', 'game_state', 'created_at', 'updated_at'])
+        && data.keys().hasOnly([
+          'room_code', 'is_private', 'status', 'host_id', 'host_username',
+          'guest_id', 'guest_username', 'participantIds', 'game_state',
+          'created_at', 'updated_at'
+        ])
+        && data.room_code is string && data.room_code.size() >= 4 && data.room_code.size() <= 12
+        && data.is_private is bool
+        && data.status is string && data.status in ['waiting', 'playing', 'finished']
+        && isValidId(data.host_id)
+        && data.host_username is string && data.host_username.size() >= 1 && data.host_username.size() <= 32
+        && (!('guest_id' in data) || data.guest_id == null || isValidId(data.guest_id))
+        && (!('guest_username' in data) || isValidOptionalString(data.guest_username, 32))
+        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 4
+        && data.participantIds[0] is string && data.host_id in data.participantIds
+        && data.game_state is map
+        && data.created_at is timestamp
+        && data.updated_at == request.time;
+    }
+
+    function isValidVoiceSignal(data) {
+      return data.keys().hasAll(['sender_uid', 'sender_role', 'type', 'created_at'])
+        && data.keys().hasOnly(['sender_uid', 'sender_role', 'type', 'isMicOn', 'sdp', 'candidate', 'mime', 'data', 'created_at'])
+        && isValidId(data.sender_uid)
+        && data.sender_role is string && data.sender_role in ['host', 'guest']
+        && data.type is string && data.type in ['voice-presence', 'voice-offer', 'voice-answer', 'voice-ice', 'voice-chunk']
+        && (!('isMicOn' in data) || data.isMicOn is bool)
+        && (!('sdp' in data) || data.sdp is map)
+        && (!('candidate' in data) || data.candidate is map)
+        && (!('mime' in data) || (data.mime is string && data.mime.size() <= 64))
+        && (!('data' in data) || (data.data is string && data.data.size() <= 65536))
+        && data.created_at == request.time;
+    }
+
+    // Connection probe document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Public Player Profiles (No PII)
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && existing().username is string && existing().rating is number;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().rating == 1000
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().streak == 0;
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidProfile(incoming(), userId)
+        && incoming().id == existing().id
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins',
+              'tile_theme', 'table_theme', 'avatar_id', 'avatar_url', 'frame_id',
+              'unlocked_cosmetics', 'language', 'last_seen_at', 'updated_at'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Private User PII (Email)
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && existing().email is string;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserPrivate(incoming(), userId);
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserPrivate(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updated_at']);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Admin Allowlist (Read by self or admins only; never client-writable)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow write: if false;
+    }
+
+    // Friendships & Friend Requests
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId) && isSignedIn() && (resource == null || request.auth.uid in existing().participants || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in existing().participants || isAdmin());
+
+      allow create: if isValidId(friendshipId)
+        && isVerifiedUser()
+        && isValidFriendship(incoming())
+        && incoming().requester_id == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().created_at == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().addressee_id));
+
+      allow update: if isValidId(friendshipId)
+        && isVerifiedUser()
+        && isValidFriendship(incoming())
+        && incoming().requester_id == existing().requester_id
+        && incoming().addressee_id == existing().addressee_id
+        && incoming().participants == existing().participants
+        && incoming().created_at == existing().created_at
+        && (
+          isAdmin() ||
+          (
+            existing().status == 'pending' &&
+            existing().addressee_id == request.auth.uid &&
+            incoming().status == 'accepted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updated_at'])
+          )
+        );
+
+      allow delete: if isValidId(friendshipId)
+        && isVerifiedUser()
+        && (request.auth.uid in existing().participants || isAdmin());
+    }
+
+    // Direct Friend Messages
+    match /friend_messages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && (resource == null || request.auth.uid in existing().participants || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in existing().participants || isAdmin());
+
+      allow create: if isValidId(messageId)
+        && isVerifiedUser()
+        && isValidFriendMessage(incoming())
+        && incoming().sender_id == request.auth.uid
+        && incoming().is_read == false
+        && incoming().created_at == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().receiver_id));
+
+      allow update: if isValidId(messageId)
+        && isVerifiedUser()
+        && isValidFriendMessage(incoming())
+        && incoming().sender_id == existing().sender_id
+        && incoming().receiver_id == existing().receiver_id
+        && incoming().participants == existing().participants
+        && incoming().content == existing().content
+        && incoming().created_at == existing().created_at
+        && (
+          isAdmin() ||
+          (
+            existing().receiver_id == request.auth.uid &&
+            existing().is_read == false &&
+            incoming().is_read == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_read'])
+          )
+        );
+
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // User Notifications
+    match /user_notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (resource == null || existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().user_id == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(notificationId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().actor_id == request.auth.uid
+        && incoming().is_read == false
+        && incoming().created_at == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().user_id));
+
+      allow update: if isValidId(notificationId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().actor_id == existing().actor_id
+        && incoming().created_at == existing().created_at
+        && (
+          isAdmin() ||
+          (
+            existing().user_id == request.auth.uid &&
+            incoming().is_read == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_read'])
+          )
+        );
+
+      allow delete: if isValidId(notificationId)
+        && isVerifiedUser()
+        && (existing().user_id == request.auth.uid || isAdmin());
+    }
+
+    // Multiplayer Game Rooms
+    match /game_rooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn() && (
+        resource == null ||
+        existing().status == 'waiting' ||
+        request.auth.uid in existing().participantIds ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().status == 'waiting' ||
+        request.auth.uid in existing().participantIds ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidGameRoom(incoming())
+        && incoming().host_id == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().participantIds.size() == 1
+        && incoming().created_at == request.time;
+
+      allow update: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidGameRoom(incoming())
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'finished' &&
+            incoming().host_id == existing().host_id &&
+            incoming().created_at == existing().created_at &&
+            (
+              // Action: Player joins a waiting room
+              (
+                existing().status == 'waiting' &&
+                !(request.auth.uid in existing().participantIds) &&
+                request.auth.uid in incoming().participantIds &&
+                incoming().participantIds.size() == existing().participantIds.size() + 1 &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'guest_id', 'guest_username', 'participantIds', 'status', 'game_state', 'updated_at'
+                ])
+              ) ||
+              // Action: Room participant updates live game state or closes match
+              (
+                request.auth.uid in existing().participantIds &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'game_state', 'updated_at'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(roomId) && isVerifiedUser() && (
+        isAdmin() ||
+        (existing().host_id == request.auth.uid && existing().status == 'waiting')
+      );
+
+      // Voice Chat WebRTC Signaling Subcollection (Master Gate via parent game_rooms)
+      match /voice_signals/{signalId} {
+        allow get: if isValidId(roomId) && isValidId(signalId) && isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.participantIds;
+        allow list: if isValidId(roomId) && isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.participantIds;
+
+        allow create: if isValidId(roomId) && isValidId(signalId)
+          && isVerifiedUser()
+          && isValidVoiceSignal(incoming())
+          && incoming().sender_uid == request.auth.uid
+          && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.participantIds;
+
+        allow delete: if isValidId(roomId) && isValidId(signalId)
+          && isVerifiedUser()
+          && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.participantIds;
+      }
+    }
+  }
+}

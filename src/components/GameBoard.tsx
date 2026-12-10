@@ -259,7 +259,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.9, opacity: 0 }}
                   animate={{ scale: [1, 1.05, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 9.6 }}
+                  transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 48,
@@ -322,9 +322,11 @@ export function GameBoard({
                       key={tile.id}
                       onClick={() => {
                         if (!isEndChoiceTile) return
-                        if (isLeftChoiceTile && !isRightChoiceTile) {
+                        if (isLeftChoiceTile && isRightChoiceTile) {
+                          onSelectDropSide(validDropSides[0] ?? 'right')
+                        } else if (isLeftChoiceTile) {
                           onSelectDropSide('left')
-                        } else if (isRightChoiceTile && !isLeftChoiceTile) {
+                        } else if (isRightChoiceTile) {
                           onSelectDropSide('right')
                         }
                       }}
@@ -436,7 +438,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 31.2 }}
+                  transition={{ repeat: Infinity, duration: 1.25, ease: 'easeInOut' }}
                   onClick={() => onSelectDropSide('left')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 24,
@@ -454,7 +456,7 @@ export function GameBoard({
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 31.2 }}
+                  transition={{ repeat: Infinity, duration: 1.25, ease: 'easeInOut' }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.rightDropTarget.cx - 24,

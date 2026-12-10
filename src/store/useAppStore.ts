@@ -1,6 +1,43 @@
 import { create } from 'zustand'
 import i18n from 'i18next'
-import { supabase } from '../lib/supabase'
+import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  linkWithCredential,
+  onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateEmail as fbUpdateEmail,
+  updatePassword as fbUpdatePassword,
+  updateProfile as fbUpdateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth'
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isFirebaseConfigured,
+  OperationType,
+  tsToIso,
+} from '../lib/firebase'
 import { updateExtraPlayerStats } from '../utils/playerRanks'
 import type {
   AvatarPresetId,
@@ -31,6 +68,7 @@ export interface UserProfile {
 
 interface AuthResult {
   error: string | null
+  message?: string
 }
 
 export interface QuestProgressItem {
@@ -64,15 +102,19 @@ export interface EconomyState {
 }
 
 function getTodayDateKey(): string {
-  return new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 function getCurrentWeekKey(): string {
   const now = new Date()
-  const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1))
+  const start = new Date(now.getFullYear(), 0, 1)
   const days = Math.floor((now.getTime() - start.getTime()) / 86400000)
-  const week = Math.ceil((days + start.getUTCDay() + 1) / 7)
-  return `${now.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+  const week = Math.ceil((days + start.getDay() + 1) / 7)
+  return `${now.getFullYear()}-W${String(week).padStart(2, '0')}`
 }
 
 function buildDefaultQuests(): QuestProgressItem[] {
@@ -246,7 +288,7 @@ interface AppState {
   adminUnlockAllItems: () => void
   adminResetStats: () => void
   getHasClaimableRewards: () => boolean
-  claimDailyLogin: () => { ok: boolean; reward: number }
+  claimDailyLogin: () => { ok: boolean; reward: number; day?: number }
   claimFreeChest: () => { ok: boolean; reward: number }
   claimQuestReward: (questId: string) => { ok: boolean; reward: number }
   claimDailyMasterBonus: () => { ok: boolean; reward: number }
@@ -285,12 +327,14 @@ interface AppState {
   setProfileFrame: (frameId: ProfileFrameId) => void
   purchaseCosmetic: (itemId: string, price: number) => boolean
   loginAsGuest: () => void
+  loginWithGoogle: () => Promise<AuthResult>
   loginWithEmail: (email: string, password: string) => Promise<AuthResult>
   registerWithEmail: (
     username: string,
     email: string,
     password: string,
   ) => Promise<AuthResult>
+  resetPasswordWithEmail: (email: string) => Promise<AuthResult>
   logout: () => Promise<void>
   setTileTheme: (theme: TileThemeId) => void
   setTableTheme: (theme: TableThemeId) => void
@@ -307,56 +351,107 @@ interface AppState {
   updatePassword: (currentPassword: string, newPassword: string) => Promise<AuthResult>
 }
 
-function mapAuthError(rawMessage: string): string {
+function mapAuthError(rawMessage: string, code?: string): string {
+  const errCode = (code || '').toLowerCase()
   const msg = rawMessage.toLowerCase()
-  if (msg.includes('invalid login credentials')) {
+  if (
+    errCode.includes('operation-not-allowed') ||
+    errCode.includes('admin-restricted-operation') ||
+    msg.includes('operation-not-allowed') ||
+    msg.includes('admin-restricted-operation')
+  ) {
+    return 'E-poçt və şifrə ilə giriş hələ Firebase Console-da aktivləşdirilməyib. Aktivləşənə qədər "Google ilə daxil ol" düyməsi ilə daxil ola bilərsiniz.'
+  }
+  if (
+    errCode.includes('popup-closed-by-user') ||
+    errCode.includes('cancelled-popup-request')
+  ) {
+    return 'Google giriş pəncərəsi bağlandı. Yenidən cəhd edin.'
+  }
+  if (errCode.includes('popup-blocked')) {
+    return 'Brauzer giriş pəncərəsini blokladı. Pop-up icazəsini açın.'
+  }
+  if (errCode.includes('unauthorized-domain')) {
+    return 'Bu domen Firebase Auth siyahısında təsdiqlənməyib.'
+  }
+  if (
+    errCode.includes('invalid-credential') ||
+    errCode.includes('wrong-password') ||
+    errCode.includes('user-not-found') ||
+    msg.includes('invalid login credentials')
+  ) {
     return 'E-poçt ünvanı və ya şifrə yanlışdır.'
   }
-  if (msg.includes('email not confirmed')) {
-    return 'Supabase-də "Confirm email" ayarını söndürün.'
+  if (
+    errCode.includes('email-already-in-use') ||
+    msg.includes('user already registered')
+  ) {
+    return 'Bu e-poçt ünvanı artıq qeydiyyatdan keçib. Əvvəl Google ilə daxil olmusunuzsa, "Google ilə daxil ol" seçin və ya şifrənizi sıfırlayın.'
   }
-  if (msg.includes('user already registered')) {
-    return 'Bu e-poçt ünvanı artıq qeydiyyatdan keçib.'
-  }
-  if (msg.includes('rate limit')) {
+  if (errCode.includes('too-many-requests') || msg.includes('rate limit')) {
     return 'Çox sayda cəhd edildi. Bir neçə dəqiqə sonra yenidən yoxlayın.'
+  }
+  if (errCode.includes('requires-recent-login')) {
+    return 'Təhlükəsizlik üçün hesabdan çıxıb yenidən daxil olun.'
   }
   if (msg.includes('different from the old password')) {
     return 'Yeni şifrə əvvəlki şifrədən fərqli olmalıdır.'
   }
-  if (msg.includes('password should be at least')) {
+  if (errCode.includes('weak-password') || msg.includes('password should be at least')) {
     return 'Şifrə ən azı 6 simvoldan ibarət olmalıdır.'
   }
   return rawMessage
 }
 
+function sanitizeUsername(raw: string, fallbackUid: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 32)
+  if (cleaned.length >= 2) return cleaned
+  return `Oyunçu_${fallbackUid.slice(0, 4)}`
+}
+
+async function syncPrivateUserRecord(userId: string, email?: string | null) {
+  if (!isFirebaseConfigured || !email) return
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return
+  const cleanEmail = email.trim().toLowerCase().slice(0, 254)
+  if (cleanEmail.length < 3) return
+  try {
+    await setDoc(
+      doc(db, 'users_private', userId),
+      {
+        id: userId,
+        email: cleanEmail,
+        updated_at: serverTimestamp(),
+      },
+      { merge: true },
+    )
+  } catch {
+    // non-fatal PII sync failure
+  }
+}
+
 async function syncProfileCoinsSafe(userId: string, coins: number) {
-  if (!supabase) return
-  const { error } = await supabase
-    .from('profiles')
-    .update({ coins, updated_at: new Date().toISOString() })
-    .eq('id', userId)
-  if (error) {
-    // Fallback if coins column is not yet created in Supabase profiles
-    await supabase
-      .from('profiles')
-      .update({ updated_at: new Date().toISOString() })
-      .eq('id', userId)
+  if (!isFirebaseConfigured || !auth.currentUser?.emailVerified) return
+  const safeCoins = Math.max(0, Math.min(100000000, Math.round(coins)))
+  try {
+    await updateDoc(doc(db, 'profiles', userId), {
+      coins: safeCoins,
+      updated_at: serverTimestamp(),
+    })
+  } catch (err) {
+    console.warn('syncProfileCoinsSafe warning:', err)
   }
 }
 
 export async function touchPlayerLastSeen(userId?: string, isGuest?: boolean) {
-  if (!supabase || !userId || isGuest) return
+  if (!isFirebaseConfigured || !userId || isGuest || !auth.currentUser?.emailVerified) return
   const nowIso = new Date().toISOString()
-  const { error } = await supabase
-    .from('profiles')
-    .update({ last_seen_at: nowIso, updated_at: nowIso })
-    .eq('id', userId)
-  if (error) {
-    await supabase
-      .from('profiles')
-      .update({ updated_at: nowIso })
-      .eq('id', userId)
+  try {
+    await updateDoc(doc(db, 'profiles', userId), {
+      last_seen_at: nowIso,
+      updated_at: serverTimestamp(),
+    })
+  } catch {
+    // ignore background heartbeat write errors
   }
 }
 
@@ -364,49 +459,150 @@ async function syncProfileFields(
   userId: string,
   fields: Record<string, unknown>,
 ) {
-  if (!supabase) return
-  await supabase
-    .from('profiles')
-    .update({
-      ...fields,
-      updated_at: new Date().toISOString(),
+  if (!isFirebaseConfigured || !auth.currentUser?.emailVerified) return
+  const cleanFields: Record<string, unknown> = { ...fields }
+  if (typeof cleanFields.username === 'string') {
+    const safeName = sanitizeUsername(cleanFields.username, userId)
+    cleanFields.username = safeName
+    cleanFields.usernameLower = safeName.toLowerCase()
+  }
+  if ('email' in cleanFields) {
+    const mail = typeof cleanFields.email === 'string' ? cleanFields.email : null
+    delete cleanFields.email
+    await syncPrivateUserRecord(userId, mail)
+  }
+  if (Object.keys(cleanFields).length === 0) return
+  try {
+    await updateDoc(doc(db, 'profiles', userId), {
+      ...cleanFields,
+      updated_at: serverTimestamp(),
     })
-    .eq('id', userId)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `profiles/${userId}`)
+  }
+}
+
+interface FirestoreProfileRecord {
+  id: string
+  username: string
+  usernameLower: string
+  rating: number
+  wins: number
+  losses: number
+  streak: number
+  coins: number
+  tile_theme?: string
+  table_theme?: string
+  avatar_id?: string
+  avatar_url?: string | null
+  frame_id?: string
+  unlocked_cosmetics?: string[]
+  language?: LanguageCode
+  last_seen_at?: string | null
 }
 
 async function loadOrCreateProfile(
-  userId: string,
-  email?: string,
+  fbUser: FirebaseUser,
   preferredUsername?: string,
-) {
-  if (!supabase) return null
+  initialPrefs?: {
+    tileTheme?: TileThemeId
+    tableTheme?: TableThemeId
+    language?: LanguageCode
+    coins?: number
+  },
+): Promise<FirestoreProfileRecord | null> {
+  if (!isFirebaseConfigured) return null
+  const userId = fbUser.uid
+  const profileRef = doc(db, 'profiles', userId)
 
-  const { data: existing } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle()
+  let snap
+  try {
+    snap = await getDoc(profileRef)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `profiles/${userId}`)
+  }
 
-  if (existing) return existing
+  if (snap.exists()) {
+    const raw = snap.data() as Record<string, unknown>
+    await syncPrivateUserRecord(userId, fbUser.email)
+    return {
+      id: String(raw.id ?? userId),
+      username: String(raw.username ?? 'Oyunçu'),
+      usernameLower: String(raw.usernameLower ?? String(raw.username ?? 'oyuncu').toLowerCase()),
+      rating: Number(raw.rating ?? 1000),
+      wins: Number(raw.wins ?? 0),
+      losses: Number(raw.losses ?? 0),
+      streak: Number(raw.streak ?? 0),
+      coins: Number(raw.coins ?? 150),
+      tile_theme: typeof raw.tile_theme === 'string' ? raw.tile_theme : undefined,
+      table_theme: typeof raw.table_theme === 'string' ? raw.table_theme : undefined,
+      avatar_id: typeof raw.avatar_id === 'string' ? raw.avatar_id : undefined,
+      avatar_url: typeof raw.avatar_url === 'string' ? raw.avatar_url : null,
+      frame_id: typeof raw.frame_id === 'string' ? raw.frame_id : undefined,
+      unlocked_cosmetics: Array.isArray(raw.unlocked_cosmetics)
+        ? raw.unlocked_cosmetics.map(String)
+        : [],
+      language:
+        raw.language === 'az' || raw.language === 'en' || raw.language === 'ru' || raw.language === 'tr'
+          ? raw.language
+          : undefined,
+      last_seen_at: typeof raw.last_seen_at === 'string' ? raw.last_seen_at : null,
+    }
+  }
 
-  const fallbackName =
+  const fallbackRaw =
     preferredUsername?.trim() ||
-    `${(email ?? 'player').split('@')[0]}_${userId.slice(0, 4)}`
+    fbUser.displayName?.trim() ||
+    `${(fbUser.email ?? 'player').split('@')[0]}_${userId.slice(0, 4)}`
+  const username = sanitizeUsername(fallbackRaw, userId)
+  const nowIso = new Date().toISOString()
 
-  const { data: created } = await supabase
-    .from('profiles')
-    .upsert(
-      {
-        id: userId,
-        username: fallbackName,
-        email: email ?? null,
-      },
-      { onConflict: 'id' },
-    )
-    .select('*')
-    .maybeSingle()
+  const newProfileData = {
+    id: userId,
+    username,
+    usernameLower: username.toLowerCase(),
+    rating: 1000,
+    wins: 0,
+    losses: 0,
+    streak: 0,
+    coins: Math.max(0, Math.round(initialPrefs?.coins ?? 150)),
+    tile_theme: initialPrefs?.tileTheme ?? 'ivory',
+    table_theme: initialPrefs?.tableTheme ?? 'emerald',
+    avatar_id: 'classic-domino',
+    avatar_url: null,
+    frame_id: 'frame-starter',
+    unlocked_cosmetics: [] as string[],
+    language: initialPrefs?.language ?? 'az',
+    last_seen_at: nowIso,
+    updated_at: serverTimestamp(),
+  }
 
-  return created
+  try {
+    await setDoc(profileRef, newProfileData)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `profiles/${userId}`)
+  }
+
+  await syncPrivateUserRecord(userId, fbUser.email)
+
+  return {
+    id: userId,
+    username,
+    usernameLower: username.toLowerCase(),
+    rating: 1000,
+    wins: 0,
+    losses: 0,
+    streak: 0,
+    coins: newProfileData.coins,
+    tile_theme: newProfileData.tile_theme,
+    table_theme: newProfileData.table_theme,
+    avatar_id: 'classic-domino',
+    avatar_url: null,
+    frame_id: 'frame-starter',
+    unlocked_cosmetics: [],
+    language: newProfileData.language,
+    last_seen_at: nowIso,
+  }
 }
 
 const LIVE_MATCH_STORAGE_KEY = 'domino_live_match_v2'
@@ -498,34 +694,40 @@ async function checkRestorableRoomId(userId?: string): Promise<string | null> {
 
   const savedRoomId = readActiveRoomStorage(userId)
   if (!savedRoomId) return null
-  if (!supabase) return savedRoomId
+  if (!isFirebaseConfigured || !auth.currentUser) return savedRoomId
 
-  const { data: roomRow } = await supabase
-    .from('game_rooms')
-    .select('*')
-    .eq('id', savedRoomId)
-    .maybeSingle()
+  try {
+    const snap = await getDoc(doc(db, 'game_rooms', savedRoomId))
+    if (snap.exists()) {
+      const roomRow = snap.data() as Record<string, unknown>
+      const gs = roomRow.game_state as {
+        closedByOpponent?: boolean
+        matchOver?: boolean
+      } | null
+      const participants = Array.isArray(roomRow.participantIds)
+        ? roomRow.participantIds.map(String)
+        : []
 
-  const gs = roomRow?.game_state as {
-    closedByOpponent?: boolean
-    matchOver?: boolean
-  } | null
+      const updatedMs = roomRow.updated_at
+        ? new Date(tsToIso(roomRow.updated_at)).getTime()
+        : 0
+      const isFresh = updatedMs > 0 && Date.now() - updatedMs < MAX_ROOM_IDLE_MS
 
-  const updatedMs = roomRow?.updated_at
-    ? new Date(roomRow.updated_at as string).getTime()
-    : 0
-  const isFresh = updatedMs > 0 && Date.now() - updatedMs < MAX_ROOM_IDLE_MS
-
-  if (
-    roomRow &&
-    roomRow.status !== 'finished' &&
-    !gs?.closedByOpponent &&
-    !gs?.matchOver &&
-    isFresh &&
-    (roomRow.host_id === userId || roomRow.guest_id === userId)
-  ) {
-    saveActiveRoomStorage(roomRow.id as string, userId)
-    return roomRow.id as string
+      if (
+        roomRow.status !== 'finished' &&
+        !gs?.closedByOpponent &&
+        !gs?.matchOver &&
+        isFresh &&
+        (roomRow.host_id === userId ||
+          roomRow.guest_id === userId ||
+          participants.includes(userId))
+      ) {
+        saveActiveRoomStorage(snap.id, userId)
+        return snap.id
+      }
+    }
+  } catch {
+    // ignore stale/inaccessible room restore error
   }
 
   saveActiveRoomStorage(null)
@@ -922,7 +1124,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextCoins = Math.max(0, Math.round(state.economy.coins + delta))
       const nextEcon = { ...state.economy, coins: nextCoins }
-      saveEconomyStorage(nextEcon)
+      saveEconomyStorage(nextEcon, state.user?.id)
       if (state.user?.id && !state.user.isGuest) {
         void syncProfileCoinsSafe(state.user.id, nextCoins)
       }
@@ -933,7 +1135,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!state.user || !isStrictAdminAccount(state.user)) return state
       const nextCoins = Math.max(0, Math.round(amount))
       const nextEcon = { ...state.economy, coins: nextCoins }
-      saveEconomyStorage(nextEcon)
+      saveEconomyStorage(nextEcon, state.user?.id)
       if (state.user?.id && !state.user.isGuest) {
         void syncProfileCoinsSafe(state.user.id, nextCoins)
       }
@@ -963,26 +1165,41 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nextEcon: EconomyState = {
         ...state.economy,
         unlockedTables: [
-          'classic-green',
+          'emerald',
+          'dark-green',
           'royal-blue',
-          'mahogany-wood',
-          'obsidian-gold',
-          'pearl-marble',
-          'crimson-velvet',
-          'emerald-diamond',
-          'cyber-neon',
+          'crimson',
+          'wood-table',
+          'obsidian',
+          'gold-empire',
+          'turquoise-palace',
+          'diamond-vip',
         ],
         unlockedTiles: [
-          'ivory-classic',
-          'midnight-obsidian',
+          'ivory',
+          'classic-white',
+          'black-premium',
           'royal-gold',
-          'jade-emerald',
-          'ruby-crimson',
-          'sapphire-ice',
-          'cyber-holo',
+          'walnut-wood',
+          'white-marble',
+          'cyber-neon',
+          'ruby-crystal',
+          'emerald-diamond',
+          'platinum-diamond',
         ],
+        unlockedCosmetics: Array.from(
+          new Set([
+            ...state.economy.unlockedCosmetics,
+            'avatar:golden-lion',
+            'avatar:shadow-samurai',
+            'avatar:royal-crown',
+            'frame:frame-emerald-gem',
+            'frame:frame-cyber-neon',
+            'frame:frame-royal-empire',
+          ]),
+        ),
       }
-      saveEconomyStorage(nextEcon)
+      saveEconomyStorage(nextEcon, state.user?.id)
       return { economy: nextEcon }
     }),
   adminResetStats: () =>
@@ -1016,22 +1233,32 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   claimDailyLogin: () => {
-    if (!tryAcquireDailyCheckInLock()) return { ok: false, reward: 0 }
     const econ = get().economy
     const today = getTodayDateKey()
     if (econ.lastDailyClaimDate === today) return { ok: false, reward: 0 }
+    const claimedDay = Math.max(1, Math.min(7, Number(econ.dailyStreakDay) || 1))
     const table = [15, 25, 40, 60, 90, 130, 250]
-    const reward = table[econ.dailyStreakDay - 1] ?? 30
-    const nextDay = econ.dailyStreakDay >= 7 ? 1 : econ.dailyStreakDay + 1
+    const reward = table[claimedDay - 1] ?? 15
+    const nextDay = claimedDay >= 7 ? 1 : claimedDay + 1
     const nextEcon: EconomyState = {
       ...econ,
       coins: econ.coins + reward,
       dailyStreakDay: nextDay,
       lastDailyClaimDate: today,
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    try {
+      window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, getCheckInDateKey())
+      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, String(claimedDay))
+    } catch {
+      // ignore storage errors
+    }
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    return { ok: true, reward }
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
+    return { ok: true, reward, day: claimedDay }
   },
 
   claimFreeChest: () => {
@@ -1046,8 +1273,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       coins: econ.coins + reward,
       lastFreeChestAt: now,
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
     return { ok: true, reward }
   },
 
@@ -1065,28 +1296,38 @@ export const useAppStore = create<AppState>((set, get) => ({
       coins: econ.coins + targetQuest.rewardCoins,
       quests: nextQuests,
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
+    persistTaskListSnapshot(nextQuests)
     set({ economy: nextEcon })
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
     return { ok: true, reward: targetQuest.rewardCoins }
   },
 
   claimDailyMasterBonus: () => {
-    if (!tryAcquireDailyCheckInLock()) return { ok: false, reward: 0 }
     const econ = get().economy
+    const today = getTodayDateKey()
     const dailyQuests = econ.quests.filter((q) => q.period === 'daily')
     const allDone = dailyQuests.length > 0 && dailyQuests.every((q) => q.progress >= q.target)
-    if (!allDone || econ.dailyBonusClaimed) {
+    if (!allDone || (econ.dailyDateKey === today && econ.dailyBonusClaimed)) {
       return { ok: false, reward: 0 }
     }
     const reward = 60
     const nextEcon: EconomyState = {
       ...econ,
+      dailyDateKey: today,
       coins: econ.coins + reward,
       spinTickets: econ.spinTickets + 1,
       dailyBonusClaimed: true,
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
     return { ok: true, reward }
   },
 
@@ -1126,8 +1367,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       lastFreeSpinAt: freeReady ? now : econ.lastFreeSpinAt,
       spinTickets: freeReady ? econ.spinTickets : Math.max(0, econ.spinTickets - 1),
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
     return {
       ok: true,
       sectorIndex: chosenIdx,
@@ -1154,8 +1399,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       unlockedTiles:
         kind === 'tile' ? [...econ.unlockedTiles, itemId] : econ.unlockedTiles,
     }
-    saveEconomyStorage(nextEcon, get().user?.id)
+    const currentUser = get().user
+    saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
+    if (currentUser?.id && !currentUser.isGuest) {
+      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
+    }
     return { ok: true }
   },
   screen: 'splash',
@@ -1173,7 +1422,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeRoomId: null,
 
   initAuth: async () => {
-    if (!supabase) {
+    if (!isFirebaseConfigured) {
       const savedGuest = readGuestUserStorage()
       if (savedGuest) {
         set({ user: savedGuest, economy: loadEconomyStorage(savedGuest?.id), screen: 'home' })
@@ -1181,85 +1430,108 @@ export const useAppStore = create<AppState>((set, get) => ({
       return
     }
 
-    const {
-      data: { session },
-    } = await supabase.auth.getSession()
-
-    if (!session?.user) {
-      const savedGuest = readGuestUserStorage()
-      if (savedGuest) {
-        saveGuestUserStorage(savedGuest)
-        const restoredRoomId = await checkRestorableRoomId(savedGuest.id)
-        const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
-        set({
-          user: savedGuest,
-          activeRoomId: restoredRoomId,
-          dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
-          botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
-          screen: restoredRoomId
-            ? 'online-game'
-            : restoredBot
-              ? 'table-preview'
-              : 'home',
-        })
-      } else {
-        saveActiveRoomStorage(null)
+    await new Promise<void>((resolve) => {
+      let resolved = false
+      const finish = () => {
+        if (!resolved) {
+          resolved = true
+          resolve()
+        }
       }
-      return
-    }
 
-    const metaUsername = session.user.user_metadata?.username as
-      | string
-      | undefined
-    const profile = await loadOrCreateProfile(
-      session.user.id,
-      session.user.email,
-      metaUsername,
-    )
+      onAuthStateChanged(auth, async (fbUser) => {
+        try {
+          if (!fbUser || !fbUser.emailVerified) {
+            const savedGuest = readGuestUserStorage()
+            if (savedGuest) {
+              saveGuestUserStorage(savedGuest)
+              const restoredRoomId = await checkRestorableRoomId(savedGuest.id)
+              const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
+              set({
+                user: savedGuest,
+                activeRoomId: restoredRoomId,
+                dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
+                botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
+                screen: restoredRoomId
+                  ? 'online-game'
+                  : restoredBot
+                    ? 'table-preview'
+                    : 'home',
+              })
+            } else {
+              saveActiveRoomStorage(null)
+            }
+            finish()
+            return
+          }
 
-    const savedLang = (profile?.language as LanguageCode) || get().language
-    const localEcon = loadEconomyStorage(session.user.id)
-    const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
-      ? (profile.unlocked_cosmetics as unknown[]).map(String)
-      : []
-    const mergedCosmetics = Array.from(new Set([...localEcon.unlockedCosmetics, ...dbCosmetics]))
-    const mergedEconomy = { ...localEcon, unlockedCosmetics: mergedCosmetics }
-    saveEconomyStorage(mergedEconomy, session.user.id)
-    void i18n.changeLanguage(savedLang)
+          const profile = await loadOrCreateProfile(fbUser, fbUser.displayName ?? undefined, {
+            tileTheme: get().tileTheme,
+            tableTheme: get().tableTheme,
+            language: get().language,
+            coins: loadEconomyStorage(fbUser.uid).coins,
+          })
 
-    const restoredRoomId = await checkRestorableRoomId(session.user.id)
-    const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
+          const savedLang = (profile?.language as LanguageCode) || get().language
+          const localEcon = loadEconomyStorage(fbUser.uid)
+          const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
+            ? profile.unlocked_cosmetics.map(String)
+            : []
+          const mergedCosmetics = Array.from(
+            new Set([...localEcon.unlockedCosmetics, ...dbCosmetics]),
+          )
+          const mergedCoins =
+            typeof profile?.coins === 'number'
+              ? Math.max(localEcon.coins, profile.coins)
+              : localEcon.coins
+          const mergedEconomy: EconomyState = {
+            ...localEcon,
+            coins: mergedCoins,
+            unlockedCosmetics: mergedCosmetics,
+          }
+          saveEconomyStorage(mergedEconomy, fbUser.uid)
+          void i18n.changeLanguage(savedLang)
 
-    set({
-      language: savedLang,
-      economy: mergedEconomy,
-      tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
-      tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
-      dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
-      botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
-      user: {
-        id: session.user.id,
-        username:
-          profile?.username ??
-          metaUsername ??
-          session.user.email?.split('@')[0] ??
-          'Oyunçu',
-        email: session.user.email ?? profile?.email ?? undefined,
-        isGuest: false,
-        rating: profile?.rating ?? 1000,
-        wins: profile?.wins ?? 0,
-        losses: profile?.losses ?? 0,
-        streak: profile?.streak ?? 0,
-        avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
-        avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
-        frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
-      },
-      activeRoomId: restoredRoomId,
-      screen: restoredRoomId
-        ? 'online-game'
-        : restoredBot
-          ? 'table-preview'
-          : 'home',
+          const restoredRoomId = await checkRestorableRoomId(fbUser.uid)
+          const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
+
+          set({
+            language: savedLang,
+            economy: mergedEconomy,
+            tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
+            tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
+            dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
+            botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
+            user: {
+              id: fbUser.uid,
+              username:
+                profile?.username ??
+                fbUser.displayName ??
+                fbUser.email?.split('@')[0] ??
+                'Oyunçu',
+              email: fbUser.email ?? undefined,
+              isGuest: false,
+              rating: profile?.rating ?? 1000,
+              wins: profile?.wins ?? 0,
+              losses: profile?.losses ?? 0,
+              streak: profile?.streak ?? 0,
+              avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+              avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+              frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
+            },
+            activeRoomId: restoredRoomId,
+            screen: restoredRoomId
+              ? 'online-game'
+              : restoredBot
+                ? 'table-preview'
+                : 'home',
+          })
+        } catch (err) {
+          console.error('Auth state hydration error:', err)
+        } finally {
+          finish()
+        }
+      })
     })
   },
 
@@ -1335,11 +1607,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser && !currentUser.isGuest && currentUser.id && supabase) {
-      void supabase
-        .from('profiles')
-        .update({ unlocked_cosmetics: nextUnlocked })
-        .eq('id', currentUser.id)
+    if (currentUser && !currentUser.isGuest && currentUser.id) {
+      void syncProfileFields(currentUser.id, {
+        unlocked_cosmetics: nextUnlocked.slice(0, 100),
+        coins: nextEcon.coins,
+      })
     }
     return true
   },
@@ -1357,76 +1629,165 @@ export const useAppStore = create<AppState>((set, get) => ({
       streak: 0,
     }
     saveGuestUserStorage(guestUser)
-    set({ user: guestUser, economy: loadEconomyStorage(guestUser?.id), screen: 'home',
-    })
+    set({ user: guestUser, economy: loadEconomyStorage(guestUser?.id), screen: 'home' })
+  },
+
+  loginWithGoogle: async () => {
+    if (!isFirebaseConfigured) {
+      return { error: 'Firebase bağlantısı konfiqurasiya edilməyib.' }
+    }
+    try {
+      const cred = await signInWithPopup(auth, googleProvider)
+      const fbUser = cred.user
+      const localLoginEcon = loadEconomyStorage(fbUser.uid)
+      const profile = await loadOrCreateProfile(
+        fbUser,
+        fbUser.displayName ?? undefined,
+        {
+          tileTheme: get().tileTheme,
+          tableTheme: get().tableTheme,
+          language: get().language,
+          coins: localLoginEcon.coins,
+        },
+      )
+
+      const savedLang = (profile?.language as LanguageCode) || get().language
+      void i18n.changeLanguage(savedLang)
+      const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
+        ? profile.unlocked_cosmetics.map(String)
+        : []
+      const loginEcon: EconomyState = {
+        ...localLoginEcon,
+        coins:
+          typeof profile?.coins === 'number'
+            ? Math.max(localLoginEcon.coins, profile.coins)
+            : localLoginEcon.coins,
+        unlockedCosmetics: Array.from(
+          new Set([...localLoginEcon.unlockedCosmetics, ...dbCosmetics]),
+        ),
+      }
+      saveEconomyStorage(loginEcon, fbUser.uid)
+      saveGuestUserStorage(null)
+
+      set({
+        language: savedLang,
+        economy: loginEcon,
+        tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
+        tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
+        user: {
+          id: fbUser.uid,
+          username:
+            profile?.username ??
+            fbUser.displayName ??
+            fbUser.email?.split('@')[0] ??
+            'Oyunçu',
+          email: fbUser.email ?? undefined,
+          isGuest: false,
+          rating: profile?.rating ?? 1000,
+          wins: profile?.wins ?? 0,
+          losses: profile?.losses ?? 0,
+          streak: profile?.streak ?? 0,
+          avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+          avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+          frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
+        },
+        screen: 'home',
+      })
+
+      return { error: null }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      return {
+        error: mapAuthError(e?.message ?? 'Google ilə giriş zamanı xəta baş verdi.', e?.code),
+      }
+    }
   },
 
   loginWithEmail: async (email, password) => {
-    if (!supabase) {
-      return {
-        error: 'Supabase bağlantısı tapılmadı. .env faylını yoxlayın.',
-      }
+    if (!isFirebaseConfigured) {
+      return { error: 'Firebase bağlantısı konfiqurasiya edilməyib.' }
     }
 
     const cleanEmail = email.trim()
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
-    })
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password)
+      const fbUser = cred.user
+      if (!fbUser.emailVerified) {
+        try {
+          await sendEmailVerification(fbUser)
+        } catch {
+          // ignore throttled verification resend
+        }
+        await signOut(auth)
+        return {
+          error:
+            'E-poçt ünvanınız hələ təsdiqlənməyib. Təsdiq linki göndərildi və ya "Google ilə daxil ol" seçin.',
+        }
+      }
 
-    if (error || !data.user) {
+      const localLoginEcon = loadEconomyStorage(fbUser.uid)
+      const profile = await loadOrCreateProfile(
+        fbUser,
+        fbUser.displayName ?? undefined,
+        {
+          tileTheme: get().tileTheme,
+          tableTheme: get().tableTheme,
+          language: get().language,
+          coins: localLoginEcon.coins,
+        },
+      )
+
+      const savedLang = (profile?.language as LanguageCode) || get().language
+      void i18n.changeLanguage(savedLang)
+      const dbLoginCosmetics = Array.isArray(profile?.unlocked_cosmetics)
+        ? profile.unlocked_cosmetics.map(String)
+        : []
+      const loginEcon: EconomyState = {
+        ...localLoginEcon,
+        coins:
+          typeof profile?.coins === 'number'
+            ? Math.max(localLoginEcon.coins, profile.coins)
+            : localLoginEcon.coins,
+        unlockedCosmetics: Array.from(
+          new Set([...localLoginEcon.unlockedCosmetics, ...dbLoginCosmetics]),
+        ),
+      }
+      saveEconomyStorage(loginEcon, fbUser.uid)
+      saveGuestUserStorage(null)
+
+      set({
+        language: savedLang,
+        economy: loginEcon,
+        tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
+        tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
+        user: {
+          id: fbUser.uid,
+          username: profile?.username ?? fbUser.displayName ?? cleanEmail.split('@')[0],
+          email: fbUser.email ?? cleanEmail,
+          isGuest: false,
+          rating: profile?.rating ?? 1000,
+          wins: profile?.wins ?? 0,
+          losses: profile?.losses ?? 0,
+          streak: profile?.streak ?? 0,
+          avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+          avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+          frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
+        },
+        screen: 'home',
+      })
+
+      return { error: null }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
       return {
-        error: mapAuthError(error?.message ?? 'Giriş zamanı xəta baş verdi.'),
+        error: mapAuthError(e?.message ?? 'Giriş zamanı xəta baş verdi.', e?.code),
       }
     }
-
-    const profile = await loadOrCreateProfile(
-      data.user.id,
-      cleanEmail,
-      data.user.user_metadata?.username as string | undefined,
-    )
-
-    const savedLang = (profile?.language as LanguageCode) || get().language
-    void i18n.changeLanguage(savedLang)
-    const localLoginEcon = loadEconomyStorage(data.user.id)
-    const dbLoginCosmetics = Array.isArray(profile?.unlocked_cosmetics)
-      ? (profile.unlocked_cosmetics as unknown[]).map(String)
-      : []
-    const loginEcon = {
-      ...localLoginEcon,
-      unlockedCosmetics: Array.from(new Set([...localLoginEcon.unlockedCosmetics, ...dbLoginCosmetics])),
-    }
-    saveEconomyStorage(loginEcon, data.user.id)
-
-    set({
-      language: savedLang,
-      economy: loginEcon,
-      tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
-      tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
-      user: {
-        id: data.user.id,
-        username: profile?.username ?? cleanEmail.split('@')[0],
-        email: cleanEmail,
-        isGuest: false,
-        rating: profile?.rating ?? 1000,
-        wins: profile?.wins ?? 0,
-        losses: profile?.losses ?? 0,
-        streak: profile?.streak ?? 0,
-        avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
-        avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
-        frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
-      },
-      screen: 'home',
-    })
-
-    return { error: null }
   },
 
   registerWithEmail: async (username, email, password) => {
-    if (!supabase) {
-      return {
-        error: 'Supabase bağlantısı tapılmadı. .env faylını yoxlayın.',
-      }
+    if (!isFirebaseConfigured) {
+      return { error: 'Firebase bağlantısı konfiqurasiya edilməyib.' }
     }
 
     const cleanUsername = username.trim()
@@ -1439,58 +1800,80 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { error: 'Şifrə ən azı 6 simvoldan ibarət olmalıdır.' }
     }
 
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: {
-          username: cleanUsername,
-        },
-      },
-    })
+    const guestCoins = get().user?.isGuest ? get().economy.coins : 150
 
-    if (error || !data.user) {
-      return {
-        error: mapAuthError(
-          error?.message ?? 'Qeydiyyat zamanı xəta baş verdi.',
-        ),
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password)
+      const fbUser = cred.user
+      await fbUpdateProfile(fbUser, { displayName: cleanUsername })
+      if (!fbUser.emailVerified) {
+        try {
+          await sendEmailVerification(fbUser)
+        } catch {
+          // ignore email send issue
+        }
+        await signOut(auth)
+        return {
+          error: null,
+          message:
+            'Qeydiyyat tamamlandı! E-poçt ünvanınıza təsdiq linki göndərildi (Spam qovluğunu da yoxlayın). Təsdiqlədikdən sonra e-poçt və şifrə ilə daxil ola bilərsiniz.',
+        }
       }
-    }
 
-    if (!data.session) {
-      return {
-        error:
-          'Hesab yaradıldı, lakin sessiya açılmadı. Supabase-də "Confirm email" seçimini söndürün.',
-      }
-    }
-
-    await supabase.from('profiles').upsert(
-      {
-        id: data.user.id,
-        username: cleanUsername,
-        email: cleanEmail,
-        tile_theme: get().tileTheme,
-        table_theme: get().tableTheme,
+      const profile = await loadOrCreateProfile(fbUser, cleanUsername, {
+        tileTheme: get().tileTheme,
+        tableTheme: get().tableTheme,
         language: get().language,
-      },
-      { onConflict: 'id' },
-    )
+        coins: Math.max(guestCoins, loadEconomyStorage(fbUser.uid).coins),
+      })
 
-    set({
-      user: {
-        id: data.user.id,
-        username: cleanUsername,
-        email: cleanEmail,
-        isGuest: false,
-        rating: 1000,
-        wins: 0,
-        losses: 0,
-        streak: 0,
-      },
-      screen: 'home',
-    })
+      set({
+        user: {
+          id: fbUser.uid,
+          username: profile?.username ?? cleanUsername,
+          email: cleanEmail,
+          isGuest: false,
+          rating: profile?.rating ?? 1000,
+          wins: profile?.wins ?? 0,
+          losses: profile?.losses ?? 0,
+          streak: profile?.streak ?? 0,
+          avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
+          avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
+          frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
+        },
+        screen: 'home',
+      })
 
-    return { error: null }
+      return { error: null }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      return {
+        error: mapAuthError(e?.message ?? 'Qeydiyyat zamanı xəta baş verdi.', e?.code),
+      }
+    }
+  },
+
+  resetPasswordWithEmail: async (email) => {
+    if (!isFirebaseConfigured) {
+      return { error: 'Firebase bağlantısı konfiqurasiya edilməyib.' }
+    }
+    const cleanEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Şifrə sıfırlama linki üçün əvvəlcə e-poçt ünvanınızı daxil edin.' }
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail)
+      return {
+        error: null,
+        message:
+          'Şifrə sıfırlama linki e-poçt ünvanınıza göndərildi. Gələn qutusu və Spam qovluğunu yoxlayın.',
+      }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      return {
+        error: mapAuthError(e?.message ?? 'Şifrə sıfırlama sorğusu göndərilmədi.', e?.code),
+      }
+    }
   },
 
   logout: async () => {
@@ -1498,10 +1881,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (_leavingUser?.id && !_leavingUser.isGuest) {
       await touchPlayerLastSeen(_leavingUser.id, false)
     }
-    if (supabase) {
-      await supabase.auth.signOut()
+    if (isFirebaseConfigured) {
+      try {
+        await signOut(auth)
+      } catch {
+        // ignore signOut error
+      }
     }
-    clearBotMatchStorage(); saveActiveRoomStorage(null); saveGuestUserStorage(null); set({ user: null, activeRoomId: null, screen: 'auth' })
+    clearBotMatchStorage()
+    saveActiveRoomStorage(null)
+    saveGuestUserStorage(null)
+    set({ user: null, activeRoomId: null, screen: 'auth' })
   },
 
   setTileTheme: (tileTheme) => {
@@ -1565,36 +1955,33 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { error: null }
     }
 
-    if (!supabase || !current.id) {
-      return { error: 'Supabase bağlantısı tapılmadı.' }
+    if (!isFirebaseConfigured || !current.id) {
+      return { error: 'Firebase bağlantısı tapılmadı.' }
     }
 
-    const { data: taken } = await supabase
-      .from('profiles')
-      .select('id')
-      .ilike('username', clean)
-      .neq('id', current.id)
-      .maybeSingle()
-
-    if (taken) {
+    const q = query(
+      collection(db, 'profiles'),
+      where('usernameLower', '==', clean.toLowerCase()),
+      limit(5),
+    )
+    const takenSnap = await getDocs(q)
+    const takenByOther = takenSnap.docs.some((d) => d.id !== current.id)
+    if (takenByOther) {
       return { error: 'Bu istifadəçi adı artıq başqa oyunçu tərəfindən tutulub.' }
     }
 
-    const { error: profileErr } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await syncProfileFields(current.id, {
         username: clean,
-        updated_at: new Date().toISOString(),
+        usernameLower: clean.toLowerCase(),
       })
-      .eq('id', current.id)
-
-    if (profileErr) {
-      return { error: mapAuthError(profileErr.message) }
+      if (auth.currentUser) {
+        await fbUpdateProfile(auth.currentUser, { displayName: clean })
+      }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      return { error: mapAuthError(e?.message ?? 'Ad yenilənmədi.', e?.code) }
     }
-
-    await supabase.auth.updateUser({
-      data: { username: clean },
-    })
 
     set({
       user: {
@@ -1611,8 +1998,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!current || current.isGuest || !current.id) {
       return { error: 'Qonaq hesabında Gmail dəyişdirilə bilməz.' }
     }
-    if (!supabase) {
-      return { error: 'Supabase bağlantısı tapılmadı.' }
+    if (!isFirebaseConfigured || !auth.currentUser) {
+      return { error: 'Firebase bağlantısı tapılmadı.' }
     }
 
     const clean = newEmail.trim().toLowerCase()
@@ -1623,16 +2010,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { error: 'Yeni e-poçt ünvanı hazırkı ilə eynidir.' }
     }
 
-    const { data, error } = await supabase.auth.updateUser({
-      email: clean,
-    })
-
-    if (error) {
-      return { error: mapAuthError(error.message) }
-    }
-
-    if (data.user?.email?.toLowerCase() === clean) {
-      await syncProfileFields(current.id, { email: clean })
+    try {
+      await fbUpdateEmail(auth.currentUser, clean)
+      await syncPrivateUserRecord(current.id, clean)
       set({
         user: {
           ...current,
@@ -1643,12 +2023,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         error: null,
         message: 'Gmail / e-poçt ünvanı uğurla yeniləndi!',
       }
-    }
-
-    return {
-      error: null,
-      message:
-        'Yeni Gmail ünvanınıza təsdiq linki göndərildi. Təsdiqlədikdən sonra yenilənəcək.',
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      return { error: mapAuthError(e?.message ?? 'E-poçt yenilənmədi.', e?.code) }
     }
   },
 
@@ -1657,38 +2034,73 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!current || current.isGuest) {
       return { error: 'Qonaq hesabında şifrə təyin edilə bilməz.' }
     }
-    if (!supabase) {
-      return { error: 'Supabase bağlantısı tapılmadı.' }
-    }
-    if (!currentPassword) {
-      return { error: 'Cari şifrəni daxil edin.' }
+    if (!isFirebaseConfigured || !auth.currentUser) {
+      return { error: 'Firebase bağlantısı tapılmadı.' }
     }
     if (newPassword.length < 6) {
       return { error: 'Yeni şifrə ən azı 6 simvoldan ibarət olmalıdır.' }
     }
-    if (currentPassword === newPassword) {
-      return { error: 'Yeni şifrə köhnə şifrə ilə eyni ola bilməz.' }
-    }
 
-    if (current.email) {
-      const { error: verifyErr } = await supabase.auth.signInWithPassword({
-        email: current.email,
-        password: currentPassword,
-      })
-      if (verifyErr) {
-        return { error: 'Cari şifrə yanlışdır.' }
+    const fbUser = auth.currentUser
+    const hasPasswordProvider = fbUser.providerData.some(
+      (p) => p.providerId === 'password',
+    )
+
+    if (hasPasswordProvider) {
+      if (!currentPassword) {
+        return { error: 'Cari şifrəni daxil edin.' }
+      }
+      if (currentPassword === newPassword) {
+        return { error: 'Yeni şifrə köhnə şifrə ilə eyni ola bilməz.' }
+      }
+      try {
+        const targetEmail = fbUser.email || current.email
+        if (targetEmail) {
+          const cred = EmailAuthProvider.credential(targetEmail, currentPassword)
+          await reauthenticateWithCredential(fbUser, cred)
+        }
+        await fbUpdatePassword(fbUser, newPassword)
+        return { error: null, message: 'Şifrə uğurla yeniləndi!' }
+      } catch (err) {
+        const e = err as { code?: string; message?: string }
+        if (e?.code === 'auth/wrong-password' || e?.code === 'auth/invalid-credential') {
+          return { error: 'Cari şifrə yanlışdır.' }
+        }
+        return { error: mapAuthError(e?.message ?? 'Şifrə dəyişdirilmədi.', e?.code) }
       }
     }
 
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    })
-
-    if (error) {
-      return { error: mapAuthError(error.message) }
+    // Google-only existing account: link an Email/Password credential to the SAME uid
+    const targetEmail = fbUser.email || current.email
+    if (!targetEmail) {
+      return { error: 'Hesabınızda e-poçt ünvanı tapılmadı.' }
     }
-
-    return { error: null }
+    const emailCred = EmailAuthProvider.credential(targetEmail, newPassword)
+    try {
+      await linkWithCredential(fbUser, emailCred)
+      return {
+        error: null,
+        message:
+          'Şifrə mövcud hesabınıza əlavə edildi! Artıq həm Google, həm də e-poçt + şifrə ilə daxil ola bilərsiniz.',
+      }
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      if (e?.code === 'auth/requires-recent-login') {
+        try {
+          await reauthenticateWithPopup(fbUser, googleProvider)
+          await linkWithCredential(fbUser, emailCred)
+          return {
+            error: null,
+            message:
+              'Şifrə mövcud hesabınıza əlavə edildi! Artıq həm Google, həm də e-poçt + şifrə ilə daxil ola bilərsiniz.',
+          }
+        } catch (innerErr) {
+          const ie = innerErr as { code?: string; message?: string }
+          return { error: mapAuthError(ie?.message ?? 'Şifrə əlavə edilmədi.', ie?.code) }
+        }
+      }
+      return { error: mapAuthError(e?.message ?? 'Şifrə əlavə edilmədi.', e?.code) }
+    }
   },
 
   recordMatchResult: async (won) => {
@@ -1700,10 +2112,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextStreak = won ? current.streak + 1 : 0
     const activeScreen = get().screen
     const activeDiff = get().botDifficulty
+    const activeVariant = get().dominoVariant
+    const isOnline = activeScreen === 'online-game'
     let winGain = 12
     let lossPenalty = 14
 
-    if (activeScreen !== 'online-game') {
+    if (!isOnline) {
       if (activeDiff === 'easy') {
         winGain = 2
         lossPenalty = 16
@@ -1739,7 +2153,92 @@ export const useAppStore = create<AppState>((set, get) => ({
       rating: nextRating,
     }
 
-    set({ user: updatedUser })
+    // Update economy coins (including 2X boost) & daily/weekly quest progress
+    const econ = get().economy
+    const today = getTodayDateKey()
+    const week = getCurrentWeekKey()
+    const baseQuests = buildDefaultQuests()
+
+    const prevQuests = econ.quests.map((q) => {
+      const def = baseQuests.find((d) => d.id === q.id) ?? q
+      if (q.period === 'daily' && econ.dailyDateKey !== today) {
+        return { ...def, progress: 0, claimed: false }
+      }
+      if (q.period === 'weekly' && econ.weeklyKey !== week) {
+        return { ...def, progress: 0, claimed: false }
+      }
+      return q
+    })
+
+    const baseDailyVariants = econ.dailyDateKey === today ? econ.dailyVariantsPlayed : []
+    const nextDailyVariants = baseDailyVariants.includes(activeVariant)
+      ? baseDailyVariants
+      : [...baseDailyVariants, activeVariant]
+
+    const baseWeeklyVariants = econ.weeklyKey === week ? econ.weeklyVariantsWon : []
+    const nextWeeklyVariants = won
+      ? baseWeeklyVariants.includes(activeVariant)
+        ? baseWeeklyVariants
+        : [...baseWeeklyVariants, activeVariant]
+      : baseWeeklyVariants
+
+    const nextQuests = prevQuests.map((q) => {
+      if (q.id === 'daily-play-1') {
+        return { ...q, progress: Math.min(q.target, q.progress + 1) }
+      }
+      if (q.id === 'daily-win-2' && won) {
+        return { ...q, progress: Math.min(q.target, q.progress + 1) }
+      }
+      if (q.id === 'daily-variants-2') {
+        return { ...q, progress: Math.min(q.target, nextDailyVariants.length) }
+      }
+      if (q.id === 'daily-hard-win' && won && (isOnline || activeDiff === 'hard' || activeDiff === 'very-hard')) {
+        return { ...q, progress: Math.min(q.target, q.progress + 1) }
+      }
+      if (q.id === 'weekly-wins-15' && won) {
+        return { ...q, progress: Math.min(q.target, q.progress + 1) }
+      }
+      if (q.id === 'weekly-online-5' && won && isOnline) {
+        return { ...q, progress: Math.min(q.target, q.progress + 1) }
+      }
+      if (q.id === 'weekly-variants-3' && won) {
+        return { ...q, progress: Math.min(q.target, nextWeeklyVariants.length) }
+      }
+      if (q.id === 'weekly-streak-4') {
+        return { ...q, progress: Math.min(q.target, Math.max(q.progress, nextStreak)) }
+      }
+      return q
+    })
+
+    const baseMatchCoins = won
+      ? isOnline
+        ? 15
+        : activeDiff === 'very-hard'
+          ? 10
+          : activeDiff === 'hard'
+            ? 8
+            : activeDiff === 'medium'
+              ? 6
+              : 4
+      : 2
+    const consumedDouble = won && econ.doubleCoinsActive
+    const earnedCoins = consumedDouble ? baseMatchCoins * 2 : baseMatchCoins
+
+    const nextEcon: EconomyState = {
+      ...econ,
+      coins: econ.coins + earnedCoins,
+      doubleCoinsActive: consumedDouble ? false : econ.doubleCoinsActive,
+      dailyDateKey: today,
+      weeklyKey: week,
+      dailyBonusClaimed: econ.dailyDateKey === today ? econ.dailyBonusClaimed : false,
+      dailyVariantsPlayed: nextDailyVariants,
+      weeklyVariantsWon: nextWeeklyVariants,
+      quests: nextQuests,
+    }
+
+    saveEconomyStorage(nextEcon, current.id)
+    persistTaskListSnapshot(nextQuests)
+    set({ user: updatedUser, economy: nextEcon })
     updateExtraPlayerStats(current.id ?? current.username, won, nextStreak)
 
     if (current.isGuest) {
@@ -1750,6 +2249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         losses: nextLosses,
         streak: nextStreak,
         rating: nextRating,
+        coins: nextEcon.coins,
       })
     }
   },

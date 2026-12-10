@@ -1,4 +1,27 @@
-import { supabase } from './supabase'
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore'
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseConfigured,
+  OperationType,
+  tsToIso,
+} from './firebase'
 import type { TableThemeId, TileThemeId } from '../types/domino'
 
 export interface PublicPlayerProfile {
@@ -37,13 +60,13 @@ export interface FriendMessage {
   created_at: string
 }
 
-function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
+function mapProfileRow(id: string, row: Record<string, unknown>): PublicPlayerProfile {
   return {
-    id: String(row.id ?? ''),
+    id: String(row.id ?? id),
     username: String(row.username ?? 'Oyunçu'),
     rating: Number(row.rating ?? 1000),
     lastSeenAt: row.last_seen_at ? String(row.last_seen_at) : null,
-    updatedAt: row.updated_at ? String(row.updated_at) : null,
+    updatedAt: row.updated_at ? tsToIso(row.updated_at) : null,
     wins: Number(row.wins ?? 0),
     losses: Number(row.losses ?? 0),
     streak: Number(row.streak ?? 0),
@@ -55,172 +78,265 @@ function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
   }
 }
 
-export async function fetchLeaderboard(period: 'weekly' | 'monthly' | 'all_time' = 'all_time'): Promise<PublicPlayerProfile[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('profiles').select('*').order('rating', { ascending: false }).limit(100)
-  if (error || !data) return []
-  const rows = data as Record<string, unknown>[]
-  if (period === 'all_time') return rows.slice(0, 50).map(mapProfileRow)
-  const days = period === 'weekly' ? 7 : 30
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-  return rows.filter((r) => { const ts = r.last_seen_at ?? r.updated_at ?? r.last_active_at ?? r.created_at; return typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) && Date.parse(ts) >= cutoff }).slice(0, 50).map(mapProfileRow)
+export async function fetchLeaderboard(
+  period: 'weekly' | 'monthly' | 'all_time' = 'all_time',
+): Promise<PublicPlayerProfile[]> {
+  if (!isFirebaseConfigured || !auth.currentUser) return []
+  const path = 'profiles'
+  try {
+    const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
+    const snap = await getDocs(q)
+    const mapped = snap.docs.map((d) =>
+      mapProfileRow(d.id, d.data() as Record<string, unknown>),
+    )
+    if (period === 'all_time') return mapped.slice(0, 50)
+    const days = period === 'weekly' ? 7 : 30
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+    return mapped
+      .filter((p) => {
+        const ts = p.lastSeenAt ?? p.updatedAt
+        return typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) && Date.parse(ts) >= cutoff
+      })
+      .slice(0, 50)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
+  }
 }
 
 export async function searchPlayersByUsername(
-  query: string,
+  searchText: string,
   excludeUserId?: string,
 ): Promise<PublicPlayerProfile[]> {
-  if (!supabase) return []
-  const trimmed = query.trim()
+  if (!isFirebaseConfigured || !auth.currentUser) return []
+  const trimmed = searchText.trim().toLowerCase()
   if (trimmed.length < 2) return []
 
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .ilike('username', `%${trimmed}%`)
-    .order('rating', { ascending: false })
-    .limit(15)
-
-  if (error || !data) return []
-  return (data as Record<string, unknown>[])
-    .map(mapProfileRow)
-    .filter((p) => p.id !== excludeUserId)
+  const path = 'profiles'
+  try {
+    const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => mapProfileRow(d.id, d.data() as Record<string, unknown>))
+      .filter(
+        (p) =>
+          p.id !== excludeUserId &&
+          p.username.toLowerCase().includes(trimmed),
+      )
+      .slice(0, 15)
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
+  }
 }
 
 export async function fetchSocialOverview(
   currentUserId: string,
 ): Promise<SocialOverview> {
   const empty: SocialOverview = { friends: [], incoming: [], outgoing: [] }
-  if (!supabase) return empty
+  if (!isFirebaseConfigured || !auth.currentUser || !currentUserId) return empty
 
-  const { data: rows, error } = await supabase
-    .from('friendships')
-    .select('id, requester_id, addressee_id, status')
-    .or(`requester_id.eq.${currentUserId},addressee_id.eq.${currentUserId}`)
+  const path = 'friendships'
+  try {
+    const q = query(
+      collection(db, path),
+      where('participants', 'array-contains', currentUserId),
+      limit(100),
+    )
+    const snap = await getDocs(q)
+    if (snap.empty) return empty
 
-  if (error || !rows || rows.length === 0) return empty
+    const rows = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as {
+        requester_id: string
+        addressee_id: string
+        status: string
+      }),
+    }))
 
-  const otherIds = Array.from(
-    new Set(
-      rows.map((r) =>
-        r.requester_id === currentUserId ? r.addressee_id : r.requester_id,
+    const otherIds = Array.from(
+      new Set(
+        rows.map((r) =>
+          r.requester_id === currentUserId ? r.addressee_id : r.requester_id,
+        ),
       ),
-    ),
-  )
+    )
 
-  const { data: profilesData } = await supabase
-    .from('profiles')
-    .select('*')
-    .in('id', otherIds)
+    const profileDocs = await Promise.all(
+      otherIds.map(async (pid) => {
+        try {
+          const pSnap = await getDoc(doc(db, 'profiles', pid))
+          if (!pSnap.exists()) return null
+          return mapProfileRow(pSnap.id, pSnap.data() as Record<string, unknown>)
+        } catch {
+          return null
+        }
+      }),
+    )
 
-  const profileMap = new Map<string, PublicPlayerProfile>()
-  for (const raw of (profilesData ?? []) as Record<string, unknown>[]) {
-    const mapped = mapProfileRow(raw)
-    profileMap.set(mapped.id, mapped)
-  }
-
-  const friends: FriendItem[] = []
-  const incoming: FriendItem[] = []
-  const outgoing: FriendItem[] = []
-
-  for (const row of rows) {
-    const isRequester = row.requester_id === currentUserId
-    const otherId = isRequester ? row.addressee_id : row.requester_id
-    const profile = profileMap.get(otherId)
-    if (!profile) continue
-
-    const item: FriendItem = {
-      friendshipId: row.id as string,
-      profile,
+    const profileMap = new Map<string, PublicPlayerProfile>()
+    for (const p of profileDocs) {
+      if (p) profileMap.set(p.id, p)
     }
 
-    if (row.status === 'accepted') {
-      friends.push(item)
-    } else if (isRequester) {
-      outgoing.push(item)
-    } else {
-      incoming.push(item)
-    }
-  }
+    const friends: FriendItem[] = []
+    const incoming: FriendItem[] = []
+    const outgoing: FriendItem[] = []
 
-  return { friends, incoming, outgoing }
+    for (const row of rows) {
+      const isRequester = row.requester_id === currentUserId
+      const otherId = isRequester ? row.addressee_id : row.requester_id
+      const profile = profileMap.get(otherId)
+      if (!profile) continue
+
+      const item: FriendItem = {
+        friendshipId: row.id,
+        profile,
+      }
+
+      if (row.status === 'accepted') {
+        friends.push(item)
+      } else if (isRequester) {
+        outgoing.push(item)
+      } else {
+        incoming.push(item)
+      }
+    }
+
+    return { friends, incoming, outgoing }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
+  }
 }
 
 export async function sendFriendRequest(
   requesterId: string,
   addresseeId: string,
 ): Promise<{ error: string | null }> {
-  if (!supabase) return { error: 'Bağlantı yoxdur.' }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { error: 'Bağlantı yoxdur.' }
+  }
+  if (!requesterId || !addresseeId || requesterId === addresseeId) {
+    return { error: 'Yanlış istifadəçi seçimi.' }
+  }
 
-  const { data: existing } = await supabase
-    .from('friendships')
-    .select('id, requester_id, status')
-    .or(
-      `and(requester_id.eq.${requesterId},addressee_id.eq.${addresseeId}),and(requester_id.eq.${addresseeId},addressee_id.eq.${requesterId})`,
+  const pairId = [requesterId, addresseeId].sort().join('_')
+  const path = `friendships/${pairId}`
+
+  try {
+    const q = query(
+      collection(db, 'friendships'),
+      where('participants', 'array-contains', requesterId),
+      limit(100),
     )
-    .maybeSingle()
+    const snap = await getDocs(q)
+    const existingDoc = snap.docs.find((d) => {
+      const data = d.data() as { participants?: string[] }
+      return Array.isArray(data.participants) && data.participants.includes(addresseeId)
+    })
 
-  if (existing) {
-    if (existing.status === 'accepted') {
-      return { error: 'Artıq dost siyahınızdadır.' }
+    if (existingDoc) {
+      const existing = existingDoc.data() as {
+        requester_id: string
+        status: string
+      }
+      if (existing.status === 'accepted') {
+        return { error: 'Artıq dost siyahınızdadır.' }
+      }
+      if (existing.requester_id === addresseeId) {
+        await updateDoc(doc(db, 'friendships', existingDoc.id), {
+          status: 'accepted',
+          updated_at: serverTimestamp(),
+        })
+        return { error: null }
+      }
+      return { error: 'Artıq sorğu göndərilib.' }
     }
-    if (existing.requester_id === addresseeId) {
-      await supabase
-        .from('friendships')
-        .update({ status: 'accepted' })
-        .eq('id', existing.id)
-      return { error: null }
+
+    await setDoc(doc(db, 'friendships', pairId), {
+      requester_id: requesterId,
+      addressee_id: addresseeId,
+      participants: [requesterId, addresseeId],
+      status: 'pending',
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
+    })
+
+    return { error: null }
+  } catch (err) {
+    console.error('sendFriendRequest error:', err)
+    try {
+      handleFirestoreError(err, OperationType.WRITE, path)
+    } catch {
+      return { error: 'Sorğu göndərilə bilmədi.' }
     }
-    return { error: 'Artıq sorğu göndərilib.' }
   }
-
-  const { error } = await supabase.from('friendships').insert({
-    requester_id: requesterId,
-    addressee_id: addresseeId,
-    status: 'pending',
-  })
-
-  if (error) {
-    return { error: 'Sorğu göndərilə bilmədi.' }
-  }
-  return { error: null }
 }
 
 export async function acceptFriendRequest(friendshipId: string): Promise<void> {
-  if (!supabase) return
-  await supabase
-    .from('friendships')
-    .update({ status: 'accepted' })
-    .eq('id', friendshipId)
+  if (!isFirebaseConfigured || !auth.currentUser || !friendshipId) return
+  const path = `friendships/${friendshipId}`
+  try {
+    await updateDoc(doc(db, 'friendships', friendshipId), {
+      status: 'accepted',
+      updated_at: serverTimestamp(),
+    })
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
 export async function removeFriendship(friendshipId: string): Promise<void> {
-  if (!supabase) return
-  await supabase.from('friendships').delete().eq('id', friendshipId)
+  if (!isFirebaseConfigured || !auth.currentUser || !friendshipId) return
+  const path = `friendships/${friendshipId}`
+  try {
+    await deleteDoc(doc(db, 'friendships', friendshipId))
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path)
+  }
 }
 
 export async function fetchFriendMessages(
   currentUserId: string,
   friendId: string,
 ): Promise<{ messages: FriendMessage[]; error: string | null }> {
-  if (!supabase) return { messages: [], error: 'Supabase bağlantısı yoxdur.' }
-
-  const { data, error } = await supabase
-    .from('friend_messages')
-    .select('id, sender_id, receiver_id, content, is_read, created_at')
-    .or(
-      `and(sender_id.eq.${currentUserId},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${currentUserId})`,
-    )
-    .order('created_at', { ascending: true })
-    .limit(120)
-
-  if (error) {
-    return { messages: [], error: error.message }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { messages: [], error: 'Firebase bağlantısı yoxdur.' }
   }
 
-  return {
-    messages: (data ?? []) as FriendMessage[],
-    error: null,
+  const path = 'friend_messages'
+  try {
+    const q = query(
+      collection(db, path),
+      where('participants', 'array-contains', currentUserId),
+      limit(150),
+    )
+    const snap = await getDocs(q)
+    const messages: FriendMessage[] = snap.docs
+      .map((d) => {
+        const raw = d.data() as Record<string, unknown>
+        return {
+          id: d.id,
+          sender_id: String(raw.sender_id ?? ''),
+          receiver_id: String(raw.receiver_id ?? ''),
+          content: String(raw.content ?? ''),
+          is_read: Boolean(raw.is_read),
+          created_at: tsToIso(raw.created_at),
+        }
+      })
+      .filter(
+        (m) =>
+          (m.sender_id === currentUserId && m.receiver_id === friendId) ||
+          (m.sender_id === friendId && m.receiver_id === currentUserId),
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+      )
+      .slice(-120)
+
+    return { messages, error: null }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
   }
 }
 
@@ -229,64 +345,97 @@ export async function sendFriendMessage(
   receiverId: string,
   rawContent: string,
 ): Promise<{ message: FriendMessage | null; error: string | null }> {
-  if (!supabase) return { message: null, error: 'Supabase bağlantısı yoxdur.' }
-
-  const content = rawContent.trim()
-  if (!content) return { message: null, error: 'Boş mesaj göndərilə bilməz.' }
-
-  const { data, error } = await supabase
-    .from('friend_messages')
-    .insert({
-      sender_id: senderId,
-      receiver_id: receiverId,
-      content: content.slice(0, 500),
-    })
-    .select('id, sender_id, receiver_id, content, is_read, created_at')
-    .single()
-
-  if (error || !data) {
-    return {
-      message: null,
-      error: error?.message ?? 'Mesaj göndərilə bilmədi.',
-    }
+  if (!isFirebaseConfigured || !auth.currentUser) {
+    return { message: null, error: 'Firebase bağlantısı yoxdur.' }
   }
 
-  return { message: data as FriendMessage, error: null }
+  const content = rawContent.trim().slice(0, 500)
+  if (!content) return { message: null, error: 'Boş mesaj göndərilə bilməz.' }
+
+  const path = 'friend_messages'
+  try {
+    const docRef = await addDoc(collection(db, path), {
+      sender_id: senderId,
+      receiver_id: receiverId,
+      participants: [senderId, receiverId],
+      content,
+      is_read: false,
+      created_at: serverTimestamp(),
+    })
+
+    return {
+      message: {
+        id: docRef.id,
+        sender_id: senderId,
+        receiver_id: receiverId,
+        content,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      },
+      error: null,
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path)
+  }
 }
 
 export async function markFriendMessagesAsRead(
   currentUserId: string,
   friendId: string,
 ): Promise<void> {
-  if (!supabase) return
-  await supabase
-    .from('friend_messages')
-    .update({ is_read: true })
-    .eq('sender_id', friendId)
-    .eq('receiver_id', currentUserId)
-    .eq('is_read', false)
+  if (!isFirebaseConfigured || !auth.currentUser || !currentUserId || !friendId) return
+  const path = 'friend_messages'
+  try {
+    const q = query(
+      collection(db, path),
+      where('participants', 'array-contains', currentUserId),
+      limit(150),
+    )
+    const snap = await getDocs(q)
+    const unreadDocs = snap.docs.filter((d) => {
+      const raw = d.data() as Record<string, unknown>
+      return (
+        raw.receiver_id === currentUserId &&
+        raw.sender_id === friendId &&
+        raw.is_read === false
+      )
+    })
+    if (unreadDocs.length === 0) return
+
+    const batch = writeBatch(db)
+    for (const d of unreadDocs) {
+      batch.update(d.ref, { is_read: true })
+    }
+    await batch.commit()
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
 export async function fetchUnreadMessageSenders(
   currentUserId: string,
 ): Promise<Record<string, number>> {
-  if (!supabase) return {}
-
-  const { data, error } = await supabase
-    .from('friend_messages')
-    .select('sender_id')
-    .eq('receiver_id', currentUserId)
-    .eq('is_read', false)
-
-  if (error || !data) return {}
-
-  const counts: Record<string, number> = {}
-  for (const row of data) {
-    const sid = String(row.sender_id ?? '')
-    if (!sid) continue
-    counts[sid] = (counts[sid] ?? 0) + 1
+  if (!isFirebaseConfigured || !auth.currentUser || !currentUserId) return {}
+  const path = 'friend_messages'
+  try {
+    const q = query(
+      collection(db, path),
+      where('participants', 'array-contains', currentUserId),
+      limit(200),
+    )
+    const snap = await getDocs(q)
+    const counts: Record<string, number> = {}
+    for (const d of snap.docs) {
+      const raw = d.data() as Record<string, unknown>
+      if (raw.receiver_id !== currentUserId || raw.is_read !== false) continue
+      const sid = String(raw.sender_id ?? '')
+      if (!sid) continue
+      counts[sid] = (counts[sid] ?? 0) + 1
+    }
+    return counts
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
   }
-  return counts
 }
 
 export type UserNotificationType = 'game_invite' | 'friend_accepted' | 'system'
@@ -307,15 +456,41 @@ export interface UserNotification {
 export async function fetchUserNotifications(
   userId: string,
 ): Promise<UserNotification[]> {
-  if (!supabase || !userId) return []
-  const { data, error } = await supabase
-    .from('user_notifications')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(40)
-  if (error || !data) return []
-  return data as UserNotification[]
+  if (!isFirebaseConfigured || !auth.currentUser || !userId) return []
+  const path = 'user_notifications'
+  try {
+    const q = query(
+      collection(db, path),
+      where('user_id', '==', userId),
+      limit(40),
+    )
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => {
+        const raw = d.data() as Record<string, unknown>
+        return {
+          id: d.id,
+          user_id: String(raw.user_id ?? userId),
+          actor_id: raw.actor_id ? String(raw.actor_id) : null,
+          actor_username: String(raw.actor_username ?? 'Oyunçu'),
+          type: (raw.type as UserNotificationType) ?? 'system',
+          title: String(raw.title ?? ''),
+          body: String(raw.body ?? ''),
+          payload:
+            raw.payload && typeof raw.payload === 'object'
+              ? (raw.payload as Record<string, string>)
+              : {},
+          is_read: Boolean(raw.is_read),
+          created_at: tsToIso(raw.created_at),
+        }
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      )
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path)
+  }
 }
 
 export async function sendUserNotification(
@@ -327,45 +502,79 @@ export async function sendUserNotification(
   body: string,
   payload: Record<string, string> = {},
 ): Promise<void> {
-  if (!supabase || !targetUserId || !actorId || targetUserId === actorId) return
-  await supabase.from('user_notifications').insert({
-    user_id: targetUserId,
-    actor_id: actorId,
-    actor_username: actorUsername,
-    type,
-    title,
-    body,
-    payload,
-  })
+  if (
+    !isFirebaseConfigured ||
+    !auth.currentUser ||
+    !targetUserId ||
+    !actorId ||
+    targetUserId === actorId
+  ) {
+    return
+  }
+
+  const path = 'user_notifications'
+  try {
+    await addDoc(collection(db, path), {
+      user_id: targetUserId,
+      actor_id: actorId,
+      actor_username: (actorUsername || 'Oyunçu').trim().slice(0, 32) || 'Oyunçu',
+      type,
+      title: (title || 'Bildiriş').trim().slice(0, 100) || 'Bildiriş',
+      body: (body || 'Yeni bildiriş').trim().slice(0, 300) || 'Yeni bildiriş',
+      payload,
+      is_read: false,
+      created_at: serverTimestamp(),
+    })
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path)
+  }
 }
 
 export async function markNotificationRead(
   notificationId: string,
 ): Promise<void> {
-  if (!supabase || !notificationId) return
-  await supabase
-    .from('user_notifications')
-    .update({ is_read: true })
-    .eq('id', notificationId)
+  if (!isFirebaseConfigured || !auth.currentUser || !notificationId) return
+  const path = `user_notifications/${notificationId}`
+  try {
+    await updateDoc(doc(db, 'user_notifications', notificationId), {
+      is_read: true,
+    })
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
-export async function markAllNotificationsRead(
-  userId: string,
-): Promise<void> {
-  if (!supabase || !userId) return
-  await supabase
-    .from('user_notifications')
-    .update({ is_read: true })
-    .eq('user_id', userId)
-    .eq('is_read', false)
+export async function markAllNotificationsRead(userId: string): Promise<void> {
+  if (!isFirebaseConfigured || !auth.currentUser || !userId) return
+  const path = 'user_notifications'
+  try {
+    const q = query(
+      collection(db, path),
+      where('user_id', '==', userId),
+      limit(40),
+    )
+    const snap = await getDocs(q)
+    const unread = snap.docs.filter((d) => !(d.data() as { is_read?: boolean }).is_read)
+    if (unread.length === 0) return
+
+    const batch = writeBatch(db)
+    for (const d of unread) {
+      batch.update(d.ref, { is_read: true })
+    }
+    await batch.commit()
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
 }
 
 export async function deleteUserNotification(
   notificationId: string,
 ): Promise<void> {
-  if (!supabase || !notificationId) return
-  await supabase
-    .from('user_notifications')
-    .delete()
-    .eq('id', notificationId)
+  if (!isFirebaseConfigured || !auth.currentUser || !notificationId) return
+  const path = `user_notifications/${notificationId}`
+  try {
+    await deleteDoc(doc(db, 'user_notifications', notificationId))
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path)
+  }
 }
