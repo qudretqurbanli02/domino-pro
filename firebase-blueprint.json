@@ -19,6 +19,9 @@
         "avatar_url": { "type": "string", "description": "Custom avatar URL if uploaded", "maxLength": 1024 },
         "frame_id": { "type": "string", "description": "Selected profile frame ID", "maxLength": 48 },
         "unlocked_cosmetics": { "type": "array", "description": "List of unlocked cosmetic item IDs" },
+        "unlocked_tables": { "type": "array", "description": "List of unlocked table theme IDs" },
+        "unlocked_tiles": { "type": "array", "description": "List of unlocked tile theme IDs" },
+        "economy_sync": { "type": "object", "description": "Cross-device economy, streak, spin, and quest progress snapshot" },
         "language": { "type": "string", "description": "Preferred UI language code", "enum": ["az", "en", "ru", "tr"] },
         "last_seen_at": { "type": "string", "format": "date-time", "description": "ISO timestamp of last player heartbeat" },
         "updated_at": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
@@ -118,6 +121,7 @@
       "properties": {
         "sender_uid": { "type": "string", "maxLength": 128 },
         "sender_role": { "type": "string", "enum": ["host", "guest"] },
+        "target_uid": { "type": "string", "maxLength": 128 },
         "type": { "type": "string", "enum": ["voice-presence", "voice-offer", "voice-answer", "voice-ice", "voice-chunk"] },
         "isMicOn": { "type": "boolean" },
         "sdp": { "type": "object" },

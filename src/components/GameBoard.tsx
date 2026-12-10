@@ -120,11 +120,15 @@ export function GameBoard({
   const effectiveScale = Math.max(0.35, +(autoScale * zoom).toFixed(3))
 
   useLayoutEffect(() => {
+    let rafId = 0
+
     if (!latestTileId) {
       prevLatestIdRef.current = null
-      setActiveFlight(null)
-      setSettledTileId(null)
-      return
+      rafId = window.requestAnimationFrame(() => {
+        setActiveFlight(null)
+        setSettledTileId(null)
+      })
+      return () => window.cancelAnimationFrame(rafId)
     }
 
     if (prevLatestIdRef.current === latestTileId) {
@@ -133,17 +137,21 @@ export function GameBoard({
     prevLatestIdRef.current = latestTileId
 
     if (winningTileId === latestTileId) {
-      setActiveFlight(null)
-      setSettledTileId(latestTileId)
-      return
+      rafId = window.requestAnimationFrame(() => {
+        setActiveFlight(null)
+        setSettledTileId(latestTileId)
+      })
+      return () => window.cancelAnimationFrame(rafId)
     }
 
     const boardEl = boardCanvasRef.current
     const targetTile = layout.tiles.find((t) => t.id === latestTileId)
     if (!boardEl || !targetTile || !latestTileOrigin || latestTileOrigin.tileId !== latestTileId) {
-      setActiveFlight(null)
-      setSettledTileId(latestTileId)
-      return
+      rafId = window.requestAnimationFrame(() => {
+        setActiveFlight(null)
+        setSettledTileId(latestTileId)
+      })
+      return () => window.cancelAnimationFrame(rafId)
     }
 
     const boardRect = boardEl.getBoundingClientRect()
@@ -154,19 +162,22 @@ export function GameBoard({
     const targetCenterX = boardRect.left + (centerX + targetTile.cx) * effectiveScale
     const targetCenterY = boardRect.top + (centerY + targetTile.cy) * effectiveScale
 
-    setActiveFlight({
-      tileId: latestTileId,
-      displayTop: targetTile.displayTop,
-      displayBottom: targetTile.displayBottom,
-      orientation: targetTile.orientation,
-      startLeft: latestTileOrigin.clientX - targetWidth / 2,
-      startTop: latestTileOrigin.clientY - targetHeight / 2,
-      targetLeft: targetCenterX - targetWidth / 2,
-      targetTop: targetCenterY - targetHeight / 2,
-      targetWidth,
-      targetHeight,
-      scale: effectiveScale,
+    rafId = window.requestAnimationFrame(() => {
+      setActiveFlight({
+        tileId: latestTileId,
+        displayTop: targetTile.displayTop,
+        displayBottom: targetTile.displayBottom,
+        orientation: targetTile.orientation,
+        startLeft: latestTileOrigin.clientX - targetWidth / 2,
+        startTop: latestTileOrigin.clientY - targetHeight / 2,
+        targetLeft: targetCenterX - targetWidth / 2,
+        targetTop: targetCenterY - targetHeight / 2,
+        targetWidth,
+        targetHeight,
+        scale: effectiveScale,
+      })
     })
+    return () => window.cancelAnimationFrame(rafId)
   }, [latestTileId, latestTileOrigin, winningTileId, layout.tiles, centerX, centerY, effectiveScale])
 
   const settleFlightSmoothly = (doneId: string) => {

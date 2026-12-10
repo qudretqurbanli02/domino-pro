@@ -27,27 +27,31 @@ export function AnimatedScoreValue({
   const [deltaBadge, setDeltaBadge] = useState<{ id: number; amount: number } | null>(null)
   const [isBumping, setIsBumping] = useState(false)
   const prevValueRef = useRef<number>(startVal)
+  const prevInitialFromRef = useRef<number | undefined>(initialFrom)
   const badgeSeqRef = useRef(0)
 
   useEffect(() => {
-    setDisplayValue(startVal)
-    prevValueRef.current = startVal
-  }, [startVal])
-
-  useEffect(() => {
-    const prev = prevValueRef.current
-    if (value === prev) {
-      setDisplayValue(value)
-      return
-    }
-
-    const diff = value - prev
+    const base =
+      initialFrom !== undefined && prevInitialFromRef.current !== initialFrom
+        ? initialFrom
+        : prevValueRef.current
+    prevInitialFromRef.current = initialFrom
+    const diff = value - base
     prevValueRef.current = value
 
-    if (diff < 0) {
-      setDisplayValue(value)
-      return
+    if (diff <= 0) {
+      const syncRaf = window.requestAnimationFrame(() => {
+        setDisplayValue(value)
+      })
+      return () => window.cancelAnimationFrame(syncRaf)
     }
+
+    const baseRaf =
+      base !== value
+        ? window.requestAnimationFrame(() => {
+            setDisplayValue(base)
+          })
+        : 0
 
     let rafId = 0
     let bumpTimer = 0
@@ -64,7 +68,7 @@ export function AnimatedScoreValue({
       const step = (now: number) => {
         const progress = Math.min(1, (now - startTime) / durationMs)
         const eased = 1 - Math.pow(1 - progress, 3)
-        setDisplayValue(Math.round(prev + diff * eased))
+        setDisplayValue(Math.round(base + diff * eased))
         if (progress < 1) {
           rafId = window.requestAnimationFrame(step)
         } else {
@@ -78,12 +82,13 @@ export function AnimatedScoreValue({
     }, delayMs)
 
     return () => {
+      if (baseRaf) window.cancelAnimationFrame(baseRaf)
       window.clearTimeout(startTimer)
       window.cancelAnimationFrame(rafId)
       window.clearTimeout(bumpTimer)
       window.clearTimeout(badgeTimer)
     }
-  }, [value, delayMs, durationMs, showBadge])
+  }, [value, initialFrom, delayMs, durationMs, showBadge])
 
   return (
     <span className="relative inline-flex items-center justify-center">

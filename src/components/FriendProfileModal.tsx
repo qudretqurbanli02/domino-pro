@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -108,7 +108,18 @@ interface FriendProfileModalProps {
   onMessagesRead?: (friendId: string) => void
 }
 
-export function FriendProfileModal({
+export function FriendProfileModal(props: FriendProfileModalProps) {
+  if (!props.friend) return null
+  return (
+    <FriendProfileModalBody
+      key={props.friend.profile.id}
+      {...props}
+      friend={props.friend}
+    />
+  )
+}
+
+function FriendProfileModalBody({
   friend,
   currentUserId,
   unreadCount = 0,
@@ -117,10 +128,10 @@ export function FriendProfileModal({
   onJoinRoomCode,
   onRemoveFriend,
   onMessagesRead,
-}: FriendProfileModalProps) {
+}: Omit<FriendProfileModalProps, 'friend'> & { friend: FriendItem }) {
   const [activeTab, setActiveTab] = useState<'profile' | 'chat'>('profile')
   const [messages, setMessages] = useState<FriendMessage[]>([])
-  const [loadingMsgs, setLoadingMsgs] = useState(false)
+  const [loadingMsgs, setLoadingMsgs] = useState(true)
   const [chatError, setChatError] = useState<string | null>(null)
   const [inputText, setInputText] = useState('')
   const [sending, setSending] = useState(false)
@@ -138,35 +149,26 @@ export function FriendProfileModal({
     activeTabRef.current = activeTab
   }, [activeTab])
 
-  const friendId = friend?.profile.id ?? ''
-
-  const loadConversation = useCallback(async () => {
-    if (!currentUserId || !friendId) return
-    setLoadingMsgs(true)
-    const res = await fetchFriendMessages(currentUserId, friendId)
-    setLoadingMsgs(false)
-    if (res.error) {
-      setChatError(res.error)
-      return
-    }
-    setChatError(null)
-    setMessages(res.messages)
-  }, [currentUserId, friendId])
+  const friendId = friend.profile.id
 
   useEffect(() => {
-    if (!friendId) {
-      setMessages([])
-      setInputText('')
-      setEmojiOpen(false)
-      setConfirmRemove(false)
+    if (!currentUserId || !friendId) return
+    let cancelled = false
+    void (async () => {
+      const res = await fetchFriendMessages(currentUserId, friendId)
+      if (cancelled) return
+      setLoadingMsgs(false)
+      if (res.error) {
+        setChatError(res.error)
+        return
+      }
       setChatError(null)
-      return
+      setMessages(res.messages)
+    })()
+    return () => {
+      cancelled = true
     }
-    setActiveTab('profile')
-    setConfirmRemove(false)
-    setEmojiOpen(false)
-    void loadConversation()
-  }, [friendId, loadConversation])
+  }, [currentUserId, friendId])
 
   useEffect(() => {
     if (friendId && activeTab === 'chat') {
@@ -289,8 +291,6 @@ export function FriendProfileModal({
     setInputText((prev) => `${prev}${emoji}`)
     inputRef.current?.focus()
   }
-
-  if (!friend) return null
 
   const p = friend.profile
   const totalGames = p.wins + p.losses

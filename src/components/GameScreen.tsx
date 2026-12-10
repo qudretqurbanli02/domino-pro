@@ -23,6 +23,7 @@ import { GameBoard, type TileFlightOrigin } from './GameBoard'
 import { AnimatedScoreValue } from './AnimatedScoreValue'
 import { BazaarModal } from './BazaarModal'
 import { PlayerAvatar } from './PlayerAvatar'
+import { isAdminUser } from '../utils/adminAuth'
 import {
   EmojiPickerBar,
   OpponentReactionBubble,
@@ -192,9 +193,7 @@ function clearSavedBotMatch() {
 export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const _adminGodStore = useAppStore()
   const _isAdminMatchUser = Boolean(
-    !_adminGodStore.user?.isGuest &&
-      _adminGodStore.user?.email?.trim().toLowerCase() === 'qudretqurbanli02@gmail.com' &&
-      _adminGodStore.isAdmin,
+    isAdminUser(_adminGodStore.user) && _adminGodStore.isAdmin,
   )
   const _adminPrivs = _adminGodStore.adminPrivileges
   const [_adminGodOpen, _setAdminGodOpen] = useState(false)
@@ -383,8 +382,10 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   useEffect(() => {
     if (!roundSummary) {
-      setShowSummaryModal(false)
-      return
+      const timer = window.setTimeout(() => {
+        setShowSummaryModal(false)
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
     const timer = window.setTimeout(() => {
       setShowSummaryModal(true)
@@ -584,34 +585,38 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
   const didMountInitRef = useRef(false)
 
   useEffect(() => {
+    let initTimer: number | null = null
     if (!didMountInitRef.current) {
       didMountInitRef.current = true
-      const saved = readSavedBotMatch(dominoVariant, playerCount, isTeam2v2)
-      if (saved) {
-        clearIntroTimers()
-        clearUndoTimers()
-        setRoundNumber(saved.roundNumber)
-        setScores(saved.scores)
-        setHands(saved.hands)
-        setBazaar(saved.bazaar)
-        setBazaarSlots(saved.bazaar)
-        setRootTile(saved.rootTile)
-        setLeftArm(saved.leftArm)
-        setRightArm(saved.rightArm)
-        setLeftEnd(saved.leftEnd)
-        setRightEnd(saved.rightEnd)
-        setLatestTileId(saved.latestTileId)
-        setTurnSeat(saved.turnSeat)
-        setRoundSummary(saved.roundSummary)
-        setMatchOver(saved.matchOver)
-        setUndoHistory(saved.undoHistory ?? [])
-        setDealPhase('ready')
-        showToast('Oyun qaldığı yerdən bərpa olundu ✓')
-      } else {
-        startRound(1, true)
-      }
+      initTimer = window.setTimeout(() => {
+        const saved = readSavedBotMatch(dominoVariant, playerCount, isTeam2v2)
+        if (saved) {
+          clearIntroTimers()
+          clearUndoTimers()
+          setRoundNumber(saved.roundNumber)
+          setScores(saved.scores)
+          setHands(saved.hands)
+          setBazaar(saved.bazaar)
+          setBazaarSlots(saved.bazaar)
+          setRootTile(saved.rootTile)
+          setLeftArm(saved.leftArm)
+          setRightArm(saved.rightArm)
+          setLeftEnd(saved.leftEnd)
+          setRightEnd(saved.rightEnd)
+          setLatestTileId(saved.latestTileId)
+          setTurnSeat(saved.turnSeat)
+          setRoundSummary(saved.roundSummary)
+          setMatchOver(saved.matchOver)
+          setUndoHistory(saved.undoHistory ?? [])
+          setDealPhase('ready')
+          showToast('Oyun qaldığı yerdən bərpa olundu ✓')
+        } else {
+          startRound(1, true)
+        }
+      }, 0)
     }
     return () => {
+      if (initTimer) window.clearTimeout(initTimer)
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current)
       clearIntroTimers()
@@ -1065,9 +1070,11 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
   useEffect(() => {
     if (!mustDrawFromBazaar) {
-      setIsBazaarOpen(false)
-      setLastDrawnHint(null)
-      return
+      const timer = window.setTimeout(() => {
+        setIsBazaarOpen(false)
+        setLastDrawnHint(null)
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
     const timer = window.setTimeout(() => {
       setIsBazaarOpen(true)

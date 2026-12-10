@@ -45,8 +45,12 @@ interface AvatarCustomizerModalProps {
   onApplyFrame: (frameId: ProfileFrameId) => void
 }
 
-export function AvatarCustomizerModal({
-  open,
+export function AvatarCustomizerModal(props: AvatarCustomizerModalProps) {
+  if (!props.open) return null
+  return <AvatarCustomizerModalBody {...props} />
+}
+
+function AvatarCustomizerModalBody({
   username,
   userId,
   isGuest = false,
@@ -69,19 +73,12 @@ export function AvatarCustomizerModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    if (!open) {
-      setNotice(null)
-      setErrorMsg(null)
-      return
-    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
-
-  if (!open) return null
+  }, [onClose])
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]

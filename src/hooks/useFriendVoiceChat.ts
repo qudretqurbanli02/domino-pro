@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDoc,
   collection,
@@ -14,15 +14,29 @@ import { auth, db, isFirebaseConfigured } from '../lib/firebase'
 interface UseFriendVoiceChatOptions {
   roomId: string
   myRole: 'host' | 'guest' | null
+  myUserId?: string
+  participantIds?: string[]
   enabled: boolean
 }
 
 type VoiceSignalPayload =
-  | { type: 'voice-presence'; sender: 'host' | 'guest'; isMicOn: boolean }
-  | { type: 'voice-offer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit }
-  | { type: 'voice-answer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit }
-  | { type: 'voice-ice'; sender: 'host' | 'guest'; candidate: RTCIceCandidateInit }
+  | { type: 'voice-presence'; sender: 'host' | 'guest'; isMicOn: boolean; targetUid?: string }
+  | { type: 'voice-offer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit; targetUid: string }
+  | { type: 'voice-answer'; sender: 'host' | 'guest'; sdp: RTCSessionDescriptionInit; targetUid: string }
+  | { type: 'voice-ice'; sender: 'host' | 'guest'; candidate: RTCIceCandidateInit; targetUid: string }
   | { type: 'voice-chunk'; sender: 'host' | 'guest'; mime: string; data: string }
+
+interface PeerSession {
+  peerUid: string
+  pc: RTCPeerConnection
+  sender: RTCRtpSender | null
+  polite: boolean
+  makingOffer: boolean
+  ignoreOffer: boolean
+  pendingCandidates: RTCIceCandidateInit[]
+  connected: boolean
+  audioEl: HTMLAudioElement | null
+}
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -59,6 +73,8 @@ function base64ToBlob(base64: string, mime: string): Blob {
 export function useFriendVoiceChat({
   roomId,
   myRole,
+  myUserId,
+  participantIds,
   enabled,
 }: UseFriendVoiceChatOptions) {
   const [isMicOn, setIsMicOn] = useState(false)
@@ -69,16 +85,13 @@ export function useFriendVoiceChat({
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const activeRoomIdRef = useRef<string>('')
-  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const peersRef = useRef<Map<string, PeerSession>>(new Map())
+  const oppMicMapRef = useRef<Map<string, boolean>>(new Map())
   const localStreamRef = useRef<MediaStream | null>(null)
-  const senderRef = useRef<RTCRtpSender | null>(null)
 
   const isMicOnRef = useRef(false)
   const isSpeakingRef = useRef(false)
-  const p2pConnectedRef = useRef(false)
-  const makingOfferRef = useRef(false)
-  const ignoreOfferRef = useRef(false)
-  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([])
+  const lastSpokeAtRef = useRef(0)
   const processedSignalsRef = useRef<Set<string>>(new Set())
 
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -89,15 +102,36 @@ export function useFriendVoiceChat({
   const chunkQueueRef = useRef<Array<{ data: string; mime: string }>>([])
   const playingChunkRef = useRef(false)
 
+  const participantKey = useMemo(
+    () =>
+      Array.from(new Set((participantIds ?? []).filter(Boolean)))
+        .sort()
+        .join(','),
+    [participantIds],
+  )
+
   useEffect(() => {
     isMicOnRef.current = isMicOn
   }, [isMicOn])
+
+  const allPeersConnected = useCallback(() => {
+    if (peersRef.current.size === 0) return false
+    for (const session of peersRef.current.values()) {
+      if (!session.connected) return false
+    }
+    return true
+  }, [])
 
   const unlockPlayback = useCallback(() => {
     try {
       const el = remoteAudioRef.current
       if (el && el.paused && el.srcObject) {
         void el.play().catch(() => {})
+      }
+      for (const session of peersRef.current.values()) {
+        if (session.audioEl && session.audioEl.paused && session.audioEl.srcObject) {
+          void session.audioEl.play().catch(() => {})
+        }
       }
       const AudioCtx =
         window.AudioContext ||
@@ -116,7 +150,6 @@ export function useFriendVoiceChat({
     }
   }, [])
 
-  // İlk istifadəçi toxunuşunda brauzerin səs kilidini aç
   useEffect(() => {
     if (!enabled) return
     const onGesture = () => unlockPlayback()
@@ -134,6 +167,10 @@ export function useFriendVoiceChat({
       sender_role: payload.sender,
       type: payload.type,
       created_at: serverTimestamp(),
+    }
+
+    if ('targetUid' in payload && payload.targetUid) {
+      body.target_uid = payload.targetUid
     }
 
     if (payload.type === 'voice-presence') {
@@ -178,6 +215,7 @@ export function useFriendVoiceChat({
 
   const startRelayRecorder = useCallback(() => {
     if (recorderRef.current || !localStreamRef.current || !myRole) return
+    if (peersRef.current.size === 0 || allPeersConnected()) return
     if (typeof MediaRecorder === 'undefined') return
 
     const preferredMimes = [
@@ -193,20 +231,25 @@ export function useFriendVoiceChat({
       const rec = mimeType
         ? new MediaRecorder(localStreamRef.current, {
             mimeType,
-            audioBitsPerSecond: 16000,
+            audioBitsPerSecond: 14000,
           })
         : new MediaRecorder(localStreamRef.current)
 
       rec.ondataavailable = async (ev) => {
         if (
           !ev.data ||
-          ev.data.size < 120 ||
+          ev.data.size < 160 ||
           !isMicOnRef.current ||
-          p2pConnectedRef.current ||
+          allPeersConnected() ||
           !myRole
         ) {
           return
         }
+        // Skip silent intervals to preserve Firestore write quota
+        const recentlySpoke =
+          isSpeakingRef.current || Date.now() - lastSpokeAtRef.current < 1100
+        if (!recentlySpoke) return
+
         try {
           const b64 = await blobToBase64(ev.data)
           sendSignal({
@@ -220,12 +263,12 @@ export function useFriendVoiceChat({
         }
       }
 
-      rec.start(350)
+      rec.start(1100)
       recorderRef.current = rec
     } catch {
       // MediaRecorder unsupported
     }
-  }, [myRole, sendSignal])
+  }, [allPeersConnected, myRole, sendSignal])
 
   const playNextIncomingChunkRef = useRef<() => void>(() => {})
 
@@ -301,101 +344,138 @@ export function useFriendVoiceChat({
         for (let i = 0; i < data.length; i++) sum += data[i]
         const avg = sum / data.length
         const active = avg > 14
+        if (active) {
+          lastSpokeAtRef.current = Date.now()
+        }
         if (active !== isSpeakingRef.current) {
           isSpeakingRef.current = active
           setIsSpeaking(active)
         }
-      }, 130)
+      }, 150)
     } catch {
       // ignore audio meter errors
     }
   }, [])
 
-  const flushCandidates = useCallback(async (pc: RTCPeerConnection) => {
-    const queued = [...pendingCandidatesRef.current]
-    pendingCandidatesRef.current = []
+  const flushCandidates = useCallback(async (session: PeerSession) => {
+    const queued = [...session.pendingCandidates]
+    session.pendingCandidates = []
     for (const c of queued) {
       try {
-        await pc.addIceCandidate(new RTCIceCandidate(c))
+        await session.pc.addIceCandidate(new RTCIceCandidate(c))
       } catch {
         // ignore stale ICE
       }
     }
   }, [])
 
-  // Əsas WebRTC PeerConnection + Firestore signaling subcollection
   useEffect(() => {
-    const uid = auth.currentUser?.uid
+    const uid = myUserId || auth.currentUser?.uid
     if (!enabled || !roomId || !myRole || !isFirebaseConfigured || !uid) return
 
     activeRoomIdRef.current = roomId
     processedSignalsRef.current.clear()
+    oppMicMapRef.current.clear()
 
-    const polite = myRole === 'guest'
-    const pc = new RTCPeerConnection(RTC_CONFIG)
-    pcRef.current = pc
-    p2pConnectedRef.current = false
-    pendingCandidatesRef.current = []
+    const currentPeers = peersRef.current
 
-    const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' })
-    senderRef.current = transceiver.sender
+    const createPeerSession = (peerUid: string): PeerSession => {
+      const existing = currentPeers.get(peerUid)
+      if (existing) return existing
 
-    if (localStreamRef.current) {
-      const track = localStreamRef.current.getAudioTracks()[0]
-      if (track) {
-        void transceiver.sender.replaceTrack(track).catch(() => {})
+      const polite = uid < peerUid
+      const pc = new RTCPeerConnection(RTC_CONFIG)
+      const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' })
+      const session: PeerSession = {
+        peerUid,
+        pc,
+        sender: transceiver.sender,
+        polite,
+        makingOffer: false,
+        ignoreOffer: false,
+        pendingCandidates: [],
+        connected: false,
+        audioEl: null,
       }
-    }
 
-    pc.onnegotiationneeded = async () => {
-      try {
-        makingOfferRef.current = true
-        await pc.setLocalDescription()
-        if (pc.localDescription) {
+      if (localStreamRef.current) {
+        const track = localStreamRef.current.getAudioTracks()[0]
+        if (track) {
+          void transceiver.sender.replaceTrack(track).catch(() => {})
+        }
+      }
+
+      pc.onnegotiationneeded = async () => {
+        try {
+          session.makingOffer = true
+          await pc.setLocalDescription()
+          if (pc.localDescription) {
+            sendSignal({
+              type: 'voice-offer',
+              sender: myRole,
+              targetUid: peerUid,
+              sdp: pc.localDescription,
+            })
+          }
+        } catch {
+          // ignore negotiation race
+        } finally {
+          session.makingOffer = false
+        }
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
           sendSignal({
-            type: 'voice-offer',
+            type: 'voice-ice',
             sender: myRole,
-            sdp: pc.localDescription,
+            targetUid: peerUid,
+            candidate: event.candidate.toJSON(),
           })
         }
-      } catch {
-        // ignore negotiation race
-      } finally {
-        makingOfferRef.current = false
       }
-    }
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        sendSignal({
-          type: 'voice-ice',
-          sender: myRole,
-          candidate: event.candidate.toJSON(),
-        })
-      }
-    }
-
-    pc.ontrack = (event) => {
-      const stream = event.streams[0] || new MediaStream([event.track])
-      const el = remoteAudioRef.current
-      if (el) {
-        el.srcObject = stream
-        void el.play().catch(() => {})
-      }
-    }
-
-    pc.onconnectionstatechange = () => {
-      const st = pc.connectionState
-      if (st === 'connected') {
-        p2pConnectedRef.current = true
-        stopRelayRecorder()
-        setVoiceError(null)
-      } else if (st === 'failed' || st === 'disconnected') {
-        p2pConnectedRef.current = false
-        if (isMicOnRef.current) {
-          startRelayRecorder()
+      pc.ontrack = (event) => {
+        const stream = event.streams[0] || new MediaStream([event.track])
+        if (typeof Audio !== 'undefined') {
+          if (!session.audioEl) {
+            session.audioEl = new Audio()
+            session.audioEl.autoplay = true
+            session.audioEl.setAttribute('playsinline', 'true')
+          }
+          session.audioEl.srcObject = stream
+          void session.audioEl.play().catch(() => {})
+        } else if (remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = stream
+          void remoteAudioRef.current.play().catch(() => {})
         }
       }
+
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState
+        if (st === 'connected') {
+          session.connected = true
+          if (allPeersConnected()) {
+            stopRelayRecorder()
+            setVoiceError(null)
+          }
+        } else if (st === 'failed' || st === 'disconnected') {
+          session.connected = false
+          if (isMicOnRef.current) {
+            startRelayRecorder()
+          }
+        }
+      }
+
+      currentPeers.set(peerUid, session)
+      return session
+    }
+
+    const remoteIds = participantKey
+      .split(',')
+      .filter((id) => id && id !== uid)
+    for (const remoteId of remoteIds) {
+      createPeerSession(remoteId)
     }
 
     const signalsQuery = query(
@@ -415,21 +495,24 @@ export function useFriendVoiceChat({
             sender: myRole,
             isMicOn: isMicOnRef.current,
           })
-          if (myRole === 'host' && pc.signalingState === 'stable') {
-            try {
-              makingOfferRef.current = true
-              await pc.setLocalDescription()
-              if (pc.localDescription) {
-                sendSignal({
-                  type: 'voice-offer',
-                  sender: myRole,
-                  sdp: pc.localDescription,
-                })
+          for (const [peerUid, session] of currentPeers.entries()) {
+            if (uid > peerUid && session.pc.signalingState === 'stable') {
+              try {
+                session.makingOffer = true
+                await session.pc.setLocalDescription()
+                if (session.pc.localDescription) {
+                  sendSignal({
+                    type: 'voice-offer',
+                    sender: myRole,
+                    targetUid: peerUid,
+                    sdp: session.pc.localDescription,
+                  })
+                }
+              } catch {
+                // ignore
+              } finally {
+                session.makingOffer = false
               }
-            } catch {
-              // ignore
-            } finally {
-              makingOfferRef.current = false
             }
           }
         }
@@ -442,17 +525,27 @@ export function useFriendVoiceChat({
 
           const raw = change.doc.data() as Record<string, unknown>
           const senderUid = String(raw.sender_uid ?? '')
-          const senderRole = raw.sender_role as 'host' | 'guest'
-          if (!senderUid || senderUid === uid || senderRole === myRole) continue
+          const targetUid = raw.target_uid ? String(raw.target_uid) : ''
+          if (!senderUid || senderUid === uid) continue
+          if (targetUid && targetUid !== uid) continue
 
           const msgType = String(raw.type ?? '')
 
           if (msgType === 'voice-presence') {
             const oppMic = Boolean(raw.isMicOn)
-            setIsOppMicOn(oppMic)
-            if (!oppMic) setIsOppSpeaking(false)
+            oppMicMapRef.current.set(senderUid, oppMic)
+            const anyOppOn = Array.from(oppMicMapRef.current.values()).some(Boolean)
+            setIsOppMicOn(anyOppOn)
+            if (!anyOppOn) setIsOppSpeaking(false)
+            createPeerSession(senderUid)
           } else if (msgType === 'voice-chunk') {
-            if (!p2pConnectedRef.current && typeof raw.data === 'string' && typeof raw.mime === 'string') {
+            const peerSession = currentPeers.get(senderUid)
+            if (
+              (!peerSession || !peerSession.connected) &&
+              typeof raw.data === 'string' &&
+              typeof raw.mime === 'string'
+            ) {
+              oppMicMapRef.current.set(senderUid, true)
               setIsOppMicOn(true)
               setIsOppSpeaking(true)
               if (oppSpeakTimeoutRef.current) {
@@ -460,7 +553,7 @@ export function useFriendVoiceChat({
               }
               oppSpeakTimeoutRef.current = window.setTimeout(() => {
                 setIsOppSpeaking(false)
-              }, 650)
+              }, 850)
 
               if (chunkQueueRef.current.length > 6) {
                 chunkQueueRef.current.shift()
@@ -469,21 +562,23 @@ export function useFriendVoiceChat({
               playNextIncomingChunk()
             }
           } else if (msgType === 'voice-offer' && raw.sdp) {
+            const session = createPeerSession(senderUid)
             try {
               const offerCollision =
-                makingOfferRef.current || pc.signalingState !== 'stable'
-              ignoreOfferRef.current = !polite && offerCollision
-              if (!ignoreOfferRef.current) {
-                await pc.setRemoteDescription(
+                session.makingOffer || session.pc.signalingState !== 'stable'
+              session.ignoreOffer = !session.polite && offerCollision
+              if (!session.ignoreOffer) {
+                await session.pc.setRemoteDescription(
                   new RTCSessionDescription(raw.sdp as RTCSessionDescriptionInit),
                 )
-                await flushCandidates(pc)
-                await pc.setLocalDescription()
-                if (pc.localDescription) {
+                await flushCandidates(session)
+                await session.pc.setLocalDescription()
+                if (session.pc.localDescription) {
                   sendSignal({
                     type: 'voice-answer',
                     sender: myRole,
-                    sdp: pc.localDescription,
+                    targetUid: senderUid,
+                    sdp: session.pc.localDescription,
                   })
                 }
               }
@@ -491,22 +586,26 @@ export function useFriendVoiceChat({
               // ignore SDP race
             }
           } else if (msgType === 'voice-answer' && raw.sdp) {
-            try {
-              await pc.setRemoteDescription(
-                new RTCSessionDescription(raw.sdp as RTCSessionDescriptionInit),
-              )
-              await flushCandidates(pc)
-            } catch {
-              // ignore duplicate answer
+            const session = currentPeers.get(senderUid)
+            if (session) {
+              try {
+                await session.pc.setRemoteDescription(
+                  new RTCSessionDescription(raw.sdp as RTCSessionDescriptionInit),
+                )
+                await flushCandidates(session)
+              } catch {
+                // ignore duplicate answer
+              }
             }
           } else if (msgType === 'voice-ice' && raw.candidate) {
-            if (!ignoreOfferRef.current) {
+            const session = createPeerSession(senderUid)
+            if (!session.ignoreOffer) {
               const cand = raw.candidate as RTCIceCandidateInit
-              if (!pc.remoteDescription) {
-                pendingCandidatesRef.current.push(cand)
+              if (!session.pc.remoteDescription) {
+                session.pendingCandidates.push(cand)
               } else {
                 try {
-                  await pc.addIceCandidate(new RTCIceCandidate(cand))
+                  await session.pc.addIceCandidate(new RTCIceCandidate(cand))
                 } catch {
                   // ignore stale ICE
                 }
@@ -514,9 +613,11 @@ export function useFriendVoiceChat({
             }
           }
 
-          void deleteDoc(
-            doc(db, 'game_rooms', roomId, 'voice_signals', docId),
-          ).catch(() => {})
+          if (targetUid === uid || currentPeers.size <= 1) {
+            void deleteDoc(
+              doc(db, 'game_rooms', roomId, 'voice_signals', docId),
+            ).catch(() => {})
+          }
         }
       },
       (err) => {
@@ -530,20 +631,27 @@ export function useFriendVoiceChat({
       if (oppSpeakTimeoutRef.current) {
         window.clearTimeout(oppSpeakTimeoutRef.current)
       }
-      try {
-        pc.close()
-      } catch {
-        // ignore
+      for (const session of currentPeers.values()) {
+        try {
+          session.pc.close()
+        } catch {
+          // ignore
+        }
+        if (session.audioEl) {
+          session.audioEl.srcObject = null
+          session.audioEl = null
+        }
       }
-      pcRef.current = null
-      senderRef.current = null
-      p2pConnectedRef.current = false
+      currentPeers.clear()
       unsubscribe()
     }
   }, [
+    allPeersConnected,
     enabled,
     flushCandidates,
     myRole,
+    myUserId,
+    participantKey,
     playNextIncomingChunk,
     roomId,
     sendSignal,
@@ -551,7 +659,6 @@ export function useFriendVoiceChat({
     stopRelayRecorder,
   ])
 
-  // Komponent bağlananda mikrofonu tam söndür
   useEffect(() => {
     return () => {
       stopRelayRecorder()
@@ -611,8 +718,12 @@ export function useFriendVoiceChat({
         startLocalMeter(stream)
 
         const audioTrack = stream.getAudioTracks()[0]
-        if (audioTrack && senderRef.current) {
-          await senderRef.current.replaceTrack(audioTrack)
+        if (audioTrack) {
+          for (const session of peersRef.current.values()) {
+            if (session.sender) {
+              await session.sender.replaceTrack(audioTrack).catch(() => {})
+            }
+          }
         }
       }
 
@@ -624,20 +735,21 @@ export function useFriendVoiceChat({
       setIsMicOn(true)
       sendSignal({ type: 'voice-presence', sender: myRole, isMicOn: true })
 
-      if (!p2pConnectedRef.current) {
+      if (!allPeersConnected() && peersRef.current.size > 0) {
         if (fallbackTimerRef.current) {
           window.clearTimeout(fallbackTimerRef.current)
         }
         fallbackTimerRef.current = window.setTimeout(() => {
-          if (isMicOnRef.current && !p2pConnectedRef.current) {
+          if (isMicOnRef.current && !allPeersConnected() && peersRef.current.size > 0) {
             startRelayRecorder()
           }
-        }, 3500)
+        }, 4000)
       }
     } catch {
       setVoiceError('Mikrofon icazəsi verilmədi.')
     }
   }, [
+    allPeersConnected,
     enabled,
     myRole,
     sendSignal,

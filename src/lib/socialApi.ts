@@ -113,16 +113,38 @@ export async function searchPlayersByUsername(
 
   const path = 'profiles'
   try {
-    const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
-    const snap = await getDocs(q)
-    return snap.docs
-      .map((d) => mapProfileRow(d.id, d.data() as Record<string, unknown>))
-      .filter(
-        (p) =>
+    const byId = new Map<string, PublicPlayerProfile>()
+
+    const prefixQ = query(
+      collection(db, path),
+      where('usernameLower', '>=', trimmed),
+      where('usernameLower', '<=', `${trimmed}\uf8ff`),
+      limit(25),
+    )
+    const prefixSnap = await getDocs(prefixQ)
+    for (const d of prefixSnap.docs) {
+      const p = mapProfileRow(d.id, d.data() as Record<string, unknown>)
+      if (p.id !== excludeUserId) {
+        byId.set(p.id, p)
+      }
+    }
+
+    if (byId.size < 10) {
+      const topQ = query(collection(db, path), orderBy('rating', 'desc'), limit(80))
+      const topSnap = await getDocs(topQ)
+      for (const d of topSnap.docs) {
+        const p = mapProfileRow(d.id, d.data() as Record<string, unknown>)
+        if (
           p.id !== excludeUserId &&
-          p.username.toLowerCase().includes(trimmed),
-      )
-      .slice(0, 15)
+          !byId.has(p.id) &&
+          p.username.toLowerCase().includes(trimmed)
+        ) {
+          byId.set(p.id, p)
+        }
+      }
+    }
+
+    return Array.from(byId.values()).slice(0, 15)
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path)
   }

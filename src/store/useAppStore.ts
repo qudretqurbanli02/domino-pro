@@ -39,6 +39,7 @@ import {
   tsToIso,
 } from '../lib/firebase'
 import { updateExtraPlayerStats } from '../utils/playerRanks'
+import { isAdminUser } from '../utils/adminAuth'
 import type {
   AvatarPresetId,
   ProfileFrameId,
@@ -202,29 +203,17 @@ function buildDefaultQuests(): QuestProgressItem[] {
   ]
 }
 
-function createInitialEconomy(): EconomyState {
-  return {
-    coins: 150,
-    doubleCoinsActive: false,
-    spinTickets: 0,
-    lastFreeSpinAt: 0,
-    lastFreeChestAt: 0,
-    dailyStreakDay: 1,
-    lastDailyClaimDate: '',
-    dailyDateKey: getTodayDateKey(),
-    weeklyKey: getCurrentWeekKey(),
-    dailyBonusClaimed: false,
-    dailyVariantsPlayed: [],
-    weeklyVariantsWon: [],
-    quests: hydrateTaskList(buildDefaultQuests()),
-    unlockedTables: [],
-    unlockedTiles: [],
-    unlockedCosmetics: [],
+function hasEconomyStorage(userId?: string): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(`domino_economy_v1_${userId || 'guest'}`) !== null
+  } catch {
+    return false
   }
 }
 
 function loadEconomyStorage(userId?: string): EconomyState {
-  const base = createInitialEconomy()
+  const base = createInitialEconomy(userId)
   if (typeof window === 'undefined') return base
   const key = `domino_economy_v1_${userId || 'guest'}`
   try {
@@ -272,6 +261,27 @@ function saveEconomyStorage(econ: EconomyState, userId?: string): void {
     window.localStorage.setItem(key, JSON.stringify(econ))
   } catch {
     // ignore storage quota error
+  }
+}
+
+function createInitialEconomy(userId?: string): EconomyState {
+  return {
+    coins: 150,
+    doubleCoinsActive: false,
+    spinTickets: 0,
+    lastFreeSpinAt: 0,
+    lastFreeChestAt: 0,
+    dailyStreakDay: 1,
+    lastDailyClaimDate: '',
+    dailyDateKey: getTodayDateKey(),
+    weeklyKey: getCurrentWeekKey(),
+    dailyBonusClaimed: false,
+    dailyVariantsPlayed: [],
+    weeklyVariantsWon: [],
+    quests: hydrateTaskList(buildDefaultQuests(), userId),
+    unlockedTables: [],
+    unlockedTiles: [],
+    unlockedCosmetics: [],
   }
 }
 
@@ -429,16 +439,67 @@ async function syncPrivateUserRecord(userId: string, email?: string | null) {
   }
 }
 
-async function syncProfileCoinsSafe(userId: string, coins: number) {
-  if (!isFirebaseConfigured || !auth.currentUser?.emailVerified) return
-  const safeCoins = Math.max(0, Math.min(100000000, Math.round(coins)))
+interface CloudEconomySync {
+  doubleCoinsActive?: boolean
+  spinTickets?: number
+  lastFreeSpinAt?: number
+  lastFreeChestAt?: number
+  dailyStreakDay?: number
+  lastDailyClaimDate?: string
+  dailyDateKey?: string
+  weeklyKey?: string
+  dailyBonusClaimed?: boolean
+  dailyVariantsPlayed?: string[]
+  weeklyVariantsWon?: string[]
+  quests?: Array<{ id: string; progress: number; claimed: boolean }>
+}
+
+function buildCloudEconomyPayload(econ: EconomyState): {
+  coins: number
+  unlocked_cosmetics: string[]
+  unlocked_tables: string[]
+  unlocked_tiles: string[]
+  economy_sync: CloudEconomySync
+} {
+  return {
+    coins: Math.max(0, Math.min(100000000, Math.round(econ.coins))),
+    unlocked_cosmetics: econ.unlockedCosmetics.slice(0, 100),
+    unlocked_tables: econ.unlockedTables.slice(0, 50),
+    unlocked_tiles: econ.unlockedTiles.slice(0, 50),
+    economy_sync: {
+      doubleCoinsActive: Boolean(econ.doubleCoinsActive),
+      spinTickets: Math.max(0, Math.round(econ.spinTickets)),
+      lastFreeSpinAt: Number(econ.lastFreeSpinAt) || 0,
+      lastFreeChestAt: Number(econ.lastFreeChestAt) || 0,
+      dailyStreakDay: Math.max(1, Math.min(7, Number(econ.dailyStreakDay) || 1)),
+      lastDailyClaimDate: String(econ.lastDailyClaimDate || ''),
+      dailyDateKey: econ.dailyDateKey,
+      weeklyKey: econ.weeklyKey,
+      dailyBonusClaimed: Boolean(econ.dailyBonusClaimed),
+      dailyVariantsPlayed: Array.isArray(econ.dailyVariantsPlayed)
+        ? econ.dailyVariantsPlayed.slice(0, 20)
+        : [],
+      weeklyVariantsWon: Array.isArray(econ.weeklyVariantsWon)
+        ? econ.weeklyVariantsWon.slice(0, 20)
+        : [],
+      quests: econ.quests.map((q) => ({
+        id: q.id,
+        progress: Math.max(0, Math.round(q.progress)),
+        claimed: Boolean(q.claimed),
+      })),
+    },
+  }
+}
+
+async function syncEconomyToCloud(userId: string | undefined, isGuest: boolean | undefined, econ: EconomyState) {
+  if (!isFirebaseConfigured || !userId || isGuest || !auth.currentUser?.emailVerified) return
   try {
     await updateDoc(doc(db, 'profiles', userId), {
-      coins: safeCoins,
+      ...buildCloudEconomyPayload(econ),
       updated_at: serverTimestamp(),
     })
   } catch (err) {
-    console.warn('syncProfileCoinsSafe warning:', err)
+    console.warn('syncEconomyToCloud warning:', err)
   }
 }
 
@@ -497,8 +558,122 @@ interface FirestoreProfileRecord {
   avatar_url?: string | null
   frame_id?: string
   unlocked_cosmetics?: string[]
+  unlocked_tables?: string[]
+  unlocked_tiles?: string[]
+  economy_sync?: CloudEconomySync | null
   language?: LanguageCode
   last_seen_at?: string | null
+}
+
+function hydrateEconomyFromCloud(
+  userId: string,
+  localEcon: EconomyState,
+  profile: FirestoreProfileRecord | null,
+): EconomyState {
+  if (!profile) return localEcon
+  const today = getTodayDateKey()
+  const week = getCurrentWeekKey()
+  const hadLocal = hasEconomyStorage(userId)
+
+  const dbCosmetics = Array.isArray(profile.unlocked_cosmetics)
+    ? profile.unlocked_cosmetics.map(String)
+    : []
+  const dbTables = Array.isArray(profile.unlocked_tables)
+    ? profile.unlocked_tables.map(String)
+    : []
+  const dbTiles = Array.isArray(profile.unlocked_tiles)
+    ? profile.unlocked_tiles.map(String)
+    : []
+
+  const cloudSync = profile.economy_sync
+  const mergedCoins =
+    typeof profile.coins === 'number'
+      ? cloudSync || !hadLocal
+        ? profile.coins
+        : Math.max(localEcon.coins, profile.coins)
+      : localEcon.coins
+
+  const defaultQuests = buildDefaultQuests()
+  const cloudQuests = Array.isArray(cloudSync?.quests) ? cloudSync.quests : []
+  const cloudDailyMatches = cloudSync?.dailyDateKey === today
+  const cloudWeeklyMatches = cloudSync?.weeklyKey === week
+
+  const mergedQuests = defaultQuests.map((dq) => {
+    const localQ = localEcon.quests.find((q) => q.id === dq.id)
+    const cloudQ = cloudQuests.find((q) => q.id === dq.id)
+    if (dq.period === 'daily') {
+      const cProg = cloudDailyMatches && cloudQ ? cloudQ.progress : 0
+      const cClaim = cloudDailyMatches && cloudQ ? Boolean(cloudQ.claimed) : false
+      const lProg = localEcon.dailyDateKey === today && localQ ? localQ.progress : 0
+      const lClaim = localEcon.dailyDateKey === today && localQ ? Boolean(localQ.claimed) : false
+      return {
+        ...dq,
+        progress: Math.min(dq.target, Math.max(cProg, lProg)),
+        claimed: cClaim || lClaim,
+      }
+    }
+    const cProg = cloudWeeklyMatches && cloudQ ? cloudQ.progress : 0
+    const cClaim = cloudWeeklyMatches && cloudQ ? Boolean(cloudQ.claimed) : false
+    const lProg = localEcon.weeklyKey === week && localQ ? localQ.progress : 0
+    const lClaim = localEcon.weeklyKey === week && localQ ? Boolean(localQ.claimed) : false
+    return {
+      ...dq,
+      progress: Math.min(dq.target, Math.max(cProg, lProg)),
+      claimed: cClaim || lClaim,
+    }
+  })
+
+  const dailyVariants = Array.from(
+    new Set([
+      ...(localEcon.dailyDateKey === today ? localEcon.dailyVariantsPlayed : []),
+      ...(cloudDailyMatches && Array.isArray(cloudSync?.dailyVariantsPlayed)
+        ? cloudSync.dailyVariantsPlayed.map(String)
+        : []),
+    ]),
+  )
+  const weeklyVariants = Array.from(
+    new Set([
+      ...(localEcon.weeklyKey === week ? localEcon.weeklyVariantsWon : []),
+      ...(cloudWeeklyMatches && Array.isArray(cloudSync?.weeklyVariantsWon)
+        ? cloudSync.weeklyVariantsWon.map(String)
+        : []),
+    ]),
+  )
+
+  const lastDailyClaimDate =
+    cloudSync?.lastDailyClaimDate === today || localEcon.lastDailyClaimDate === today
+      ? today
+      : cloudSync?.lastDailyClaimDate || localEcon.lastDailyClaimDate || ''
+
+  return {
+    ...localEcon,
+    coins: mergedCoins,
+    doubleCoinsActive:
+      typeof cloudSync?.doubleCoinsActive === 'boolean'
+        ? cloudSync.doubleCoinsActive
+        : localEcon.doubleCoinsActive,
+    spinTickets:
+      typeof cloudSync?.spinTickets === 'number'
+        ? cloudSync.spinTickets
+        : localEcon.spinTickets,
+    lastFreeSpinAt: Math.max(Number(cloudSync?.lastFreeSpinAt) || 0, localEcon.lastFreeSpinAt),
+    lastFreeChestAt: Math.max(Number(cloudSync?.lastFreeChestAt) || 0, localEcon.lastFreeChestAt),
+    dailyStreakDay:
+      typeof cloudSync?.dailyStreakDay === 'number'
+        ? Math.max(1, Math.min(7, cloudSync.dailyStreakDay))
+        : localEcon.dailyStreakDay,
+    lastDailyClaimDate,
+    dailyDateKey: today,
+    weeklyKey: week,
+    dailyBonusClaimed:
+      (cloudDailyMatches && Boolean(cloudSync?.dailyBonusClaimed)) || localEcon.dailyBonusClaimed,
+    dailyVariantsPlayed: dailyVariants,
+    weeklyVariantsWon: weeklyVariants,
+    quests: mergedQuests,
+    unlockedCosmetics: Array.from(new Set([...localEcon.unlockedCosmetics, ...dbCosmetics])),
+    unlockedTables: Array.from(new Set([...localEcon.unlockedTables, ...dbTables])),
+    unlockedTiles: Array.from(new Set([...localEcon.unlockedTiles, ...dbTiles])),
+  }
 }
 
 async function loadOrCreateProfile(
@@ -542,6 +717,16 @@ async function loadOrCreateProfile(
       unlocked_cosmetics: Array.isArray(raw.unlocked_cosmetics)
         ? raw.unlocked_cosmetics.map(String)
         : [],
+      unlocked_tables: Array.isArray(raw.unlocked_tables)
+        ? raw.unlocked_tables.map(String)
+        : [],
+      unlocked_tiles: Array.isArray(raw.unlocked_tiles)
+        ? raw.unlocked_tiles.map(String)
+        : [],
+      economy_sync:
+        raw.economy_sync && typeof raw.economy_sync === 'object'
+          ? (raw.economy_sync as CloudEconomySync)
+          : null,
       language:
         raw.language === 'az' || raw.language === 'en' || raw.language === 'ru' || raw.language === 'tr'
           ? raw.language
@@ -572,6 +757,8 @@ async function loadOrCreateProfile(
     avatar_url: null,
     frame_id: 'frame-starter',
     unlocked_cosmetics: [] as string[],
+    unlocked_tables: [] as string[],
+    unlocked_tiles: [] as string[],
     language: initialPrefs?.language ?? 'az',
     last_seen_at: nowIso,
     updated_at: serverTimestamp(),
@@ -600,6 +787,9 @@ async function loadOrCreateProfile(
     avatar_url: null,
     frame_id: 'frame-starter',
     unlocked_cosmetics: [],
+    unlocked_tables: [],
+    unlocked_tiles: [],
+    economy_sync: null,
     language: newProfileData.language,
     last_seen_at: nowIso,
   }
@@ -804,13 +994,10 @@ export function formatLeaderboardName(rawName: string, isAdminViewer: boolean): 
   return clean.slice(0, 2) + '***' + clean.slice(-1)
 }
 
-const STRICT_ADMIN_EMAIL = 'qudretqurbanli02@gmail.com'
-
 function isStrictAdminAccount(
   user: { email?: string; isGuest?: boolean } | null | undefined,
 ): boolean {
-  if (!user || user.isGuest || !user.email) return false
-  return user.email.trim().toLowerCase() === STRICT_ADMIN_EMAIL
+  return isAdminUser(user)
 }
 
 function saveAdminSessionFlag(active: boolean) {
@@ -844,8 +1031,14 @@ function saveAdminPrivilegesStorage(privs: AdminPrivileges) {
   } catch {}
 }
 
+function getStorageScopeId(explicitUserId?: string): string {
+  if (explicitUserId) return explicitUserId
+  if (auth.currentUser?.uid) return auth.currentUser.uid
+  const guest = readGuestUserStorage()
+  return guest?.id || 'guest'
+}
 
-const TASK_PERSIST_STORAGE_KEY = 'domino_pro_tasks_persist_v1'
+const TASK_PERSIST_STORAGE_KEY = 'domino_pro_tasks_persist_v2'
 
 export interface PersistedTaskRecord {
   dateKey: string
@@ -862,10 +1055,11 @@ function getTodayTaskDateKey(): string {
   return `${y}-${m}-${d}`
 }
 
-export function loadPersistedTasks(): PersistedTaskRecord {
+export function loadPersistedTasks(userId?: string): PersistedTaskRecord {
   const today = getTodayTaskDateKey()
+  const storageKey = `${TASK_PERSIST_STORAGE_KEY}_${getStorageScopeId(userId)}`
   try {
-    const raw = window.localStorage.getItem(TASK_PERSIST_STORAGE_KEY)
+    const raw = window.localStorage.getItem(storageKey)
     if (!raw) {
       return { dateKey: today, claimedIds: [], completedIds: [], progressMap: {} }
     }
@@ -877,7 +1071,7 @@ export function loadPersistedTasks(): PersistedTaskRecord {
         completedIds: [],
         progressMap: {},
       }
-      window.localStorage.setItem(TASK_PERSIST_STORAGE_KEY, JSON.stringify(fresh))
+      window.localStorage.setItem(storageKey, JSON.stringify(fresh))
       return fresh
     }
     return {
@@ -894,8 +1088,12 @@ export function loadPersistedTasks(): PersistedTaskRecord {
   }
 }
 
-export function savePersistedTasks(patch: Partial<PersistedTaskRecord>): PersistedTaskRecord {
-  const current = loadPersistedTasks()
+export function savePersistedTasks(
+  patch: Partial<PersistedTaskRecord>,
+  userId?: string,
+): PersistedTaskRecord {
+  const storageKey = `${TASK_PERSIST_STORAGE_KEY}_${getStorageScopeId(userId)}`
+  const current = loadPersistedTasks(userId)
   const next: PersistedTaskRecord = {
     dateKey: getTodayTaskDateKey(),
     claimedIds: patch.claimedIds
@@ -909,13 +1107,16 @@ export function savePersistedTasks(patch: Partial<PersistedTaskRecord>): Persist
       : current.progressMap,
   }
   try {
-    window.localStorage.setItem(TASK_PERSIST_STORAGE_KEY, JSON.stringify(next))
+    window.localStorage.setItem(storageKey, JSON.stringify(next))
   } catch {}
   return next
 }
 
-export function hydrateTaskList<T extends { id: string | number }>(list: T[]): T[] {
-  const saved = loadPersistedTasks()
+export function hydrateTaskList<T extends { id: string | number }>(
+  list: T[],
+  userId?: string,
+): T[] {
+  const saved = loadPersistedTasks(userId)
   const claimedSet = new Set(saved.claimedIds)
   const completedSet = new Set(saved.completedIds)
   return list.map((item) => {
@@ -943,7 +1144,10 @@ export function hydrateTaskList<T extends { id: string | number }>(list: T[]): T
   })
 }
 
-export function persistTaskListSnapshot<T extends { id: string | number }>(list: T[]): void {
+export function persistTaskListSnapshot<T extends { id: string | number }>(
+  list: T[],
+  userId?: string,
+): void {
   const claimedIds: string[] = []
   const completedIds: string[] = []
   const progressMap: Record<string, number> = {}
@@ -961,12 +1165,10 @@ export function persistTaskListSnapshot<T extends { id: string | number }>(list:
       progressMap[id] = rec.progress
     }
   }
-  savePersistedTasks({ claimedIds, completedIds, progressMap })
+  savePersistedTasks({ claimedIds, completedIds, progressMap }, userId)
 }
 
-
-const DOMINO_FULL_PROGRESS_KEY = 'domino_pro_full_progress_v3'
-const DOMINO_COMPONENT_KV_KEY = 'domino_pro_component_kv_v3'
+const DOMINO_COMPONENT_KV_KEY = 'domino_pro_component_kv_v4'
 
 export function getLocalCalendarDateKey(): string {
   const now = new Date()
@@ -976,9 +1178,9 @@ export function getLocalCalendarDateKey(): string {
   return `${y}-${m}-${d}`
 }
 
-function readComponentKv(): Record<string, unknown> {
+function readComponentKv(userId?: string): Record<string, unknown> {
   try {
-    const raw = window.localStorage.getItem(DOMINO_COMPONENT_KV_KEY)
+    const raw = window.localStorage.getItem(`${DOMINO_COMPONENT_KV_KEY}_${getStorageScopeId(userId)}`)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
@@ -996,40 +1198,15 @@ export function loadPersistedComponentState<T>(key: string, fallback: T): T {
 
 export function savePersistedComponentState<T>(key: string, value: T): void {
   try {
+    const storageKey = `${DOMINO_COMPONENT_KV_KEY}_${getStorageScopeId()}`
     const store = readComponentKv()
     store[key] = value
-    window.localStorage.setItem(DOMINO_COMPONENT_KV_KEY, JSON.stringify(store))
+    window.localStorage.setItem(storageKey, JSON.stringify(store))
   } catch {}
 }
 
-function loadFullProgressSnapshot(): Record<string, unknown> | null {
-  try {
-    const raw = window.localStorage.getItem(DOMINO_FULL_PROGRESS_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
-  } catch {
-    return null
-  }
-}
-
-function saveFullProgressSnapshot(state: unknown): void {
-  try {
-    const s = state as Record<string, unknown>
-    if (!s || typeof s !== 'object') return
-    const snapshot: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(s)) {
-      if (typeof v === 'function') continue
-      if (k === 'screen' || k === 'activeModal' || k === 'toast') continue
-      snapshot[k] = v
-    }
-    window.localStorage.setItem(DOMINO_FULL_PROGRESS_KEY, JSON.stringify(snapshot))
-  } catch {}
-}
-
-
-const CHECKIN_LOCK_DATE_KEY = 'domino_pro_checkin_lock_date_v4'
-const CHECKIN_LOCK_DAY_KEY = 'domino_pro_checkin_lock_day_v4'
+const CHECKIN_LOCK_DATE_KEY = 'domino_pro_checkin_lock_date_v5'
+const CHECKIN_LOCK_DAY_KEY = 'domino_pro_checkin_lock_day_v5'
 
 export function getCheckInDateKey(): string {
   const now = new Date()
@@ -1041,7 +1218,9 @@ export function getCheckInDateKey(): string {
 
 export function isDailyCheckInClaimedToday(): boolean {
   try {
-    return window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === getCheckInDateKey()
+    const today = getCheckInDateKey()
+    if (useAppStore.getState().economy.lastDailyClaimDate === today) return true
+    return window.localStorage.getItem(`${CHECKIN_LOCK_DATE_KEY}_${getStorageScopeId()}`) === today
   } catch {
     return false
   }
@@ -1049,13 +1228,14 @@ export function isDailyCheckInClaimedToday(): boolean {
 
 export function tryAcquireDailyCheckInLock(dayNumber?: number): boolean {
   const today = getCheckInDateKey()
+  const scope = getStorageScopeId()
   try {
-    if (window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === today) {
+    if (window.localStorage.getItem(`${CHECKIN_LOCK_DATE_KEY}_${scope}`) === today) {
       return false
     }
-    window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, today)
+    window.localStorage.setItem(`${CHECKIN_LOCK_DATE_KEY}_${scope}`, today)
     if (typeof dayNumber === 'number' && !Number.isNaN(dayNumber) && dayNumber >= 1) {
-      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, String(Math.min(7, Math.round(dayNumber))))
+      window.localStorage.setItem(`${CHECKIN_LOCK_DAY_KEY}_${scope}`, String(Math.min(7, Math.round(dayNumber))))
     }
     return true
   } catch {
@@ -1065,43 +1245,17 @@ export function tryAcquireDailyCheckInLock(dayNumber?: number): boolean {
 
 export function getLockedCheckInDisplayDay(fallbackDay: number): number {
   const safeFallback = Number.isNaN(fallbackDay) ? 1 : Math.max(1, Math.min(7, Math.round(fallbackDay)))
+  const scope = getStorageScopeId()
   try {
-    if (window.localStorage.getItem(CHECKIN_LOCK_DATE_KEY) === getCheckInDateKey()) {
-      const savedDay = Number(window.localStorage.getItem(CHECKIN_LOCK_DAY_KEY))
+    if (window.localStorage.getItem(`${CHECKIN_LOCK_DATE_KEY}_${scope}`) === getCheckInDateKey()) {
+      const savedDay = Number(window.localStorage.getItem(`${CHECKIN_LOCK_DAY_KEY}_${scope}`))
       if (!Number.isNaN(savedDay) && savedDay >= 1 && savedDay <= 7) {
         return savedDay
       }
-      return Math.max(1, Math.min(7, safeFallback - 1))
     }
   } catch {}
-  return safeFallback
+  return Math.max(1, Math.min(7, safeFallback > 1 ? safeFallback - 1 : 7))
 }
-
-// Repair accidental same-day double-claim ([1, 2]) if saved in localStorage earlier today
-try {
-  const _todayKey = getCheckInDateKey()
-  for (const _kvKey of ['domino_pro_component_kv_v3', 'domino_pro_component_kv_v4']) {
-    const _rawKv = window.localStorage.getItem(_kvKey)
-    if (!_rawKv) continue
-    const _kv = JSON.parse(_rawKv) as Record<string, unknown>
-    let _dirty = false
-    for (const [_k, _v] of Object.entries(_kv)) {
-      if (Array.isArray(_v) && _v.length === 2 && _v[0] === 1 && _v[1] === 2) {
-        _kv[_k] = [1]
-        _dirty = true
-      }
-      if (typeof _v === 'number' && _v === 2 && /(loginDay|streakDay|checkInDay|currentDay)/i.test(_k)) {
-        _kv[_k] = 1
-        _dirty = true
-      }
-    }
-    if (_dirty) {
-      window.localStorage.setItem(_kvKey, JSON.stringify(_kv))
-      window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, _todayKey)
-      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, '1')
-    }
-  }
-} catch {}
 
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
@@ -1125,9 +1279,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nextCoins = Math.max(0, Math.round(state.economy.coins + delta))
       const nextEcon = { ...state.economy, coins: nextCoins }
       saveEconomyStorage(nextEcon, state.user?.id)
-      if (state.user?.id && !state.user.isGuest) {
-        void syncProfileCoinsSafe(state.user.id, nextCoins)
-      }
+      void syncEconomyToCloud(state.user?.id, state.user?.isGuest, nextEcon)
       return { economy: nextEcon }
     }),
   adminSetCoins: (amount) =>
@@ -1136,9 +1288,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nextCoins = Math.max(0, Math.round(amount))
       const nextEcon = { ...state.economy, coins: nextCoins }
       saveEconomyStorage(nextEcon, state.user?.id)
-      if (state.user?.id && !state.user.isGuest) {
-        void syncProfileCoinsSafe(state.user.id, nextCoins)
-      }
+      void syncEconomyToCloud(state.user?.id, state.user?.isGuest, nextEcon)
       return { economy: nextEcon }
     }),
   adminAdjustRating: (delta) =>
@@ -1200,6 +1350,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ),
       }
       saveEconomyStorage(nextEcon, state.user?.id)
+      void syncEconomyToCloud(state.user?.id, state.user?.isGuest, nextEcon)
       return { economy: nextEcon }
     }),
   adminResetStats: () =>
@@ -1246,18 +1397,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       dailyStreakDay: nextDay,
       lastDailyClaimDate: today,
     }
+    const currentUser = get().user
+    const scope = getStorageScopeId(currentUser?.id)
     try {
-      window.localStorage.setItem(CHECKIN_LOCK_DATE_KEY, getCheckInDateKey())
-      window.localStorage.setItem(CHECKIN_LOCK_DAY_KEY, String(claimedDay))
+      window.localStorage.setItem(`${CHECKIN_LOCK_DATE_KEY}_${scope}`, getCheckInDateKey())
+      window.localStorage.setItem(`${CHECKIN_LOCK_DAY_KEY}_${scope}`, String(claimedDay))
     } catch {
       // ignore storage errors
     }
-    const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return { ok: true, reward, day: claimedDay }
   },
 
@@ -1276,9 +1426,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return { ok: true, reward }
   },
 
@@ -1298,11 +1446,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
-    persistTaskListSnapshot(nextQuests)
+    persistTaskListSnapshot(nextQuests, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return { ok: true, reward: targetQuest.rewardCoins }
   },
 
@@ -1325,9 +1471,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return { ok: true, reward }
   },
 
@@ -1370,9 +1514,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return {
       ok: true,
       sectorIndex: chosenIdx,
@@ -1402,9 +1544,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser?.id && !currentUser.isGuest) {
-      void syncProfileCoinsSafe(currentUser.id, nextEcon.coins)
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return { ok: true }
   },
   screen: 'splash',
@@ -1449,6 +1589,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
               set({
                 user: savedGuest,
+                economy: loadEconomyStorage(savedGuest?.id),
                 activeRoomId: restoredRoomId,
                 dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
                 botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
@@ -1465,31 +1606,20 @@ export const useAppStore = create<AppState>((set, get) => ({
             return
           }
 
+          const localEcon = loadEconomyStorage(fbUser.uid)
           const profile = await loadOrCreateProfile(fbUser, fbUser.displayName ?? undefined, {
             tileTheme: get().tileTheme,
             tableTheme: get().tableTheme,
             language: get().language,
-            coins: loadEconomyStorage(fbUser.uid).coins,
+            coins: localEcon.coins,
           })
 
           const savedLang = (profile?.language as LanguageCode) || get().language
-          const localEcon = loadEconomyStorage(fbUser.uid)
-          const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
-            ? profile.unlocked_cosmetics.map(String)
-            : []
-          const mergedCosmetics = Array.from(
-            new Set([...localEcon.unlockedCosmetics, ...dbCosmetics]),
-          )
-          const mergedCoins =
-            typeof profile?.coins === 'number'
-              ? Math.max(localEcon.coins, profile.coins)
-              : localEcon.coins
-          const mergedEconomy: EconomyState = {
-            ...localEcon,
-            coins: mergedCoins,
-            unlockedCosmetics: mergedCosmetics,
-          }
+          const mergedEconomy = hydrateEconomyFromCloud(fbUser.uid, localEcon, profile)
           saveEconomyStorage(mergedEconomy, fbUser.uid)
+          if (profile && !profile.economy_sync) {
+            void syncEconomyToCloud(fbUser.uid, false, mergedEconomy)
+          }
           void i18n.changeLanguage(savedLang)
 
           const restoredRoomId = await checkRestorableRoomId(fbUser.uid)
@@ -1607,12 +1737,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const currentUser = get().user
     saveEconomyStorage(nextEcon, currentUser?.id)
     set({ economy: nextEcon })
-    if (currentUser && !currentUser.isGuest && currentUser.id) {
-      void syncProfileFields(currentUser.id, {
-        unlocked_cosmetics: nextUnlocked.slice(0, 100),
-        coins: nextEcon.coins,
-      })
-    }
+    void syncEconomyToCloud(currentUser?.id, currentUser?.isGuest, nextEcon)
     return true
   },
 
@@ -1653,20 +1778,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       const savedLang = (profile?.language as LanguageCode) || get().language
       void i18n.changeLanguage(savedLang)
-      const dbCosmetics = Array.isArray(profile?.unlocked_cosmetics)
-        ? profile.unlocked_cosmetics.map(String)
-        : []
-      const loginEcon: EconomyState = {
-        ...localLoginEcon,
-        coins:
-          typeof profile?.coins === 'number'
-            ? Math.max(localLoginEcon.coins, profile.coins)
-            : localLoginEcon.coins,
-        unlockedCosmetics: Array.from(
-          new Set([...localLoginEcon.unlockedCosmetics, ...dbCosmetics]),
-        ),
-      }
+      const loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
       saveEconomyStorage(loginEcon, fbUser.uid)
+      if (profile && !profile.economy_sync) {
+        void syncEconomyToCloud(fbUser.uid, false, loginEcon)
+      }
       saveGuestUserStorage(null)
 
       set({
@@ -1739,20 +1855,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       const savedLang = (profile?.language as LanguageCode) || get().language
       void i18n.changeLanguage(savedLang)
-      const dbLoginCosmetics = Array.isArray(profile?.unlocked_cosmetics)
-        ? profile.unlocked_cosmetics.map(String)
-        : []
-      const loginEcon: EconomyState = {
-        ...localLoginEcon,
-        coins:
-          typeof profile?.coins === 'number'
-            ? Math.max(localLoginEcon.coins, profile.coins)
-            : localLoginEcon.coins,
-        unlockedCosmetics: Array.from(
-          new Set([...localLoginEcon.unlockedCosmetics, ...dbLoginCosmetics]),
-        ),
-      }
+      const loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
       saveEconomyStorage(loginEcon, fbUser.uid)
+      if (profile && !profile.economy_sync) {
+        void syncEconomyToCloud(fbUser.uid, false, loginEcon)
+      }
       saveGuestUserStorage(null)
 
       set({
@@ -1827,7 +1934,16 @@ export const useAppStore = create<AppState>((set, get) => ({
         coins: Math.max(guestCoins, loadEconomyStorage(fbUser.uid).coins),
       })
 
+      const regEcon = hydrateEconomyFromCloud(
+        fbUser.uid,
+        loadEconomyStorage(fbUser.uid),
+        profile,
+      )
+      saveEconomyStorage(regEcon, fbUser.uid)
+      saveGuestUserStorage(null)
+
       set({
+        economy: regEcon,
         user: {
           id: fbUser.uid,
           username: profile?.username ?? cleanUsername,
@@ -1891,7 +2007,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     clearBotMatchStorage()
     saveActiveRoomStorage(null)
     saveGuestUserStorage(null)
-    set({ user: null, activeRoomId: null, screen: 'auth' })
+    saveAdminSessionFlag(false)
+    set({
+      user: null,
+      isAdmin: false,
+      economy: createInitialEconomy(),
+      activeRoomId: null,
+      screen: 'auth',
+    })
   },
 
   setTileTheme: (tileTheme) => {
@@ -2107,43 +2230,36 @@ export const useAppStore = create<AppState>((set, get) => ({
     const current = get().user
     if (!current) return
 
-    const nextWins = won ? current.wins + 1 : current.wins
-    const nextLosses = !won ? current.losses + 1 : current.losses
-    const nextStreak = won ? current.streak + 1 : 0
     const activeScreen = get().screen
     const activeDiff = get().botDifficulty
     const activeVariant = get().dominoVariant
     const isOnline = activeScreen === 'online-game'
-    let winGain = 12
-    let lossPenalty = 14
 
-    if (!isOnline) {
-      if (activeDiff === 'easy') {
-        winGain = 2
-        lossPenalty = 16
-      } else if (activeDiff === 'medium') {
-        winGain = 4
-        lossPenalty = 13
-      } else if (activeDiff === 'hard') {
-        winGain = 7
-        lossPenalty = 11
-      } else {
-        winGain = 10
-        lossPenalty = 9
+    // Bot matches never inflate/modify ranked ELO, ranked wins/losses, or leaderboard rating.
+    let nextWins = current.wins
+    let nextLosses = current.losses
+    let nextStreak = current.streak
+    let nextRating = current.rating
+
+    if (isOnline) {
+      nextWins = won ? current.wins + 1 : current.wins
+      nextLosses = !won ? current.losses + 1 : current.losses
+      nextStreak = won ? current.streak + 1 : 0
+      let winGain = 12
+      let lossPenalty = 14
+
+      if (current.rating >= 2900) {
+        winGain = Math.max(1, winGain - 3)
+        lossPenalty += 4
+      } else if (current.rating >= 2300) {
+        winGain = Math.max(2, winGain - 2)
+        lossPenalty += 2
       }
-    }
 
-    if (current.rating >= 2900) {
-      winGain = Math.max(1, winGain - 3)
-      lossPenalty += 4
-    } else if (current.rating >= 2300) {
-      winGain = Math.max(2, winGain - 2)
-      lossPenalty += 2
+      nextRating = won
+        ? current.rating + winGain
+        : Math.max(800, current.rating - lossPenalty)
     }
-
-    const nextRating = won
-      ? current.rating + winGain
-      : Math.max(800, current.rating - lossPenalty)
 
     const updatedUser: UserProfile = {
       ...current,
@@ -2204,7 +2320,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (q.id === 'weekly-variants-3' && won) {
         return { ...q, progress: Math.min(q.target, nextWeeklyVariants.length) }
       }
-      if (q.id === 'weekly-streak-4') {
+      if (q.id === 'weekly-streak-4' && isOnline) {
         return { ...q, progress: Math.min(q.target, Math.max(q.progress, nextStreak)) }
       }
       return q
@@ -2237,101 +2353,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     saveEconomyStorage(nextEcon, current.id)
-    persistTaskListSnapshot(nextQuests)
+    persistTaskListSnapshot(nextQuests, current.id)
     set({ user: updatedUser, economy: nextEcon })
-    updateExtraPlayerStats(current.id ?? current.username, won, nextStreak)
+    if (isOnline) {
+      updateExtraPlayerStats(current.id ?? current.username, won, nextStreak)
+    }
 
     if (current.isGuest) {
       saveGuestUserStorage(updatedUser)
     } else if (current.id) {
-      await syncProfileFields(current.id, {
-        wins: nextWins,
-        losses: nextLosses,
-        streak: nextStreak,
-        rating: nextRating,
-        coins: nextEcon.coins,
-      })
+      const economyPayload = buildCloudEconomyPayload(nextEcon)
+      if (isOnline) {
+        await syncProfileFields(current.id, {
+          wins: nextWins,
+          losses: nextLosses,
+          streak: nextStreak,
+          rating: nextRating,
+          ...economyPayload,
+        })
+      } else {
+        void syncEconomyToCloud(current.id, false, nextEcon)
+      }
     }
   },
 }))
-useAppStore.subscribe((state) => {
-  const s = state as unknown as Record<string, unknown>
-  for (const k of ['tasks', 'dailyTasks', 'quests', 'missions']) {
-    if (Array.isArray(s[k])) {
-      persistTaskListSnapshot(s[k] as Array<{ id: string | number }>)
-    }
-  }
-  for (const k of ['claimedTaskIds', 'claimedTasks', 'claimedQuests']) {
-    if (Array.isArray(s[k])) {
-      savePersistedTasks({ claimedIds: (s[k] as unknown[]).map(String) })
-    }
-  }
-  for (const k of ['completedTaskIds', 'completedTasks', 'completedQuests']) {
-    if (Array.isArray(s[k])) {
-      savePersistedTasks({ completedIds: (s[k] as unknown[]).map(String) })
-    }
-  }
-})
-
-let _userHasInteractedAfterBoot = false
-if (typeof window !== 'undefined') {
-  const markInteracted = () => {
-    _userHasInteractedAfterBoot = true
-  }
-  window.addEventListener('pointerdown', markInteracted, { once: true, capture: true })
-  window.addEventListener('keydown', markInteracted, { once: true, capture: true })
-}
-
-function restoreFullStoreProgressOnBoot() {
-  const saved = loadFullProgressSnapshot()
-  if (!saved) return
-  const current = useAppStore.getState() as unknown as Record<string, unknown>
-  const patch: Record<string, unknown> = {}
-
-  if (saved.economy && typeof saved.economy === 'object' && current.economy && typeof current.economy === 'object') {
-    patch.economy = {
-      ...(current.economy as Record<string, unknown>),
-      ...(saved.economy as Record<string, unknown>),
-    }
-  }
-
-  for (const [k, v] of Object.entries(saved)) {
-    if (k === 'economy' || k === 'screen' || typeof current[k] === 'function') continue
-    if (/(task|quest|mission|daily|claim|reward|chest|wheel|spin|streak|login|checkIn|achiev|today|week|marathon)/i.test(k)) {
-      patch[k] = v
-    }
-  }
-
-  if (Object.keys(patch).length > 0) {
-    useAppStore.setState(patch as Partial<ReturnType<typeof useAppStore.getState>>)
-  }
-}
-
-restoreFullStoreProgressOnBoot()
-
-let _isRestoringBootGuard = false
-useAppStore.subscribe((state) => {
-  if (_isRestoringBootGuard) return
-  const saved = loadFullProgressSnapshot()
-  const currObj = state as unknown as Record<string, unknown>
-  const currEcon = currObj.economy as Record<string, unknown> | undefined
-  const savedEcon = saved?.economy as Record<string, unknown> | undefined
-
-  // Prevent initial mount / guest profile boot effect from overwriting saved coins (e.g. 210) back to default 150
-  if (
-    !_userHasInteractedAfterBoot &&
-    savedEcon &&
-    currEcon &&
-    typeof savedEcon.coins === 'number' &&
-    typeof currEcon.coins === 'number' &&
-    savedEcon.coins !== 150 &&
-    currEcon.coins === 150
-  ) {
-    _isRestoringBootGuard = true
-    restoreFullStoreProgressOnBoot()
-    _isRestoringBootGuard = false
-    return
-  }
-
-  saveFullProgressSnapshot(state)
-})

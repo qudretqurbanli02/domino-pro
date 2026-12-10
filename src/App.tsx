@@ -82,7 +82,8 @@ import { PlayerAvatar } from './components/PlayerAvatar'
 import { AvatarCustomizerModal } from './components/AvatarCustomizerModal'
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured, tsToIso } from './lib/firebase'
-import { AdminPanel, isAdminUser } from './components/AdminPanel'
+import { AdminPanel } from './components/AdminPanel'
+import { isAdminUser } from './utils/adminAuth'
 import {
   acceptFriendRequest,
   fetchLeaderboard,
@@ -332,12 +333,17 @@ export function App() {
     return null
   })
 
+  const consumedInviteRef = useRef<string | null>(null)
+
   useEffect(() => {
     if (!inviteUser?.id || !inviteCode) return
-    setInviteCode(null)
+    if (consumedInviteRef.current === inviteCode) return
+    consumedInviteRef.current = inviteCode
+    const codeToJoin = inviteCode
     void (async () => {
+      setInviteCode(null)
       const joined = await joinRoomByCode(
-        inviteCode,
+        codeToJoin,
         inviteUser.id ?? '',
         inviteUser.username ?? 'Oyunçu',
       )
@@ -501,48 +507,53 @@ export function App() {
 
   useEffect(() => {
     if (!user?.id || user.isGuest) return
-    void touchPlayerLastSeen(user.id, false)
+    let lastTouchMs = 0
 
-    const recordExit = () => {
+    const recordSeen = (force = false) => {
+      const now = Date.now()
+      if (!force && now - lastTouchMs < 45_000) return
+      lastTouchMs = now
       void touchPlayerLastSeen(user.id, false)
     }
 
+    recordSeen(true)
+
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        recordExit()
+        recordSeen(true)
       } else if (document.visibilityState === 'visible') {
-        recordExit()
+        recordSeen(false)
       }
+    }
+
+    const handlePageHide = () => {
+      recordSeen(true)
     }
 
     const heartbeat = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        recordExit()
+        recordSeen(false)
       }
-    }, 60_000)
+    }, 120_000)
 
     document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('pagehide', recordExit)
-    window.addEventListener('beforeunload', recordExit)
+    window.addEventListener('pagehide', handlePageHide)
 
     return () => {
       window.clearInterval(heartbeat)
       document.removeEventListener('visibilitychange', handleVisibility)
-      window.removeEventListener('pagehide', recordExit)
-      window.removeEventListener('beforeunload', recordExit)
+      window.removeEventListener('pagehide', handlePageHide)
     }
   }, [user?.id, user?.isGuest])
 
-  useEffect(() => {
-    if (!user?.id || user.isGuest) return
-    void touchPlayerLastSeen(user.id, false)
-  }, [screen, user?.id, user?.isGuest])
-
   const loadLeaderboardData = useCallback(async () => {
     setLeaderboardLoading(true)
-    const rows = await fetchLeaderboard()
-    setLeaderboardList(rows)
-    setLeaderboardLoading(false)
+    try {
+      const rows = await fetchLeaderboard()
+      setLeaderboardList(rows)
+    } finally {
+      setLeaderboardLoading(false)
+    }
   }, [])
 
   const loadSocialData = useCallback(async () => {
@@ -556,32 +567,39 @@ export function App() {
 
   useEffect(() => {
     if (screen === 'leaderboard') {
-      void loadLeaderboardData()
-    } else if (screen === 'friends' || screen === 'home' || screen === 'online-lobby') {
-      void loadSocialData()
+      const timer = window.setTimeout(() => {
+        void loadLeaderboardData()
+      }, 0)
+      return () => window.clearTimeout(timer)
+    }
+    if (screen === 'friends' || screen === 'home' || screen === 'online-lobby') {
+      const timer = window.setTimeout(() => {
+        void loadSocialData()
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [screen, loadLeaderboardData, loadSocialData])
 
+  const shouldShowSearchResults =
+    screen === 'friends' &&
+    Boolean(user && !user.isGuest && user.id) &&
+    friendSearch.trim().length >= 2
+
   useEffect(() => {
-    if (screen !== 'friends' || !user || user.isGuest || !user.id) {
-      setSearchResults([])
-      return
-    }
+    if (!shouldShowSearchResults || !user?.id) return
     const trimmed = friendSearch.trim()
-    if (trimmed.length < 2) {
-      setSearchResults([])
-      return
-    }
 
     const timer = setTimeout(async () => {
       setSearchingPlayers(true)
-      const found = await searchPlayersByUsername(trimmed, user.id)
+      const found = await searchPlayersByUsername(trimmed, user.id!)
       setSearchResults(found)
       setSearchingPlayers(false)
     }, 350)
 
     return () => clearTimeout(timer)
-  }, [friendSearch, screen, user])
+  }, [friendSearch, shouldShowSearchResults, user?.id])
+
+  const visibleSearchResults = shouldShowSearchResults ? searchResults : []
 
   const showSocialNotice = (msg: string) => {
     setSocialFeedback(msg)
@@ -627,11 +645,12 @@ export function App() {
   }
 
 
+  const notificationsSubscribed = Boolean(
+    user && !user.isGuest && user.id && isFirebaseConfigured,
+  )
+
   useEffect(() => {
-    if (!user || user.isGuest || !user.id || !isFirebaseConfigured) {
-      setNotifications([])
-      return
-    }
+    if (!notificationsSubscribed || !user?.id) return
 
     const q = query(
       collection(db, 'user_notifications'),
@@ -674,7 +693,7 @@ export function App() {
     return () => {
       unsubscribe()
     }
-  }, [user])
+  }, [user, notificationsSubscribed])
 
   const handleCreatePrivateRoom = async (inviteFriendId?: string) => {
     if (!user || user.isGuest || !user.id) return
@@ -1275,7 +1294,7 @@ export function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             {(() => {
               const unreadMsgsCount = Object.values(unreadByFriend).reduce((a, b) => a + b, 0)
-              const unreadNotifsCount = notifications.filter((n) => !n.is_read).length
+              const unreadNotifsCount = (notificationsSubscribed ? notifications : []).filter((n) => !n.is_read).length
               const totalAlerts = socialData.incoming.length + unreadMsgsCount + unreadNotifsCount
 
               return (
@@ -3015,12 +3034,12 @@ export function App() {
                         <div className="py-4 flex justify-center">
                           <Loader2 className="w-5 h-5 text-amber-400 animate-spin" />
                         </div>
-                      ) : searchResults.length === 0 ? (
+                      ) : visibleSearchResults.length === 0 ? (
                         <div className="p-3 rounded-xl bg-[#052219] text-xs text-emerald-200/70">
                           Bu adda oyunçu tapılmadı.
                         </div>
                       ) : (
-                        searchResults.map((player) => {
+                        visibleSearchResults.map((player) => {
                           const alreadyConnected = connectedIds.has(player.id)
                           return (
                             <div
@@ -4228,7 +4247,7 @@ export function App() {
         incomingRequests={socialData.incoming}
         friends={socialData.friends}
         unreadByFriend={unreadByFriend}
-        notifications={notifications}
+        notifications={notificationsSubscribed ? notifications : []}
         onClose={() => setNotificationsOpen(false)}
         onAcceptFriendRequest={async (friendshipId, requesterId) => {
           await acceptFriendRequest(friendshipId)

@@ -121,7 +121,10 @@ export function BazaarModal({
   useEffect(() => {
     if (!isOpen) {
       clearTimers()
-      setFlight(null)
+      const timer = window.setTimeout(() => {
+        setFlight(null)
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [isOpen])
 

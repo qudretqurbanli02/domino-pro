@@ -38,15 +38,7 @@ import {
 } from 'firebase/firestore'
 import { db, isFirebaseConfigured, tsToIso } from '../lib/firebase'
 import { useAppStore } from '../store/useAppStore'
-
-export const ADMIN_EMAIL = 'qudretqurbanli02@gmail.com'
-
-export function isAdminUser(
-  user: { email?: string; isGuest?: boolean } | null | undefined,
-): boolean {
-  if (!user || user.isGuest || !user.email) return false
-  return user.email.trim().toLowerCase() === ADMIN_EMAIL
-}
+import { ADMIN_EMAIL, isAdminEmail, isAdminUser } from '../utils/adminAuth'
 
 interface AdminPlayerRow {
   id: string
@@ -182,7 +174,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
           const email = emailMap.get(d.id) ?? null
           const isSelf =
             (currentUser?.id && d.id === currentUser.id) ||
-            (email && email.trim().toLowerCase() === ADMIN_EMAIL)
+            isAdminEmail(email)
           const rawCoins =
             typeof row.coins === 'number'
               ? row.coins
@@ -228,7 +220,10 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   }, [currentUser, economy.coins])
 
   useEffect(() => {
-    void loadAdminData()
+    const timer = window.setTimeout(() => {
+      void loadAdminData()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [loadAdminData])
 
   const openPlayerEditor = (player: AdminPlayerRow) => {
@@ -238,7 +233,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     }
     const isSelf =
       player.id === currentUser?.id ||
-      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+      isAdminEmail(player.email)
     setEditingPlayerId(player.id)
     setEditUsername(player.username)
     setEditRating(String(player.rating))
@@ -268,7 +263,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
     const isSelf =
       player.id === currentUser?.id ||
-      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+      isAdminEmail(player.email)
     if (isSelf) {
       adminSetRating(nextRating)
     }
@@ -285,7 +280,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     setBusyId(player.id)
     const isSelf =
       player.id === currentUser?.id ||
-      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+      isAdminEmail(player.email)
     const currentCoins = player.coins ?? (isSelf ? economy.coins : 250)
     const nextCoins = Math.max(0, Math.round(currentCoins + delta))
 
@@ -345,7 +340,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
     const isSelf =
       player.id === currentUser?.id ||
-      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+      isAdminEmail(player.email)
     if (isSelf) {
       adminSetRating(nextRating)
       adminSetCoins(nextCoins)
@@ -406,7 +401,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
 
     const isSelf =
       player.id === currentUser?.id ||
-      player.email?.trim().toLowerCase() === ADMIN_EMAIL
+      isAdminEmail(player.email)
     if (isSelf) {
       adminSetRating(1000)
     }
@@ -714,7 +709,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 {filteredPlayers.map((player) => {
                   const isSelf =
                     player.id === currentUser?.id ||
-                    player.email?.trim().toLowerCase() === ADMIN_EMAIL
+                    isAdminEmail(player.email)
                   const isBusy = busyId === player.id
                   const isEditing = editingPlayerId === player.id
                   const displayCoins =

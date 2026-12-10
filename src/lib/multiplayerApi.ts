@@ -8,6 +8,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
@@ -119,6 +120,8 @@ export interface OnlineGameState {
   roundSummary: OnlineRoundSummary | null
   matchOver: boolean
   rematchRequest?: 'host' | 'guest' | null
+  rematchVoterIds?: string[]
+  disconnectedUserIds?: string[]
   closedByOpponent?: boolean
   abandonedBy?: 'host' | 'guest' | null
   reaction?: OnlineReactionPayload | null
@@ -259,6 +262,8 @@ export function buildInitialOnlineGameState(
     roundSummary: null,
     matchOver: false,
     rematchRequest: null,
+    rematchVoterIds: [],
+    disconnectedUserIds: [],
     closedByOpponent: false,
     abandonedBy: null,
     reaction: null,
@@ -410,7 +415,7 @@ export async function findOrCreateQuickMatch(
           Date.parse(b.created_at ?? b.updated_at),
       )
 
-    const matchingRoom = openRooms.find((r) => {
+    const candidateRooms = openRooms.filter((r) => {
       const rVariant = normalizeDominoVariant(r.game_state?.variant)
       const rSettings = r.game_state?.roomSettings
       const rMaxPlayers = rSettings?.maxPlayers ?? 2
@@ -439,84 +444,23 @@ export async function findOrCreateQuickMatch(
       return seats.length < targetMaxPlayers && !seats.some((s) => s.userId === userId)
     })
 
-    if (matchingRoom) {
-      const existingSeats: RoomSeatPlayer[] = matchingRoom.game_state?.seats ?? [
-        {
-          userId: matchingRoom.host_id,
-          username: matchingRoom.host_username,
-          seatIndex: 0,
-          team: targetIsTeam2v2 ? 'A' : null,
-        },
-      ]
-      const nextSeatIndex = existingSeats.length
-      const nextSeat: RoomSeatPlayer = {
+    for (const candidate of candidateRooms) {
+      const joined = await joinWaitingRoomTransaction(
+        candidate.id,
         userId,
-        username: safeUsername,
-        seatIndex: nextSeatIndex,
-        team: targetIsTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
-      }
-      const updatedSeats = [...existingSeats, nextSeat]
-      const isNowFull = updatedSeats.length >= targetMaxPlayers
-
-      const normalizedSettings: RoomSettingsConfig = {
-        variant: cleanVariant,
-        maxPlayers: targetMaxPlayers,
-        targetScore: matchingRoom.game_state?.roomSettings?.targetScore ?? targetScore,
-        turnDurationSec: targetTurnDurationSec,
-        allowUndo: matchingRoom.game_state?.roomSettings?.allowUndo ?? true,
-        isTeam2v2: targetIsTeam2v2,
-        assistMode: targetAssistMode,
-      }
-
-      const nextGameState: OnlineGameState = stripUndefinedDeep(
-        isNowFull
-          ? buildInitialOnlineGameState(
-              1,
-              0,
-              0,
-              cleanVariant,
-              updatedSeats,
-              normalizedSettings,
-            )
-          : ({
-              ...(matchingRoom.game_state ?? {}),
-              variant: cleanVariant,
-              roomSettings: normalizedSettings,
-              seats: updatedSeats,
-            } as OnlineGameState),
-      )
-
-      const nextParticipants = Array.from(
-        new Set([
-          ...(matchingRoom.participantIds ?? [matchingRoom.host_id]),
-          userId,
-        ]),
-      ).slice(0, 4)
-
-      const nextStatus: 'waiting' | 'playing' = isNowFull ? 'playing' : 'waiting'
-      const nextGuestId = matchingRoom.guest_id ?? userId
-      const nextGuestUsername = matchingRoom.guest_username ?? safeUsername
-
-      await updateDoc(doc(db, 'game_rooms', matchingRoom.id), {
-        guest_id: nextGuestId,
-        guest_username: nextGuestUsername,
-        participantIds: nextParticipants,
-        status: nextStatus,
-        game_state: nextGameState,
-        updated_at: serverTimestamp(),
-      })
-
-      return {
-        room: {
-          ...matchingRoom,
-          guest_id: nextGuestId,
-          guest_username: nextGuestUsername,
-          participantIds: nextParticipants,
-          status: nextStatus,
-          game_state: nextGameState,
-          updated_at: new Date().toISOString(),
+        safeUsername,
+        {
+          variant: cleanVariant,
+          maxPlayers: targetMaxPlayers,
+          targetScore,
+          turnDurationSec: targetTurnDurationSec,
+          isTeam2v2: targetIsTeam2v2,
+          assistMode: targetAssistMode,
+          allowUndo: customSettings?.allowUndo ?? true,
         },
-        error: null,
+      )
+      if (joined.room) {
+        return { room: joined.room, error: null }
       }
     }
   } catch (err) {
@@ -531,6 +475,143 @@ export async function findOrCreateQuickMatch(
     isTeam2v2: targetIsTeam2v2,
     assistMode: targetAssistMode,
   })
+}
+
+async function joinWaitingRoomTransaction(
+  roomId: string,
+  userId: string,
+  safeUsername: string,
+  fallbackSettings?: Partial<RoomSettingsConfig>,
+): Promise<{ room: GameRoomRow | null; error: string | null }> {
+  const roomRef = doc(db, 'game_rooms', roomId)
+  try {
+    const joinedRoom = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef)
+      if (!snap.exists()) {
+        throw new Error('ROOM_NOT_FOUND')
+      }
+      const room = mapRoomDoc(snap.id, snap.data() as Record<string, unknown>)
+      const roomVariant = normalizeDominoVariant(
+        room.game_state?.variant ?? fallbackSettings?.variant,
+      )
+      const vCfg = getVariantConfig(roomVariant)
+      const maxPlayers =
+        room.game_state?.roomSettings?.maxPlayers ??
+        fallbackSettings?.maxPlayers ??
+        2
+      const normalizedMax: 2 | 3 | 4 =
+        maxPlayers === 3 || maxPlayers === 4 ? maxPlayers : 2
+      const isTeam2v2 =
+        normalizedMax === 4
+          ? Boolean(
+              room.game_state?.roomSettings?.isTeam2v2 ??
+                fallbackSettings?.isTeam2v2,
+            )
+          : false
+
+      const existingSeats: RoomSeatPlayer[] = room.game_state?.seats ?? [
+        {
+          userId: room.host_id,
+          username: room.host_username,
+          seatIndex: 0,
+          team: isTeam2v2 ? 'A' : null,
+        },
+      ]
+
+      if (existingSeats.some((s) => s.userId === userId)) {
+        return room
+      }
+
+      if (room.status !== 'waiting' || existingSeats.length >= normalizedMax) {
+        throw new Error('ROOM_FULL')
+      }
+
+      const nextSeatIndex = existingSeats.length
+      const nextSeat: RoomSeatPlayer = {
+        userId,
+        username: safeUsername,
+        seatIndex: nextSeatIndex,
+        team: isTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
+      }
+      const updatedSeats = [...existingSeats, nextSeat]
+      const isNowFull = updatedSeats.length >= normalizedMax
+
+      const normalizedSettings: RoomSettingsConfig = {
+        variant: roomVariant,
+        maxPlayers: normalizedMax,
+        targetScore:
+          room.game_state?.roomSettings?.targetScore ??
+          fallbackSettings?.targetScore ??
+          vCfg.targetScore,
+        turnDurationSec:
+          room.game_state?.roomSettings?.turnDurationSec ??
+          fallbackSettings?.turnDurationSec ??
+          30,
+        allowUndo:
+          room.game_state?.roomSettings?.allowUndo ??
+          fallbackSettings?.allowUndo ??
+          true,
+        isTeam2v2,
+        assistMode:
+          room.game_state?.roomSettings?.assistMode ??
+          fallbackSettings?.assistMode ??
+          true,
+      }
+
+      const nextGameState: OnlineGameState = stripUndefinedDeep(
+        isNowFull
+          ? buildInitialOnlineGameState(
+              1,
+              0,
+              0,
+              roomVariant,
+              updatedSeats,
+              normalizedSettings,
+            )
+          : ({
+              ...(room.game_state ?? {}),
+              variant: roomVariant,
+              roomSettings: normalizedSettings,
+              seats: updatedSeats,
+            } as OnlineGameState),
+      )
+
+      const nextParticipants = Array.from(
+        new Set([...(room.participantIds ?? [room.host_id]), userId]),
+      ).slice(0, 4)
+
+      const nextStatus: 'waiting' | 'playing' = isNowFull ? 'playing' : 'waiting'
+      const nextGuestId = room.guest_id ?? userId
+      const nextGuestUsername = room.guest_username ?? safeUsername
+
+      tx.update(roomRef, {
+        guest_id: nextGuestId,
+        guest_username: nextGuestUsername,
+        participantIds: nextParticipants,
+        status: nextStatus,
+        game_state: nextGameState,
+        updated_at: serverTimestamp(),
+      })
+
+      return {
+        ...room,
+        guest_id: nextGuestId,
+        guest_username: nextGuestUsername,
+        participantIds: nextParticipants,
+        status: nextStatus,
+        game_state: nextGameState,
+        updated_at: new Date().toISOString(),
+      }
+    })
+
+    return { room: joinedRoom, error: null }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : ''
+    if (msg === 'ROOM_FULL' || msg === 'ROOM_NOT_FOUND') {
+      return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
+    }
+    throw err
+  }
 }
 
 export async function joinRoomByCode(
@@ -551,108 +632,36 @@ export async function joinRoomByCode(
 
   const path = 'game_rooms'
   try {
-    const q = query(
-      collection(db, path),
-      where('status', '==', 'waiting'),
-      limit(50),
-    )
-    const snap = await getDocs(q)
-    const foundDoc = snap.docs.find(
-      (d) =>
-        String((d.data() as { room_code?: string }).room_code ?? '').toUpperCase() ===
-        cleanCode,
-    )
+    let foundDoc: Awaited<ReturnType<typeof getDocs>>['docs'][number] | null = null
+    try {
+      const exactQ = query(
+        collection(db, path),
+        where('status', '==', 'waiting'),
+        where('room_code', '==', cleanCode),
+        limit(5),
+      )
+      const snap = await getDocs(exactQ)
+      foundDoc = snap.docs[0] ?? null
+    } catch {
+      const fallbackQ = query(
+        collection(db, path),
+        where('status', '==', 'waiting'),
+        limit(100),
+      )
+      const snap = await getDocs(fallbackQ)
+      foundDoc =
+        snap.docs.find(
+          (d) =>
+            String((d.data() as { room_code?: string }).room_code ?? '').toUpperCase() ===
+            cleanCode,
+        ) ?? null
+    }
 
     if (!foundDoc) {
       return { room: null, error: 'Bu kodla aktiv otaq tapılmadı.' }
     }
 
-    const room = mapRoomDoc(foundDoc.id, foundDoc.data() as Record<string, unknown>)
-    const maxPlayers = room.game_state?.roomSettings?.maxPlayers ?? 2
-    const isTeam2v2 =
-      maxPlayers === 4 ? Boolean(room.game_state?.roomSettings?.isTeam2v2) : false
-    const existingSeats: RoomSeatPlayer[] = room.game_state?.seats ?? [
-      {
-        userId: room.host_id,
-        username: room.host_username,
-        seatIndex: 0,
-        team: isTeam2v2 ? 'A' : null,
-      },
-    ]
-
-    if (existingSeats.some((s) => s.userId === userId)) {
-      return { room, error: null }
-    }
-
-    if (room.status !== 'waiting' || existingSeats.length >= maxPlayers) {
-      return { room: null, error: 'Bu otaq artıq doludur və ya oyun bitib.' }
-    }
-
-    const nextSeatIndex = existingSeats.length
-    const nextSeat: RoomSeatPlayer = {
-      userId,
-      username: safeUsername,
-      seatIndex: nextSeatIndex,
-      team: isTeam2v2 ? (nextSeatIndex % 2 === 0 ? 'A' : 'B') : null,
-    }
-    const updatedSeats = [...existingSeats, nextSeat]
-    const roomVariant = normalizeDominoVariant(room.game_state?.variant)
-    const isNowFull = updatedSeats.length >= maxPlayers
-
-    const nextGameState: OnlineGameState = stripUndefinedDeep(
-      isNowFull
-        ? buildInitialOnlineGameState(
-            1,
-            0,
-            0,
-            roomVariant,
-            updatedSeats,
-            room.game_state?.roomSettings,
-          )
-        : ({
-            ...(room.game_state ?? {}),
-            variant: roomVariant,
-            roomSettings: room.game_state?.roomSettings ?? {
-              variant: roomVariant,
-              maxPlayers,
-              targetScore: getVariantConfig(roomVariant).targetScore,
-              turnDurationSec: 30,
-              allowUndo: true,
-              isTeam2v2,
-              assistMode: true,
-            },
-            seats: updatedSeats,
-          } as OnlineGameState),
-    )
-
-    const nextParticipants = Array.from(
-      new Set([...(room.participantIds ?? [room.host_id]), userId]),
-    ).slice(0, 4)
-    const nextStatus: 'waiting' | 'playing' = isNowFull ? 'playing' : 'waiting'
-    const nextGuestId = room.guest_id ?? userId
-    const nextGuestUsername = room.guest_username ?? safeUsername
-
-    await updateDoc(doc(db, path, room.id), {
-      guest_id: nextGuestId,
-      guest_username: nextGuestUsername,
-      participantIds: nextParticipants,
-      status: nextStatus,
-      game_state: nextGameState,
-      updated_at: serverTimestamp(),
-    })
-
-    return {
-      room: {
-        ...room,
-        guest_id: nextGuestId,
-        guest_username: nextGuestUsername,
-        participantIds: nextParticipants,
-        status: nextStatus,
-        game_state: nextGameState,
-        updated_at: new Date().toISOString(),
-      },
-      error: null,
-    }
+    return await joinWaitingRoomTransaction(foundDoc.id, userId, safeUsername)
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path)
   }
@@ -711,6 +720,55 @@ export async function pushGameState(
   }
 }
 
+export async function mutateRoomGameState(
+  roomId: string,
+  mutator: (latestRoom: GameRoomRow) => {
+    nextState: OnlineGameState
+    nextStatus?: 'playing' | 'finished'
+  } | null,
+): Promise<GameRoomRow | null> {
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return null
+  const path = `game_rooms/${roomId}`
+  const roomRef = doc(db, 'game_rooms', roomId)
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef)
+      if (!snap.exists()) return null
+      const latestRoom = mapRoomDoc(snap.id, snap.data() as Record<string, unknown>)
+      const result = mutator(latestRoom)
+      if (!result) return latestRoom
+
+      const latestSeq = latestRoom.game_state?.stateSeq ?? 0
+      const isRoundBump =
+        (result.nextState.roundNumber ?? 1) !== (latestRoom.game_state?.roundNumber ?? 1) ||
+        (Boolean(latestRoom.game_state?.matchOver) && !result.nextState.matchOver)
+
+      const finalState = stripUndefinedDeep({
+        ...result.nextState,
+        stateSeq: isRoundBump
+          ? (result.nextState.stateSeq ?? 1)
+          : Math.max(result.nextState.stateSeq ?? 1, latestSeq + 1),
+      })
+      const finalStatus = result.nextStatus ?? (latestRoom.status === 'finished' ? 'finished' : 'playing')
+
+      tx.update(roomRef, {
+        game_state: finalState,
+        status: finalStatus,
+        updated_at: serverTimestamp(),
+      })
+
+      return {
+        ...latestRoom,
+        status: finalStatus,
+        game_state: finalState,
+        updated_at: new Date().toISOString(),
+      }
+    })
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path)
+  }
+}
+
 export async function closeRoom(roomId: string): Promise<void> {
   if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
   const path = `game_rooms/${roomId}`
@@ -724,23 +782,141 @@ export async function closeRoom(roomId: string): Promise<void> {
   }
 }
 
-export function forfeitRoomKeepalive(
-  roomId: string,
+export function buildLeaveRoomGameState(
   currentState: OnlineGameState,
+  roomHostId: string,
   leaverRole: 'host' | 'guest',
-  isAdminLeaver = false,
   leaverUserId?: string,
-): void {
-  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
-
+  isAdminLeaver = false,
+): { nextState: OnlineGameState; nextStatus: 'playing' | 'finished' } {
   const seats = currentState.seats ?? []
   const isMultiPlayer = seats.length > 2
+  const isTeam2v2 = seats.length === 4 && Boolean(currentState.roomSettings?.isTeam2v2)
+
+  if (isMultiPlayer && leaverUserId && !isAdminLeaver) {
+    const prevDisconnected = currentState.disconnectedUserIds ?? []
+    const nextDisconnected = Array.from(new Set([...prevDisconnected, leaverUserId]))
+    const activeSeats = seats.filter((s) => !nextDisconnected.includes(s.userId))
+
+    let forceEndWinnerSeat: RoomSeatPlayer | null = null
+    let forceEndTeam: 'A' | 'B' | null = null
+
+    if (isTeam2v2) {
+      const teamAActive = activeSeats.filter((s) => s.team === 'A')
+      const teamBActive = activeSeats.filter((s) => s.team === 'B')
+      if (teamAActive.length === 0 && teamBActive.length > 0) {
+        forceEndTeam = 'B'
+        forceEndWinnerSeat = teamBActive[0]
+      } else if (teamBActive.length === 0 && teamAActive.length > 0) {
+        forceEndTeam = 'A'
+        forceEndWinnerSeat = teamAActive[0]
+      }
+    } else if (activeSeats.length === 1) {
+      forceEndWinnerSeat = activeSeats[0]
+    }
+
+    if (forceEndWinnerSeat || activeSeats.length === 0) {
+      const pipsByUserId: Record<string, number> = {}
+      const tilesByUserId: Record<string, DominoTileData[]> = {}
+      seats.forEach((s) => {
+        const h =
+          currentState.handsByUserId?.[s.userId] ??
+          (s.seatIndex === 0
+            ? currentState.hostHand
+            : s.seatIndex === 1
+              ? currentState.guestHand
+              : [])
+        tilesByUserId[s.userId] = h
+        pipsByUserId[s.userId] = h.reduce((sum, t) => sum + t.a + t.b, 0)
+      })
+      const winnerUid = forceEndWinnerSeat?.userId ?? null
+      const winnerRole: 'host' | 'guest' | 'draw' = !winnerUid
+        ? 'draw'
+        : winnerUid === roomHostId
+          ? 'host'
+          : 'guest'
+
+      return {
+        nextStatus: 'finished',
+        nextState: stripUndefinedDeep({
+          ...currentState,
+          stateSeq: (currentState.stateSeq ?? 0) + 1,
+          disconnectedUserIds: nextDisconnected,
+          closedByOpponent: true,
+          abandonedBy: leaverRole,
+          matchOver: true,
+          rematchRequest: null,
+          rematchVoterIds: [],
+          roundSummary: {
+            winner: winnerRole,
+            winnerUserId: winnerUid,
+            winnerTeam: forceEndTeam,
+            winnerLabel: forceEndTeam
+              ? `Komanda ${forceEndTeam} qalib gəldi (rəqib tərk etdi)`
+              : forceEndWinnerSeat
+                ? `${forceEndWinnerSeat.username} son aktiv oyunçu kimi qalib gəldi`
+                : 'Oyunçular masanı tərk etdi',
+            reason: 'forfeit',
+            pointsAwarded: 0,
+            hostRemainingPips: currentState.hostHand.reduce((sum, t) => sum + t.a + t.b, 0),
+            guestRemainingPips: currentState.guestHand.reduce((sum, t) => sum + t.a + t.b, 0),
+            hostRemainingTiles: currentState.hostHand,
+            guestRemainingTiles: currentState.guestHand,
+            pipsByUserId,
+            tilesByUserId,
+          },
+        }),
+      }
+    }
+
+    // Match continues for remaining active players in 3-4 player room
+    let nextTurnUserId = currentState.activeTurnUserId
+    let nextTurnRole = currentState.turn
+    if (nextTurnUserId === leaverUserId) {
+      const leaverIdx = Math.max(
+        0,
+        seats.findIndex((s) => s.userId === leaverUserId),
+      )
+      for (let offset = 1; offset <= seats.length; offset++) {
+        const candidate = seats[(leaverIdx + offset) % seats.length]
+        if (candidate && !nextDisconnected.includes(candidate.userId)) {
+          nextTurnUserId = candidate.userId
+          nextTurnRole = candidate.userId === roomHostId ? 'host' : 'guest'
+          break
+        }
+      }
+    }
+
+    return {
+      nextStatus: 'playing',
+      nextState: stripUndefinedDeep({
+        ...currentState,
+        stateSeq: (currentState.stateSeq ?? 0) + 1,
+        disconnectedUserIds: nextDisconnected,
+        activeTurnUserId: nextTurnUserId,
+        turn: nextTurnRole,
+        turnStartedAt:
+          currentState.activeTurnUserId === leaverUserId
+            ? Date.now()
+            : currentState.turnStartedAt,
+      }),
+    }
+  }
+
   const winnerRole: 'host' | 'guest' | 'draw' =
     isAdminLeaver || isMultiPlayer
       ? 'draw'
       : leaverRole === 'host'
         ? 'guest'
         : 'host'
+  const winnerUserId =
+    winnerRole === 'draw'
+      ? null
+      : (seats.find((s) =>
+          winnerRole === 'host'
+            ? s.userId === roomHostId
+            : s.userId !== roomHostId,
+        )?.userId ?? null)
   const hostPips = currentState.hostHand.reduce((sum, t) => sum + t.a + t.b, 0)
   const guestPips = currentState.guestHand.reduce((sum, t) => sum + t.a + t.b, 0)
   const pipsByUserId: Record<string, number> = {}
@@ -757,33 +933,57 @@ export function forfeitRoomKeepalive(
     pipsByUserId[s.userId] = h.reduce((sum, t) => sum + t.a + t.b, 0)
   })
 
-  const nextState: OnlineGameState = stripUndefinedDeep({
-    ...currentState,
-    stateSeq: (currentState.stateSeq ?? 0) + 1,
-    closedByOpponent: true,
-    abandonedBy: isAdminLeaver ? null : leaverRole,
-    matchOver: true,
-    rematchRequest: null,
-    roundSummary: {
-      winner: winnerRole,
-      winnerUserId: isAdminLeaver || isMultiPlayer ? null : null,
-      winnerLabel:
-        isMultiPlayer && leaverUserId
-          ? `${seats.find((s) => s.userId === leaverUserId)?.username ?? 'Oyunçu'} oyunu tərk etdi`
-          : undefined,
-      reason: 'forfeit',
-      pointsAwarded: 0,
-      hostRemainingPips: hostPips,
-      guestRemainingPips: guestPips,
-      hostRemainingTiles: currentState.hostHand,
-      guestRemainingTiles: currentState.guestHand,
-      pipsByUserId,
-      tilesByUserId,
-    },
-  })
+  return {
+    nextStatus: 'finished',
+    nextState: stripUndefinedDeep({
+      ...currentState,
+      stateSeq: (currentState.stateSeq ?? 0) + 1,
+      closedByOpponent: true,
+      abandonedBy: isAdminLeaver ? null : leaverRole,
+      matchOver: true,
+      rematchRequest: null,
+      rematchVoterIds: [],
+      roundSummary: {
+        winner: winnerRole,
+        winnerUserId,
+        winnerLabel:
+          isMultiPlayer && leaverUserId
+            ? `${seats.find((s) => s.userId === leaverUserId)?.username ?? 'Oyunçu'} oyunu tərk etdi`
+            : undefined,
+        reason: 'forfeit',
+        pointsAwarded: 0,
+        hostRemainingPips: hostPips,
+        guestRemainingPips: guestPips,
+        hostRemainingTiles: currentState.hostHand,
+        guestRemainingTiles: currentState.guestHand,
+        pipsByUserId,
+        tilesByUserId,
+      },
+    }),
+  }
+}
+
+export function forfeitRoomKeepalive(
+  roomId: string,
+  currentState: OnlineGameState,
+  leaverRole: 'host' | 'guest',
+  isAdminLeaver = false,
+  leaverUserId?: string,
+  roomHostId?: string,
+): void {
+  if (!isFirebaseConfigured || !auth.currentUser || !roomId) return
+
+  const resolvedHostId = roomHostId || currentState.seats?.[0]?.userId || ''
+  const { nextState, nextStatus } = buildLeaveRoomGameState(
+    currentState,
+    resolvedHostId,
+    leaverRole,
+    leaverUserId,
+    isAdminLeaver,
+  )
 
   void updateDoc(doc(db, 'game_rooms', roomId), {
-    status: 'finished',
+    status: nextStatus,
     game_state: nextState,
     updated_at: serverTimestamp(),
   }).catch(() => {

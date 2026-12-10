@@ -48,7 +48,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins',
           'tile_theme', 'table_theme', 'avatar_id', 'avatar_url', 'frame_id',
-          'unlocked_cosmetics', 'language', 'last_seen_at', 'updated_at'
+          'unlocked_cosmetics', 'unlocked_tables', 'unlocked_tiles', 'economy_sync',
+          'language', 'last_seen_at', 'updated_at'
         ])
         && data.id is string && data.id == userId && isValidId(data.id)
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
@@ -69,6 +70,20 @@ service cloud.firestore {
           data.unlocked_cosmetics is list &&
           data.unlocked_cosmetics.size() <= 100 &&
           (data.unlocked_cosmetics.size() == 0 || data.unlocked_cosmetics[0] is string)
+        ))
+        && (!('unlocked_tables' in data) || (
+          data.unlocked_tables is list &&
+          data.unlocked_tables.size() <= 50 &&
+          (data.unlocked_tables.size() == 0 || data.unlocked_tables[0] is string)
+        ))
+        && (!('unlocked_tiles' in data) || (
+          data.unlocked_tiles is list &&
+          data.unlocked_tiles.size() <= 50 &&
+          (data.unlocked_tiles.size() == 0 || data.unlocked_tiles[0] is string)
+        ))
+        && (!('economy_sync' in data) || (
+          data.economy_sync is map &&
+          data.economy_sync.keys().size() <= 20
         ))
         && data.updated_at == request.time;
     }
@@ -149,9 +164,10 @@ service cloud.firestore {
 
     function isValidVoiceSignal(data) {
       return data.keys().hasAll(['sender_uid', 'sender_role', 'type', 'created_at'])
-        && data.keys().hasOnly(['sender_uid', 'sender_role', 'type', 'isMicOn', 'sdp', 'candidate', 'mime', 'data', 'created_at'])
+        && data.keys().hasOnly(['sender_uid', 'sender_role', 'target_uid', 'type', 'isMicOn', 'sdp', 'candidate', 'mime', 'data', 'created_at'])
         && isValidId(data.sender_uid)
         && data.sender_role is string && data.sender_role in ['host', 'guest']
+        && (!('target_uid' in data) || isValidOptionalString(data.target_uid, 128))
         && data.type is string && data.type in ['voice-presence', 'voice-offer', 'voice-answer', 'voice-ice', 'voice-chunk']
         && (!('isMicOn' in data) || data.isMicOn is bool)
         && (!('sdp' in data) || data.sdp is map)
@@ -169,7 +185,7 @@ service cloud.firestore {
     // Public Player Profiles (No PII)
     match /profiles/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
-      allow list: if isSignedIn() && existing().username is string && existing().rating is number;
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 100;
 
       allow create: if isValidId(userId)
         && isVerifiedUser()
@@ -183,15 +199,16 @@ service cloud.firestore {
       allow update: if isValidId(userId)
         && isVerifiedUser()
         && isValidProfile(incoming(), userId)
-        && incoming().id == existing().id
+        && (!('id' in existing()) || incoming().id == existing().id)
         && (
           isAdmin() ||
           (
             isOwner(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins',
+              'id', 'username', 'usernameLower', 'rating', 'wins', 'losses', 'streak', 'coins',
               'tile_theme', 'table_theme', 'avatar_id', 'avatar_url', 'frame_id',
-              'unlocked_cosmetics', 'language', 'last_seen_at', 'updated_at'
+              'unlocked_cosmetics', 'unlocked_tables', 'unlocked_tiles', 'economy_sync',
+              'language', 'last_seen_at', 'updated_at'
             ])
           )
         );
@@ -202,7 +219,7 @@ service cloud.firestore {
     // Private User PII (Email)
     match /users_private/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin() && existing().email is string;
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 100;
 
       allow create: if isValidId(userId)
         && isVerifiedUser()
@@ -213,8 +230,8 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidUserPrivate(incoming(), userId)
         && (isOwner(userId) || isAdmin())
-        && incoming().id == existing().id
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updated_at']);
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['id', 'email', 'updated_at']);
 
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -355,7 +372,6 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            existing().status != 'finished' &&
             incoming().host_id == existing().host_id &&
             incoming().created_at == existing().created_at &&
             (
@@ -369,7 +385,7 @@ service cloud.firestore {
                   'guest_id', 'guest_username', 'participantIds', 'status', 'game_state', 'updated_at'
                 ])
               ) ||
-              // Action: Room participant updates live game state or closes match
+              // Action: Room participant updates live game state, rematch, or closes match
               (
                 request.auth.uid in existing().participantIds &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
