@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Bot,
   Crown,
-  Eye,
   Layers,
   RotateCcw,
   SkipForward,
@@ -438,9 +437,44 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       clearIntroTimers()
       clearUndoTimers()
 
-      const dealt = dealVariantRound(dominoVariant, playerCount)
-      const dealtHands = dealt.hands
-      const starterSeat = dealt.starterIndex ?? 0
+      let dealtHands: DominoTileData[][]
+      let dealtBazaar: DominoTileData[]
+      let starterSeat = 0
+
+      if (playerCount === 2) {
+        const dealt = dealVariantRound(dominoVariant)
+        dealtHands = [dealt.playerHand, dealt.opponentHand]
+        dealtBazaar = dealt.bazaar
+        starterSeat = dealt.starter === 'opponent' ? 1 : 0
+      } else {
+        const fullDeck: DominoTileData[] = []
+        for (let a = 0; a <= 6; a++) {
+          for (let b = a; b <= 6; b++) {
+            fullDeck.push({ id: `${a}-${b}`, a, b })
+          }
+        }
+        for (let i = fullDeck.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1))
+          ;[fullDeck[i], fullDeck[j]] = [fullDeck[j], fullDeck[i]]
+        }
+        const handSize = dominoVariant === 'telefon' ? 5 : 7
+        dealtHands = Array.from({ length: playerCount }, (_, seatIdx) =>
+          fullDeck.slice(seatIdx * handSize, (seatIdx + 1) * handSize),
+        )
+        dealtBazaar = fullDeck.slice(playerCount * handSize)
+
+        let bestPriority = -1
+        dealtHands.forEach((h, sIdx) => {
+          for (const t of h) {
+            const isDouble = t.a === t.b
+            const prio = isDouble ? 100 + t.a : t.a + t.b
+            if (prio > bestPriority) {
+              bestPriority = prio
+              starterSeat = sIdx
+            }
+          }
+        })
+      }
 
       setRoundNumber(nextRoundNum)
       if (resetMatch) {
@@ -469,7 +503,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       setTurnSeat(starterSeat)
 
       const totalToDeal = dealtHands.reduce((sum, h) => sum + h.length, 0)
-      const bazaarTotal = dealt.bazaar.length
+      const bazaarTotal = dealtBazaar.length
       setVisibleBazaarCount(0)
       setUndealtCount(28)
       setFlyingTarget(null)
@@ -492,8 +526,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
             setHands(dealtHands)
             setUndealtCount(0)
             setFlyingTarget(null)
-            setBazaar(dealt.bazaar)
-            setBazaarSlots(dealt.bazaar)
+            setBazaar(dealtBazaar)
+            setBazaarSlots(dealtBazaar)
             setVisibleBazaarCount(bazaarTotal)
             setDealPhase('ready')
             return
