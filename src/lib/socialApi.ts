@@ -55,17 +55,15 @@ function mapProfileRow(row: Record<string, unknown>): PublicPlayerProfile {
   }
 }
 
-export async function fetchLeaderboard(): Promise<PublicPlayerProfile[]> {
+export async function fetchLeaderboard(period: 'weekly' | 'monthly' | 'all_time' = 'all_time'): Promise<PublicPlayerProfile[]> {
   if (!supabase) return []
-
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .order('rating', { ascending: false })
-    .limit(50)
-
+  const { data, error } = await supabase.from('profiles').select('*').order('rating', { ascending: false }).limit(100)
   if (error || !data) return []
-  return (data as Record<string, unknown>[]).map(mapProfileRow)
+  const rows = data as Record<string, unknown>[]
+  if (period === 'all_time') return rows.slice(0, 50).map(mapProfileRow)
+  const days = period === 'weekly' ? 7 : 30
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+  return rows.filter((r) => { const ts = r.last_seen_at ?? r.updated_at ?? r.last_active_at ?? r.created_at; return typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) && Date.parse(ts) >= cutoff }).slice(0, 50).map(mapProfileRow)
 }
 
 export async function searchPlayersByUsername(

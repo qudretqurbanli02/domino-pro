@@ -35,6 +35,8 @@ export type TableThemeId =
 
 export type BotDifficultyId = 'easy' | 'medium' | 'hard' | 'very-hard'
 
+export type BotPlayerCount = 2 | 3 | 4
+
 export type DominoVariantId = 'classic' | 'azerbaijani' | 'telefon'
 
 export interface DominoTileData {
@@ -85,4 +87,14 @@ export interface RoundEndSummary {
   opponentRemainingPips: number
   playerRemainingTiles?: DominoTileData[]
   opponentRemainingTiles?: DominoTileData[]
+  winnerSeat?: number
+  winnerLabel?: string
+  isTeam2v2?: boolean
+  allHands?: {
+    seat: number
+    name: string
+    isPartner?: boolean
+    pips: number
+    tiles: DominoTileData[]
+  }[]
 }

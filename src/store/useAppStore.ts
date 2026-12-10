@@ -268,6 +268,10 @@ interface AppState {
   tileTheme: TileThemeId
   tableTheme: TableThemeId
   botDifficulty: BotDifficultyId
+  botPlayerCount: 2 | 3 | 4
+  botTeam2v2: boolean
+  botFastTurn: boolean
+  botHintMode: boolean
   dominoVariant: DominoVariantId
   soundEnabled: boolean
   activeRoomId: string | null
@@ -291,6 +295,10 @@ interface AppState {
   setTileTheme: (theme: TileThemeId) => void
   setTableTheme: (theme: TableThemeId) => void
   setBotDifficulty: (diff: BotDifficultyId) => void
+  setBotPlayerCount: (count: 2 | 3 | 4) => void
+  setBotTeam2v2: (team2v2: boolean) => void
+  setBotFastTurn: (fast: boolean) => void
+  setBotHintMode: (hint: boolean) => void
   setDominoVariant: (variant: DominoVariantId) => void
   toggleSound: () => void
   recordMatchResult: (won: boolean) => Promise<void>
@@ -531,6 +539,10 @@ interface StoredBotMeta {
   savedAt: number
   dominoVariant: DominoVariantId
   botDifficulty: BotDifficultyId
+  botPlayerCount: 2 | 3 | 4
+  botTeam2v2: boolean
+  botFastTurn: boolean
+  botHintMode: boolean
   matchOver?: boolean
 }
 
@@ -1152,6 +1164,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   tileTheme: 'ivory',
   tableTheme: 'emerald',
   botDifficulty: 'medium',
+  botPlayerCount: 2,
+  botTeam2v2: false,
+  botFastTurn: false,
+  botHintMode: false,
   dominoVariant: 'classic',
   soundEnabled: true,
   activeRoomId: null,
@@ -1505,6 +1521,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setBotDifficulty: (botDifficulty) => set({ botDifficulty }),
+  setBotPlayerCount: (botPlayerCount) =>
+    set((state) => ({
+      botPlayerCount,
+      botTeam2v2: botPlayerCount === 4 ? state.botTeam2v2 : false,
+    })),
+  setBotTeam2v2: (botTeam2v2) =>
+    set((state) => ({
+      botTeam2v2: state.botPlayerCount === 4 ? botTeam2v2 : false,
+    })),
+  setBotFastTurn: (botFastTurn) => set({ botFastTurn }),
+  setBotHintMode: (botHintMode) => set({ botHintMode }),
 
   setDominoVariant: (dominoVariant) => set({ dominoVariant }),
 
