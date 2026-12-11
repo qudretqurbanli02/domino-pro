@@ -173,13 +173,13 @@ const TABLE_THEMES: TableThemeId[] = [
 
 const AVATAR_IDS = [
   'classic-domino',
-  'emerald-knight',
-  'amber-fox',
+  'emerald-strategist',
   'golden-lion',
-  'shadow-samurai',
   'royal-crown',
-  'cyber-owl',
-  'ruby-phoenix',
+  'shadow-samurai',
+  'crimson-dragon',
+  'grandmaster-phoenix',
+  'domino-legend',
 ]
 
 export interface LeaderboardSeedEntry {

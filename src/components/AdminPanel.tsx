@@ -32,6 +32,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -130,7 +131,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
   const [editUsername, setEditUsername] = useState('')
   const [editRating, setEditRating] = useState('1000')
-  const [editCoins, setEditCoins] = useState('250')
+  const [editCoins, setEditCoins] = useState('150')
   const [editWins, setEditWins] = useState('0')
   const [editLosses, setEditLosses] = useState('0')
   const [editStreak, setEditStreak] = useState('0')
@@ -237,7 +238,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     setEditingPlayerId(player.id)
     setEditUsername(player.username)
     setEditRating(String(player.rating))
-    setEditCoins(String(player.coins ?? (isSelf ? economy.coins : 250)))
+    setEditCoins(String(player.coins ?? (isSelf ? economy.coins : 150)))
     setEditWins(String(player.wins))
     setEditLosses(String(player.losses))
     setEditStreak(String(player.streak))
@@ -281,7 +282,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
     const isSelf =
       player.id === currentUser?.id ||
       isAdminEmail(player.email)
-    const currentCoins = player.coins ?? (isSelf ? economy.coins : 250)
+    const currentCoins = player.coins ?? (isSelf ? economy.coins : 150)
     const nextCoins = Math.max(0, Math.round(currentCoins + delta))
 
     try {
@@ -772,7 +773,7 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                               <Coins className="w-3 h-3 text-amber-300" />
                               {displayCoins !== null
                                 ? `${displayCoins.toLocaleString()} qəpik`
-                                : '250 qəpik'}
+                                : '150 qəpik'}
                             </span>
                           </div>
                         </div>
@@ -1207,9 +1208,17 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    const msg = announceInput.trim()
                     updateAdminPrivileges({
-                      globalAnnouncement: announceInput.trim(),
+                      globalAnnouncement: msg,
                     })
+                    if (isFirebaseConfigured) {
+                      void setDoc(
+                        doc(db, 'app_config', 'announcement'),
+                        { message: msg, updated_at: serverTimestamp() },
+                        { merge: true },
+                      ).catch(() => {})
+                    }
                     showNotice('Qlobal elan yeniləndi!')
                   }}
                   className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#041d15] text-xs font-black shrink-0 cursor-pointer"
@@ -1222,6 +1231,13 @@ export function AdminPanel({ onClose }: AdminPanelProps) {
                     onClick={() => {
                       setAnnounceInput('')
                       updateAdminPrivileges({ globalAnnouncement: '' })
+                      if (isFirebaseConfigured) {
+                        void setDoc(
+                          doc(db, 'app_config', 'announcement'),
+                          { message: '', updated_at: serverTimestamp() },
+                          { merge: true },
+                        ).catch(() => {})
+                      }
                       showNotice('Elan silindi')
                     }}
                     className="px-3 py-2 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-black shrink-0 cursor-pointer"

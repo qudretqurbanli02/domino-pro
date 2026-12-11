@@ -23,6 +23,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -287,6 +288,8 @@ function createInitialEconomy(userId?: string): EconomyState {
 
 interface AppState {
   economy: EconomyState
+  heldWheelCoins: number
+  setHeldWheelCoins: (coins: number) => void
   isAdmin: boolean
   setIsAdmin: (active: boolean) => void
   adminPrivileges: AdminPrivileges
@@ -797,7 +800,128 @@ async function loadOrCreateProfile(
 
 const LIVE_MATCH_STORAGE_KEY = 'domino_live_match_v2'
 const GUEST_USER_STORAGE_KEY = 'domino_guest_user'
+const GUEST_MIGRATION_STORAGE_KEY = 'domino_pending_guest_migration_v1'
 const MAX_ROOM_IDLE_MS = 5 * 60 * 1000
+
+interface PendingGuestMigration {
+  email: string
+  savedAt: number
+  coins: number
+  unlockedTables: string[]
+  unlockedTiles: string[]
+  unlockedCosmetics: string[]
+  tileTheme: TileThemeId
+  tableTheme: TableThemeId
+  avatarId?: AvatarPresetId
+  avatarUrl?: string | null
+  frameId?: ProfileFrameId
+}
+
+function savePendingGuestMigration(
+  email: string,
+  payload: Omit<PendingGuestMigration, 'email' | 'savedAt'>,
+) {
+  if (typeof window === 'undefined') return
+  const cleanEmail = email.trim().toLowerCase()
+  if (!cleanEmail) return
+  try {
+    const record: PendingGuestMigration = {
+      ...payload,
+      email: cleanEmail,
+      savedAt: Date.now(),
+    }
+    window.localStorage.setItem(GUEST_MIGRATION_STORAGE_KEY, JSON.stringify(record))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function consumePendingGuestMigration(email?: string | null): PendingGuestMigration | null {
+  if (typeof window === 'undefined' || !email) return null
+  const cleanEmail = email.trim().toLowerCase()
+  try {
+    const raw = window.localStorage.getItem(GUEST_MIGRATION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PendingGuestMigration
+    if (
+      !parsed ||
+      parsed.email !== cleanEmail ||
+      Date.now() - Number(parsed.savedAt || 0) > 7 * 24 * 60 * 60 * 1000
+    ) {
+      return null
+    }
+    window.localStorage.removeItem(GUEST_MIGRATION_STORAGE_KEY)
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function computeOnlineRatingOutcome(current: UserProfile, won: boolean) {
+  const wins = won ? current.wins + 1 : current.wins
+  const losses = !won ? current.losses + 1 : current.losses
+  const streak = won ? current.streak + 1 : 0
+  let winGain = 12
+  let lossPenalty = 14
+
+  if (current.rating >= 2900) {
+    winGain = Math.max(1, winGain - 3)
+    lossPenalty += 4
+  } else if (current.rating >= 2300) {
+    winGain = Math.max(2, winGain - 2)
+    lossPenalty += 2
+  }
+
+  const rating = won
+    ? current.rating + winGain
+    : Math.max(800, current.rating - lossPenalty)
+
+  return { wins, losses, streak, rating }
+}
+
+async function processPendingRankedForfeit(
+  uid: string,
+  userProfile: UserProfile,
+): Promise<UserProfile> {
+  if (typeof window === 'undefined' || !uid) return userProfile
+  const forfeitKey = `domino_pending_forfeit_${uid}`
+  try {
+    const raw = window.localStorage.getItem(forfeitKey)
+    if (!raw) return userProfile
+    window.localStorage.removeItem(forfeitKey)
+    const outcome = computeOnlineRatingOutcome(userProfile, false)
+    const updatedUser: UserProfile = {
+      ...userProfile,
+      wins: outcome.wins,
+      losses: outcome.losses,
+      streak: outcome.streak,
+      rating: outcome.rating,
+    }
+    await syncProfileFields(uid, {
+      wins: outcome.wins,
+      losses: outcome.losses,
+      streak: outcome.streak,
+      rating: outcome.rating,
+    })
+    return updatedUser
+  } catch {
+    return userProfile
+  }
+}
+
+let unsubscribeProfileListener: (() => void) | null = null
+let unsubscribeAnnouncementListener: (() => void) | null = null
+
+function detachCloudLiveSync() {
+  if (unsubscribeProfileListener) {
+    unsubscribeProfileListener()
+    unsubscribeProfileListener = null
+  }
+  if (unsubscribeAnnouncementListener) {
+    unsubscribeAnnouncementListener()
+    unsubscribeAnnouncementListener = null
+  }
+}
 
 interface StoredMatchSession {
   roomId: string
@@ -1257,8 +1381,94 @@ export function getLockedCheckInDisplayDay(fallbackDay: number): number {
   return Math.max(1, Math.min(7, safeFallback > 1 ? safeFallback - 1 : 7))
 }
 
+function attachCloudLiveSync(uid: string) {
+  detachCloudLiveSync()
+  if (!isFirebaseConfigured || !uid || !auth.currentUser?.emailVerified) return
+
+  unsubscribeProfileListener = onSnapshot(
+    doc(db, 'profiles', uid),
+    (snap) => {
+      if (!snap.exists()) return
+      const raw = snap.data() as Record<string, unknown>
+      useAppStore.setState((state) => {
+        if (!state.user || state.user.isGuest || state.user.id !== uid) return state
+        const nextRating =
+          typeof raw.rating === 'number' ? raw.rating : state.user.rating
+        const nextWins =
+          typeof raw.wins === 'number' ? raw.wins : state.user.wins
+        const nextLosses =
+          typeof raw.losses === 'number' ? raw.losses : state.user.losses
+        const nextStreak =
+          typeof raw.streak === 'number' ? raw.streak : state.user.streak
+        const nextUsername =
+          typeof raw.username === 'string' && raw.username.trim().length > 0
+            ? raw.username
+            : state.user.username
+        const nextCoins =
+          typeof raw.coins === 'number' ? raw.coins : state.economy.coins
+
+        const userChanged =
+          nextRating !== state.user.rating ||
+          nextWins !== state.user.wins ||
+          nextLosses !== state.user.losses ||
+          nextStreak !== state.user.streak ||
+          nextUsername !== state.user.username
+
+        const coinsChanged = nextCoins !== state.economy.coins
+        if (!userChanged && !coinsChanged) return state
+
+        const nextEcon = coinsChanged
+          ? { ...state.economy, coins: nextCoins }
+          : state.economy
+        if (coinsChanged) {
+          saveEconomyStorage(nextEcon, uid)
+        }
+
+        return {
+          user: userChanged
+            ? {
+                ...state.user,
+                rating: nextRating,
+                wins: nextWins,
+                losses: nextLosses,
+                streak: nextStreak,
+                username: nextUsername,
+              }
+            : state.user,
+          economy: nextEcon,
+        }
+      })
+    },
+    () => {
+      // ignore snapshot permission/transient warnings
+    },
+  )
+
+  unsubscribeAnnouncementListener = onSnapshot(
+    doc(db, 'app_config', 'announcement'),
+    (snap) => {
+      const msg =
+        snap.exists() && typeof snap.data()?.message === 'string'
+          ? (snap.data().message as string)
+          : ''
+      useAppStore.setState((state) => {
+        if (state.adminPrivileges.globalAnnouncement === msg) return state
+        const nextPrivs = { ...state.adminPrivileges, globalAnnouncement: msg }
+        saveAdminPrivilegesStorage(nextPrivs)
+        return { adminPrivileges: nextPrivs }
+      })
+    },
+    () => {
+      // ignore announcement snapshot errors
+    },
+  )
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   economy: loadEconomyStorage(),
+  heldWheelCoins: 0,
+  setHeldWheelCoins: (coins) =>
+    set({ heldWheelCoins: Math.max(0, Math.round(coins)) }),
   isAdmin: false,
   setIsAdmin: (active) => {
     const allowed = active && isStrictAdminAccount(get().user)
@@ -1582,6 +1792,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       onAuthStateChanged(auth, async (fbUser) => {
         try {
           if (!fbUser || !fbUser.emailVerified) {
+            detachCloudLiveSync()
             const savedGuest = readGuestUserStorage()
             if (savedGuest) {
               saveGuestUserStorage(savedGuest)
@@ -1607,48 +1818,88 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
 
           const localEcon = loadEconomyStorage(fbUser.uid)
+          const pendingGuest = consumePendingGuestMigration(fbUser.email)
           const profile = await loadOrCreateProfile(fbUser, fbUser.displayName ?? undefined, {
-            tileTheme: get().tileTheme,
-            tableTheme: get().tableTheme,
+            tileTheme: pendingGuest?.tileTheme ?? get().tileTheme,
+            tableTheme: pendingGuest?.tableTheme ?? get().tableTheme,
             language: get().language,
-            coins: localEcon.coins,
+            coins: Math.max(localEcon.coins, pendingGuest?.coins ?? 0),
           })
 
           const savedLang = (profile?.language as LanguageCode) || get().language
-          const mergedEconomy = hydrateEconomyFromCloud(fbUser.uid, localEcon, profile)
+          let mergedEconomy = hydrateEconomyFromCloud(fbUser.uid, localEcon, profile)
+          if (pendingGuest) {
+            mergedEconomy = {
+              ...mergedEconomy,
+              coins: Math.max(mergedEconomy.coins, pendingGuest.coins),
+              unlockedTables: Array.from(
+                new Set([...mergedEconomy.unlockedTables, ...pendingGuest.unlockedTables]),
+              ),
+              unlockedTiles: Array.from(
+                new Set([...mergedEconomy.unlockedTiles, ...pendingGuest.unlockedTiles]),
+              ),
+              unlockedCosmetics: Array.from(
+                new Set([...mergedEconomy.unlockedCosmetics, ...pendingGuest.unlockedCosmetics]),
+              ),
+            }
+          }
           saveEconomyStorage(mergedEconomy, fbUser.uid)
-          if (profile && !profile.economy_sync) {
+          if (pendingGuest || (profile && !profile.economy_sync)) {
             void syncEconomyToCloud(fbUser.uid, false, mergedEconomy)
+          }
+          if (pendingGuest) {
+            saveGuestUserStorage(null)
           }
           void i18n.changeLanguage(savedLang)
 
           const restoredRoomId = await checkRestorableRoomId(fbUser.uid)
           const restoredBot = !restoredRoomId ? readRestorableBotMatch() : null
 
+          let hydratedUser: UserProfile = {
+            id: fbUser.uid,
+            username:
+              profile?.username ??
+              fbUser.displayName ??
+              fbUser.email?.split('@')[0] ??
+              'Oyunçu',
+            email: fbUser.email ?? undefined,
+            isGuest: false,
+            rating: profile?.rating ?? 1000,
+            wins: profile?.wins ?? 0,
+            losses: profile?.losses ?? 0,
+            streak: profile?.streak ?? 0,
+            avatarId:
+              (profile?.avatar_id as AvatarPresetId) ||
+              pendingGuest?.avatarId ||
+              'classic-domino',
+            avatarUrl:
+              typeof profile?.avatar_url === 'string'
+                ? profile.avatar_url
+                : (pendingGuest?.avatarUrl ?? null),
+            frameId:
+              (profile?.frame_id as ProfileFrameId) ||
+              pendingGuest?.frameId ||
+              'frame-starter',
+          }
+
+          if (!restoredRoomId) {
+            hydratedUser = await processPendingRankedForfeit(fbUser.uid, hydratedUser)
+          }
+
           set({
             language: savedLang,
             economy: mergedEconomy,
-            tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
-            tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
+            tileTheme:
+              (profile?.tile_theme as TileThemeId) ||
+              pendingGuest?.tileTheme ||
+              get().tileTheme,
+            tableTheme:
+              (profile?.table_theme as TableThemeId) ||
+              pendingGuest?.tableTheme ||
+              get().tableTheme,
             dominoVariant: restoredBot?.dominoVariant ?? get().dominoVariant,
             botDifficulty: restoredBot?.botDifficulty ?? get().botDifficulty,
-            user: {
-              id: fbUser.uid,
-              username:
-                profile?.username ??
-                fbUser.displayName ??
-                fbUser.email?.split('@')[0] ??
-                'Oyunçu',
-              email: fbUser.email ?? undefined,
-              isGuest: false,
-              rating: profile?.rating ?? 1000,
-              wins: profile?.wins ?? 0,
-              losses: profile?.losses ?? 0,
-              streak: profile?.streak ?? 0,
-              avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
-              avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
-              frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
-            },
+            user: hydratedUser,
             activeRoomId: restoredRoomId,
             screen: restoredRoomId
               ? 'online-game'
@@ -1656,6 +1907,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                 ? 'table-preview'
                 : 'home',
           })
+          attachCloudLiveSync(fbUser.uid)
         } catch (err) {
           console.error('Auth state hydration error:', err)
         } finally {
@@ -1765,50 +2017,85 @@ export const useAppStore = create<AppState>((set, get) => ({
       const cred = await signInWithPopup(auth, googleProvider)
       const fbUser = cred.user
       const localLoginEcon = loadEconomyStorage(fbUser.uid)
+      const pendingGuest = consumePendingGuestMigration(fbUser.email)
       const profile = await loadOrCreateProfile(
         fbUser,
         fbUser.displayName ?? undefined,
         {
-          tileTheme: get().tileTheme,
-          tableTheme: get().tableTheme,
+          tileTheme: pendingGuest?.tileTheme ?? get().tileTheme,
+          tableTheme: pendingGuest?.tableTheme ?? get().tableTheme,
           language: get().language,
-          coins: localLoginEcon.coins,
+          coins: Math.max(localLoginEcon.coins, pendingGuest?.coins ?? 0),
         },
       )
 
       const savedLang = (profile?.language as LanguageCode) || get().language
       void i18n.changeLanguage(savedLang)
-      const loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
+      let loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
+      if (pendingGuest) {
+        loginEcon = {
+          ...loginEcon,
+          coins: Math.max(loginEcon.coins, pendingGuest.coins),
+          unlockedTables: Array.from(
+            new Set([...loginEcon.unlockedTables, ...pendingGuest.unlockedTables]),
+          ),
+          unlockedTiles: Array.from(
+            new Set([...loginEcon.unlockedTiles, ...pendingGuest.unlockedTiles]),
+          ),
+          unlockedCosmetics: Array.from(
+            new Set([...loginEcon.unlockedCosmetics, ...pendingGuest.unlockedCosmetics]),
+          ),
+        }
+      }
       saveEconomyStorage(loginEcon, fbUser.uid)
-      if (profile && !profile.economy_sync) {
+      if (pendingGuest || (profile && !profile.economy_sync)) {
         void syncEconomyToCloud(fbUser.uid, false, loginEcon)
       }
       saveGuestUserStorage(null)
 
+      let loggedInUser: UserProfile = {
+        id: fbUser.uid,
+        username:
+          profile?.username ??
+          fbUser.displayName ??
+          fbUser.email?.split('@')[0] ??
+          'Oyunçu',
+        email: fbUser.email ?? undefined,
+        isGuest: false,
+        rating: profile?.rating ?? 1000,
+        wins: profile?.wins ?? 0,
+        losses: profile?.losses ?? 0,
+        streak: profile?.streak ?? 0,
+        avatarId:
+          (profile?.avatar_id as AvatarPresetId) ||
+          pendingGuest?.avatarId ||
+          'classic-domino',
+        avatarUrl:
+          typeof profile?.avatar_url === 'string'
+            ? profile.avatar_url
+            : (pendingGuest?.avatarUrl ?? null),
+        frameId:
+          (profile?.frame_id as ProfileFrameId) ||
+          pendingGuest?.frameId ||
+          'frame-starter',
+      }
+      loggedInUser = await processPendingRankedForfeit(fbUser.uid, loggedInUser)
+
       set({
         language: savedLang,
         economy: loginEcon,
-        tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
-        tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
-        user: {
-          id: fbUser.uid,
-          username:
-            profile?.username ??
-            fbUser.displayName ??
-            fbUser.email?.split('@')[0] ??
-            'Oyunçu',
-          email: fbUser.email ?? undefined,
-          isGuest: false,
-          rating: profile?.rating ?? 1000,
-          wins: profile?.wins ?? 0,
-          losses: profile?.losses ?? 0,
-          streak: profile?.streak ?? 0,
-          avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
-          avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
-          frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
-        },
+        tileTheme:
+          (profile?.tile_theme as TileThemeId) ||
+          pendingGuest?.tileTheme ||
+          get().tileTheme,
+        tableTheme:
+          (profile?.table_theme as TableThemeId) ||
+          pendingGuest?.tableTheme ||
+          get().tableTheme,
+        user: loggedInUser,
         screen: 'home',
       })
+      attachCloudLiveSync(fbUser.uid)
 
       return { error: null }
     } catch (err) {
@@ -1842,46 +2129,81 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
 
       const localLoginEcon = loadEconomyStorage(fbUser.uid)
+      const pendingGuest = consumePendingGuestMigration(fbUser.email ?? cleanEmail)
       const profile = await loadOrCreateProfile(
         fbUser,
         fbUser.displayName ?? undefined,
         {
-          tileTheme: get().tileTheme,
-          tableTheme: get().tableTheme,
+          tileTheme: pendingGuest?.tileTheme ?? get().tileTheme,
+          tableTheme: pendingGuest?.tableTheme ?? get().tableTheme,
           language: get().language,
-          coins: localLoginEcon.coins,
+          coins: Math.max(localLoginEcon.coins, pendingGuest?.coins ?? 0),
         },
       )
 
       const savedLang = (profile?.language as LanguageCode) || get().language
       void i18n.changeLanguage(savedLang)
-      const loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
+      let loginEcon = hydrateEconomyFromCloud(fbUser.uid, localLoginEcon, profile)
+      if (pendingGuest) {
+        loginEcon = {
+          ...loginEcon,
+          coins: Math.max(loginEcon.coins, pendingGuest.coins),
+          unlockedTables: Array.from(
+            new Set([...loginEcon.unlockedTables, ...pendingGuest.unlockedTables]),
+          ),
+          unlockedTiles: Array.from(
+            new Set([...loginEcon.unlockedTiles, ...pendingGuest.unlockedTiles]),
+          ),
+          unlockedCosmetics: Array.from(
+            new Set([...loginEcon.unlockedCosmetics, ...pendingGuest.unlockedCosmetics]),
+          ),
+        }
+      }
       saveEconomyStorage(loginEcon, fbUser.uid)
-      if (profile && !profile.economy_sync) {
+      if (pendingGuest || (profile && !profile.economy_sync)) {
         void syncEconomyToCloud(fbUser.uid, false, loginEcon)
       }
       saveGuestUserStorage(null)
 
+      let loggedInUser: UserProfile = {
+        id: fbUser.uid,
+        username: profile?.username ?? fbUser.displayName ?? cleanEmail.split('@')[0],
+        email: fbUser.email ?? cleanEmail,
+        isGuest: false,
+        rating: profile?.rating ?? 1000,
+        wins: profile?.wins ?? 0,
+        losses: profile?.losses ?? 0,
+        streak: profile?.streak ?? 0,
+        avatarId:
+          (profile?.avatar_id as AvatarPresetId) ||
+          pendingGuest?.avatarId ||
+          'classic-domino',
+        avatarUrl:
+          typeof profile?.avatar_url === 'string'
+            ? profile.avatar_url
+            : (pendingGuest?.avatarUrl ?? null),
+        frameId:
+          (profile?.frame_id as ProfileFrameId) ||
+          pendingGuest?.frameId ||
+          'frame-starter',
+      }
+      loggedInUser = await processPendingRankedForfeit(fbUser.uid, loggedInUser)
+
       set({
         language: savedLang,
         economy: loginEcon,
-        tileTheme: (profile?.tile_theme as TileThemeId) || get().tileTheme,
-        tableTheme: (profile?.table_theme as TableThemeId) || get().tableTheme,
-        user: {
-          id: fbUser.uid,
-          username: profile?.username ?? fbUser.displayName ?? cleanEmail.split('@')[0],
-          email: fbUser.email ?? cleanEmail,
-          isGuest: false,
-          rating: profile?.rating ?? 1000,
-          wins: profile?.wins ?? 0,
-          losses: profile?.losses ?? 0,
-          streak: profile?.streak ?? 0,
-          avatarId: (profile?.avatar_id as AvatarPresetId) || 'classic-domino',
-          avatarUrl: typeof profile?.avatar_url === 'string' ? profile.avatar_url : null,
-          frameId: (profile?.frame_id as ProfileFrameId) || 'frame-starter',
-        },
+        tileTheme:
+          (profile?.tile_theme as TileThemeId) ||
+          pendingGuest?.tileTheme ||
+          get().tileTheme,
+        tableTheme:
+          (profile?.table_theme as TableThemeId) ||
+          pendingGuest?.tableTheme ||
+          get().tableTheme,
+        user: loggedInUser,
         screen: 'home',
       })
+      attachCloudLiveSync(fbUser.uid)
 
       return { error: null }
     } catch (err) {
@@ -1907,13 +2229,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { error: 'Şifrə ən azı 6 simvoldan ibarət olmalıdır.' }
     }
 
-    const guestCoins = get().user?.isGuest ? get().economy.coins : 150
+    const currentGuest = get().user?.isGuest ? get().user : null
+    const currentGuestEcon = get().economy
+    const guestCoins = currentGuest ? currentGuestEcon.coins : 150
 
     try {
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password)
       const fbUser = cred.user
       await fbUpdateProfile(fbUser, { displayName: cleanUsername })
       if (!fbUser.emailVerified) {
+        if (currentGuest) {
+          savePendingGuestMigration(cleanEmail, {
+            coins: currentGuestEcon.coins,
+            unlockedTables: currentGuestEcon.unlockedTables,
+            unlockedTiles: currentGuestEcon.unlockedTiles,
+            unlockedCosmetics: currentGuestEcon.unlockedCosmetics,
+            tileTheme: get().tileTheme,
+            tableTheme: get().tableTheme,
+            avatarId: currentGuest.avatarId,
+            avatarUrl: currentGuest.avatarUrl ?? null,
+            frameId: currentGuest.frameId,
+          })
+        }
         try {
           await sendEmailVerification(fbUser)
         } catch {
@@ -1959,6 +2296,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         },
         screen: 'home',
       })
+      attachCloudLiveSync(fbUser.uid)
 
       return { error: null }
     } catch (err) {
@@ -1993,6 +2331,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   logout: async () => {
+    detachCloudLiveSync()
     const _leavingUser = get().user
     if (_leavingUser?.id && !_leavingUser.isGuest) {
       await touchPlayerLastSeen(_leavingUser.id, false)
@@ -2011,6 +2350,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       user: null,
       isAdmin: false,
+      heldWheelCoins: 0,
       economy: createInitialEconomy(),
       activeRoomId: null,
       screen: 'auth',
@@ -2242,23 +2582,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     let nextRating = current.rating
 
     if (isOnline) {
-      nextWins = won ? current.wins + 1 : current.wins
-      nextLosses = !won ? current.losses + 1 : current.losses
-      nextStreak = won ? current.streak + 1 : 0
-      let winGain = 12
-      let lossPenalty = 14
-
-      if (current.rating >= 2900) {
-        winGain = Math.max(1, winGain - 3)
-        lossPenalty += 4
-      } else if (current.rating >= 2300) {
-        winGain = Math.max(2, winGain - 2)
-        lossPenalty += 2
-      }
-
-      nextRating = won
-        ? current.rating + winGain
-        : Math.max(800, current.rating - lossPenalty)
+      const outcome = computeOnlineRatingOutcome(current, won)
+      nextWins = outcome.wins
+      nextLosses = outcome.losses
+      nextStreak = outcome.streak
+      nextRating = outcome.rating
     }
 
     const updatedUser: UserProfile = {

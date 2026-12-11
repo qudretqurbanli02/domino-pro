@@ -6,6 +6,7 @@ import {
   doc,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
 } from 'firebase/firestore'
@@ -81,6 +82,8 @@ export function useFriendVoiceChat({
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isOppMicOn, setIsOppMicOn] = useState(false)
   const [isOppSpeaking, setIsOppSpeaking] = useState(false)
+  const [micOnPeerIds, setMicOnPeerIds] = useState<Record<string, boolean>>({})
+  const [speakingPeerIds, setSpeakingPeerIds] = useState<Record<string, boolean>>({})
   const [voiceError, setVoiceError] = useState<string | null>(null)
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
@@ -99,6 +102,7 @@ export function useFriendVoiceChat({
   const recorderRef = useRef<MediaRecorder | null>(null)
   const fallbackTimerRef = useRef<number | null>(null)
   const oppSpeakTimeoutRef = useRef<number | null>(null)
+  const peerSpeakTimersRef = useRef<Map<string, number>>(new Map())
   const chunkQueueRef = useRef<Array<{ data: string; mime: string }>>([])
   const playingChunkRef = useRef(false)
 
@@ -480,6 +484,7 @@ export function useFriendVoiceChat({
 
     const signalsQuery = query(
       collection(db, 'game_rooms', roomId, 'voice_signals'),
+      orderBy('created_at', 'asc'),
       limit(60),
     )
 
@@ -534,6 +539,10 @@ export function useFriendVoiceChat({
           if (msgType === 'voice-presence') {
             const oppMic = Boolean(raw.isMicOn)
             oppMicMapRef.current.set(senderUid, oppMic)
+            setMicOnPeerIds((prev) => ({ ...prev, [senderUid]: oppMic }))
+            if (!oppMic) {
+              setSpeakingPeerIds((prev) => ({ ...prev, [senderUid]: false }))
+            }
             const anyOppOn = Array.from(oppMicMapRef.current.values()).some(Boolean)
             setIsOppMicOn(anyOppOn)
             if (!anyOppOn) setIsOppSpeaking(false)
@@ -546,8 +555,19 @@ export function useFriendVoiceChat({
               typeof raw.mime === 'string'
             ) {
               oppMicMapRef.current.set(senderUid, true)
+              setMicOnPeerIds((prev) => ({ ...prev, [senderUid]: true }))
+              setSpeakingPeerIds((prev) => ({ ...prev, [senderUid]: true }))
               setIsOppMicOn(true)
               setIsOppSpeaking(true)
+              const prevPeerTimer = peerSpeakTimersRef.current.get(senderUid)
+              if (prevPeerTimer) {
+                window.clearTimeout(prevPeerTimer)
+              }
+              const nextPeerTimer = window.setTimeout(() => {
+                setSpeakingPeerIds((prev) => ({ ...prev, [senderUid]: false }))
+                peerSpeakTimersRef.current.delete(senderUid)
+              }, 850)
+              peerSpeakTimersRef.current.set(senderUid, nextPeerTimer)
               if (oppSpeakTimeoutRef.current) {
                 window.clearTimeout(oppSpeakTimeoutRef.current)
               }
@@ -631,6 +651,12 @@ export function useFriendVoiceChat({
       if (oppSpeakTimeoutRef.current) {
         window.clearTimeout(oppSpeakTimeoutRef.current)
       }
+      for (const t of peerSpeakTimersRef.current.values()) {
+        window.clearTimeout(t)
+      }
+      peerSpeakTimersRef.current.clear()
+      setMicOnPeerIds({})
+      setSpeakingPeerIds({})
       for (const session of currentPeers.values()) {
         try {
           session.pc.close()
@@ -765,6 +791,8 @@ export function useFriendVoiceChat({
     isSpeaking,
     isOppMicOn,
     isOppSpeaking,
+    micOnPeerIds,
+    speakingPeerIds,
     voiceError,
     toggleMic,
   }

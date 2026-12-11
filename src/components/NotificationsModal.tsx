@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -19,17 +21,20 @@ import type {
   UserNotification,
 } from '../lib/socialApi'
 
-function formatRelativeTime(iso: string): string {
+function formatRelativeTime(
+  iso: string,
+  t: TFunction,
+): string {
   const ts = new Date(iso).getTime()
   if (Number.isNaN(ts)) return ''
   const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000))
-  if (diffSec < 60) return 'İndicə'
+  if (diffSec < 60) return t('time_just_now')
   const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin} dəq əvvəl`
+  if (diffMin < 60) return t('time_mins_ago', { count: diffMin })
   const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return `${diffHour} saat əvvəl`
+  if (diffHour < 24) return t('time_hours_ago', { count: diffHour })
   const diffDay = Math.floor(diffHour / 24)
-  return `${diffDay} gün əvvəl`
+  return t('time_days_ago', { count: diffDay })
 }
 
 interface NotificationsModalProps {
@@ -63,6 +68,7 @@ export function NotificationsModal({
   onMarkAllRead,
   onDeleteNotification,
 }: NotificationsModalProps) {
+  const { t } = useTranslation()
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -115,13 +121,13 @@ export function NotificationsModal({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-emerald-100 text-xs font-extrabold transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Geri</span>
+                <span>{t('back_label')}</span>
               </button>
 
               <div className="flex items-center gap-2">
                 <Bell className="w-4 h-4 text-amber-300" />
                 <span className="text-xs font-black uppercase tracking-widest text-amber-300">
-                  Bildirişlər
+                  {t('notifications_title')}
                 </span>
                 {totalBadgeCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black">
@@ -134,7 +140,7 @@ export function NotificationsModal({
                 type="button"
                 onClick={onClose}
                 className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white transition cursor-pointer"
-                title="Bağla"
+                title={t('legal_close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -148,7 +154,7 @@ export function NotificationsModal({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[11px] font-extrabold transition cursor-pointer"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  Hamısını oxunmuş et
+                  {t('mark_all_read')}
                 </button>
               </div>
             )}
@@ -161,10 +167,10 @@ export function NotificationsModal({
                   <Bell className="w-7 h-7" />
                 </div>
                 <div className="text-base font-black text-white">
-                  Yeni bildiriş yoxdur
+                  {t('notifications_empty_title')}
                 </div>
                 <p className="text-xs text-emerald-200/70 max-w-xs leading-relaxed">
-                  Dostluq təklifləri, yeni mesajlar və oyuna dəvətlər gəldikdə burada görünəcək.
+                  {t('notifications_empty_desc')}
                 </p>
               </div>
             ) : (
@@ -173,7 +179,7 @@ export function NotificationsModal({
                   <div className="space-y-2">
                     <div className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                       <UserPlus className="w-3.5 h-3.5" />
-                      Dostluq Təklifləri ({incomingRequests.length})
+                      {t('friend_requests_section')} ({incomingRequests.length})
                     </div>
 
                     {incomingRequests.map((req) => (
@@ -194,7 +200,7 @@ export function NotificationsModal({
                               {req.profile.username}
                             </div>
                             <div className="text-[11px] text-emerald-200/75">
-                              {req.profile.rating} ELO • Dostluq istəyi göndərib
+                              {req.profile.rating} ELO • {t('sent_friend_request')}
                             </div>
                           </div>
                         </div>
@@ -208,18 +214,18 @@ export function NotificationsModal({
                                 req.profile.id,
                               )
                             }
-                            title="Qəbul et"
+                            title={t('accept_btn')}
                             className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-black flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>Qəbul</span>
+                            <span>{t('accept_short')}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() =>
                               void onDeclineFriendRequest(req.friendshipId)
                             }
-                            title="Rədd et"
+                            title={t('decline_btn')}
                             className="p-2 rounded-xl bg-white/10 hover:bg-rose-500/25 text-rose-300 transition cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -234,7 +240,7 @@ export function NotificationsModal({
                   <div className="space-y-2">
                     <div className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                       <MessageCircle className="w-3.5 h-3.5 text-amber-300" />
-                      Yeni Mesajlar ({totalUnreadMessages})
+                      {t('new_messages_section')} ({totalUnreadMessages})
                     </div>
 
                     {unreadFriends.map((f) => {
@@ -267,13 +273,13 @@ export function NotificationsModal({
                                 {f.profile.username}
                               </div>
                               <div className="text-xs text-amber-200/90 truncate">
-                                Sizə {count} oxunmamış mesaj göndərib
+                                {t('unread_messages_count', { count })}
                               </div>
                             </div>
                           </div>
 
                           <span className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-extrabold">
-                            Oxu
+                            {t('read_btn')}
                           </span>
                         </button>
                       )
@@ -285,7 +291,7 @@ export function NotificationsModal({
                   <div className="space-y-2">
                     <div className="text-[11px] font-black uppercase tracking-wider text-emerald-200/80 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                      Oyun Dəvətləri və Bildirişlər
+                      {t('invites_and_alerts_section')}
                     </div>
 
                     {notifications.map((n) => {
@@ -337,7 +343,7 @@ export function NotificationsModal({
                                   {n.body}
                                 </p>
                                 <div className="mt-1 text-[10px] text-emerald-200/50">
-                                  {formatRelativeTime(n.created_at)}
+                                  {formatRelativeTime(n.created_at, t)}
                                 </div>
                               </div>
                             </div>
@@ -348,7 +354,7 @@ export function NotificationsModal({
                                 e.stopPropagation()
                                 void onDeleteNotification(n.id)
                               }}
-                              title="Sil"
+                              title={t('delete_btn')}
                               className="p-1.5 rounded-lg hover:bg-white/10 text-emerald-200/50 hover:text-rose-300 transition cursor-pointer shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -369,7 +375,7 @@ export function NotificationsModal({
                                 className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
                               >
                                 <Swords className="w-3.5 h-3.5" />
-                                <span>Oyuna Qoşul (#{n.payload.room_code})</span>
+                                <span>{t('join_game_btn')} (#{n.payload.room_code})</span>
                               </button>
                             </div>
                           )}

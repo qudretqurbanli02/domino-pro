@@ -139,6 +139,16 @@
       "properties": {
         "ok": { "type": "boolean" }
       }
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Public global application configuration and admin announcement banner.",
+      "type": "object",
+      "properties": {
+        "message": { "type": "string", "description": "Global announcement text", "maxLength": 500 },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+      },
+      "required": ["message", "updated_at"]
     }
   },
   "firestore": {
@@ -173,6 +183,10 @@
     "/game_rooms/{roomId}/voice_signals/{signalId}": {
       "schema": { "$ref": "#/entities/VoiceSignal" },
       "description": "Ephemeral WebRTC signaling messages for voice chat inside a room."
+    },
+    "/app_config/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global application configuration readable by signed-in players and writable only by admins."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionProbe" },

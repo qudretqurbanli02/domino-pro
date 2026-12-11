@@ -109,10 +109,14 @@ export function PlayerAvatar({
 
   return (
     <div
-      className={`relative shrink-0 ${s.outer} ${s.radius} ${s.pad} ${frame.ringClass} ${frame.glowClass} ${
-        frame.animated ? 'animate-pulse' : ''
-      }`}
+      className={`relative shrink-0 ${s.outer} ${s.radius} ${s.pad} ${frame.ringClass} ${frame.glowClass}`}
     >
+      {frame.animated && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[1px] rounded-[inherit] ring-2 ring-amber-300/75 animate-pulse"
+        />
+      )}
       <div
         className={`w-full h-full ${s.innerRadius} bg-gradient-to-br ${preset.bgClass} overflow-hidden flex items-center justify-center relative`}
       >

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -129,6 +130,7 @@ function FriendProfileModalBody({
   onRemoveFriend,
   onMessagesRead,
 }: Omit<FriendProfileModalProps, 'friend'> & { friend: FriendItem }) {
+  const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState<'profile' | 'chat'>('profile')
   const [messages, setMessages] = useState<FriendMessage[]>([])
   const [loadingMsgs, setLoadingMsgs] = useState(true)
@@ -304,29 +306,29 @@ function FriendProfileModalBody({
   const publicBadges = [
     {
       id: 'first-win',
-      title: 'İlk Qələbə',
-      desc: '1+ qələbə qazanıb',
+      title: t('badge_first_win_title'),
+      desc: t('badge_first_win_desc'),
       unlocked: p.wins >= 1,
       icon: Trophy,
     },
     {
       id: 'hot-streak',
-      title: 'Seriya Ustası',
-      desc: '3+ ardıcıl qələbə',
+      title: t('badge_streak_title'),
+      desc: t('badge_streak_desc'),
       unlocked: p.streak >= 3,
       icon: Flame,
     },
     {
       id: 'master-elo',
-      title: 'Domino Ustası',
-      desc: '1800+ ELO reytinq',
+      title: t('badge_master_title'),
+      desc: t('badge_master_desc'),
       unlocked: p.rating >= 1800,
       icon: Crown,
     },
     {
       id: 'veteran',
-      title: 'Təcrübəli Oyunçu',
-      desc: '20+ tamamlanmış oyun',
+      title: t('badge_veteran_title'),
+      desc: t('badge_veteran_desc'),
       unlocked: totalGames >= 20,
       icon: Shield,
     },
@@ -362,18 +364,18 @@ function FriendProfileModalBody({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-emerald-100 text-xs font-extrabold transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>{activeTab === 'chat' ? 'Profil' : 'Geri'}</span>
+                <span>{activeTab === 'chat' ? t('nav_profile') : t('back_label')}</span>
               </button>
 
               <div className="text-xs font-black uppercase tracking-widest text-amber-300">
-                {activeTab === 'profile' ? 'Oyunçu Profili' : 'Dost Söhbəti'}
+                {activeTab === 'profile' ? t('friend_profile_title') : t('friend_chat_title')}
               </div>
 
               <button
                 type="button"
                 onClick={onClose}
                 className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white transition cursor-pointer"
-                title="Bağla"
+                title={t('legal_close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -413,7 +415,7 @@ function FriendProfileModalBody({
                   {p.streak > 0 && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/35 text-orange-300 text-[11px] font-extrabold">
                       <Flame className="w-3 h-3" />
-                      {p.streak} seriya
+                      {p.streak} {t('streak_label')}
                     </span>
                   )}
                 </div>
@@ -425,7 +427,7 @@ function FriendProfileModalBody({
                     className="relative py-3 px-4 rounded-2xl bg-[#0e4f3c] hover:bg-[#13634b] border border-emerald-400/35 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition active:scale-[0.98] cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4 text-amber-300" />
-                    <span>Mesaj yaz</span>
+                    <span>{t('write_message')}</span>
                     {unreadCount > 0 && (
                       <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#052219] text-[10px] font-black flex items-center justify-center">
                         {unreadCount}
@@ -442,7 +444,7 @@ function FriendProfileModalBody({
                     className="py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition active:scale-[0.98] cursor-pointer"
                   >
                     <Swords className="w-4 h-4" />
-                    <span>Oyuna dəvət et</span>
+                    <span>{t('invite_to_play')}</span>
                   </button>
                 </div>
               </div>
@@ -475,7 +477,7 @@ function FriendProfileModalBody({
                   className="shrink-0 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Swords className="w-3.5 h-3.5" />
-                  Oyna
+                  {t('play_btn')}
                 </button>
               </div>
             )}
@@ -487,12 +489,12 @@ function FriendProfileModalBody({
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-extrabold text-emerald-100 flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4 text-amber-300" />
-                    Rütbə İrəliləyişi
+                    {t('rank_progression')}
                   </span>
                   <span className="font-black text-amber-300">
                     {rank.nextTier
                       ? `${rank.nextTier.title} (+${rank.pointsToNext} ELO)`
-                      : 'Maksimum Zirvə'}
+                      : t('max_peak')}
                   </span>
                 </div>
                 <div className="w-full h-3 rounded-full bg-black/55 p-0.5 border border-white/10 overflow-hidden">
@@ -516,10 +518,10 @@ function FriendProfileModalBody({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-emerald-100 flex items-center gap-1.5">
                     <Trophy className="w-4 h-4 text-amber-300" />
-                    Oyun Statistikası
+                    {t('game_stats_title')}
                   </span>
                   <span className="text-xs font-black text-amber-300 tabular-nums">
-                    {winRate}% qələbə
+                    {winRate}% {t('win_label')}
                   </span>
                 </div>
 
@@ -529,7 +531,7 @@ function FriendProfileModalBody({
                       {totalGames}
                     </div>
                     <div className="text-[10px] font-bold text-emerald-200/70">
-                      Oyun
+                      {t('stats_games')}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
@@ -537,7 +539,7 @@ function FriendProfileModalBody({
                       {p.wins}
                     </div>
                     <div className="text-[10px] font-bold text-emerald-200/70">
-                      Qələbə
+                      {t('stats_wins')}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
@@ -545,7 +547,7 @@ function FriendProfileModalBody({
                       {p.losses}
                     </div>
                     <div className="text-[10px] font-bold text-emerald-200/70">
-                      Məğlub.
+                      {t('stats_losses_short')}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-center">
@@ -553,7 +555,7 @@ function FriendProfileModalBody({
                       {p.streak}
                     </div>
                     <div className="text-[10px] font-bold text-emerald-200/70">
-                      Seriya
+                      {t('stats_streak')}
                     </div>
                   </div>
                 </div>
@@ -570,8 +572,8 @@ function FriendProfileModalBody({
                     />
                   </div>
                   <div className="flex justify-between text-[10px] font-bold text-emerald-200/60">
-                    <span>Qələbə: {winRate}%</span>
-                    <span>Məğlubiyyət: {lossRate}%</span>
+                    <span>{t('stats_wins')}: {winRate}%</span>
+                    <span>{t('stats_losses')}: {lossRate}%</span>
                   </div>
                 </div>
               </div>
@@ -580,13 +582,13 @@ function FriendProfileModalBody({
                 <div className="space-y-1">
                   <div className="text-[11px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5" />
-                    Seçilmiş Arena Üslubu
+                    {t('selected_arena_style')}
                   </div>
                   <div className="text-sm text-white font-extrabold">
-                    Daş: {TILE_LABELS[friendTileTheme] ?? friendTileTheme}
+                    {t('tile_label')}: {TILE_LABELS[friendTileTheme] ?? friendTileTheme}
                   </div>
                   <div className="text-xs text-emerald-200/75">
-                    Masa: {TABLE_LABELS[friendTableTheme] ?? friendTableTheme}
+                    {t('table_label')}: {TABLE_LABELS[friendTableTheme] ?? friendTableTheme}
                   </div>
                 </div>
                 <div className="shrink-0 pointer-events-none">
@@ -602,7 +604,7 @@ function FriendProfileModalBody({
               <div className="space-y-2">
                 <div className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
                   <User className="w-3.5 h-3.5 text-amber-300" />
-                  Qazanılmış Nişanlar
+                  {t('earned_badges')}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   {publicBadges.map((b) => {
@@ -647,12 +649,12 @@ function FriendProfileModalBody({
                     className="w-full py-3 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <UserMinus className="w-4 h-4" />
-                    Dostluqdan çıxar
+                    {t('remove_friend')}
                   </button>
                 ) : (
                   <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-400/40 space-y-2.5">
                     <div className="text-xs text-rose-100 font-bold text-center">
-                      {p.username} dost siyahınızdan silinsin?
+                      {t('remove_friend_confirm', { name: p.username })}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -660,7 +662,7 @@ function FriendProfileModalBody({
                         onClick={() => setConfirmRemove(false)}
                         className="py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer"
                       >
-                        Ləğv et
+                        {t('cancel_btn')}
                       </button>
                       <button
                         type="button"
@@ -670,7 +672,7 @@ function FriendProfileModalBody({
                         }}
                         className="py-2.5 rounded-xl bg-rose-500 text-white text-xs font-black cursor-pointer"
                       >
-                        Bəli, sil
+                        {t('confirm_delete_btn')}
                       </button>
                     </div>
                   </div>
@@ -682,7 +684,7 @@ function FriendProfileModalBody({
               <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5">
                 {chatError && (
                   <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 leading-relaxed">
-                    Mesaj xidməti xətası: {chatError}
+                    {t('chat_error_prefix')}: {chatError}
                   </div>
                 )}
 
@@ -696,10 +698,10 @@ function FriendProfileModalBody({
                       {'🎲'}
                     </div>
                     <div className="text-sm font-extrabold text-white">
-                      {p.username} ilə söhbətə başla
+                      {t('start_chat_with', { name: p.username })}
                     </div>
                     <p className="text-xs text-emerald-200/70 max-w-xs">
-                      Aşağıdan mesaj yaza və ya bir toxunuşla emoji göndərə bilərsiniz.
+                      {t('start_chat_hint')}
                     </p>
                   </div>
                 ) : (
@@ -732,7 +734,7 @@ function FriendProfileModalBody({
                               </div>
                               <div className="min-w-0">
                                 <div className="text-xs font-black text-amber-300">
-                                  Şəxsi Oyun Təklifi
+                                  {t('private_invite_card')}
                                 </div>
                                 {inviteVariant && (
                                   <div className="text-[11px] text-emerald-100/80 truncate">
@@ -743,7 +745,7 @@ function FriendProfileModalBody({
                             </div>
 
                             <div className="px-2.5 py-1.5 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between text-[11px]">
-                              <span className="text-emerald-200/75 font-bold">Otaq kodu:</span>
+                              <span className="text-emerald-200/75 font-bold">{t('room_code_label')}:</span>
                               <span className="font-black tracking-widest text-amber-300">
                                 {inviteCode}
                               </span>
@@ -756,11 +758,11 @@ function FriendProfileModalBody({
                                 className="w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-[#052219] text-xs font-black shadow flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
                               >
                                 <Swords className="w-3.5 h-3.5" />
-                                Oyuna Qoşul
+                                {t('join_game_btn')}
                               </button>
                             ) : (
                               <div className="text-[10px] font-bold text-emerald-200/70 text-center">
-                                Çat vasitəsilə dəvət göndərildi
+                                {t('invite_sent_chat')}
                               </div>
                             )}
                           </div>
@@ -801,7 +803,7 @@ function FriendProfileModalBody({
                       type="button"
                       disabled={sending}
                       onClick={() => void handleSendText(item.char)}
-                      title={`${item.label} göndər`}
+                      title={item.label}
                       className="shrink-0 w-8 h-8 rounded-xl bg-white/5 hover:bg-amber-400/20 border border-white/10 flex items-center justify-center text-base transition active:scale-90 cursor-pointer"
                     >
                       {item.char}
@@ -819,14 +821,14 @@ function FriendProfileModalBody({
                     >
                       <div className="flex items-center justify-between mb-1.5 px-1">
                         <span className="text-[10px] font-bold text-emerald-200/75">
-                          Mətnə əlavə et
+                          {t('add_to_text')}
                         </span>
                         <button
                           type="button"
                           onClick={() => setEmojiOpen(false)}
                           className="text-[10px] text-amber-300 font-bold cursor-pointer"
                         >
-                          Bağla
+                          {t('legal_close')}
                         </button>
                       </div>
                       <div className="grid grid-cols-8 gap-1">
@@ -856,7 +858,7 @@ function FriendProfileModalBody({
                   <button
                     type="button"
                     onClick={() => setEmojiOpen((prev) => !prev)}
-                    title="Emojilər"
+                    title="Emoji"
                     className={`p-2.5 rounded-xl border transition cursor-pointer shrink-0 ${
                       emojiOpen
                         ? 'bg-amber-400/25 border-amber-400 text-amber-300'
@@ -871,7 +873,7 @@ function FriendProfileModalBody({
                     type="text"
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    placeholder={`${p.username} üçün mesaj yaz...`}
+                    placeholder={t('chat_input_placeholder', { name: p.username })}
                     maxLength={500}
                     className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[#041812] border border-emerald-500/30 text-xs sm:text-sm text-white placeholder-emerald-300/40 focus:outline-none focus:border-amber-400"
                   />

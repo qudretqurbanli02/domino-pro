@@ -9,6 +9,7 @@ interface DominoTileProps {
   size?: 'sm' | 'md' | 'lg'
   selected?: boolean
   playable?: boolean
+  dimmed?: boolean
   faceDown?: boolean
   onClick?: () => void
 }
@@ -184,6 +185,7 @@ export function DominoTile({
   size = 'md',
   selected = false,
   playable = false,
+  dimmed = false,
   faceDown = false,
   onClick,
 }: DominoTileProps) {
@@ -256,7 +258,9 @@ export function DominoTile({
       ? 'ring-2 ring-amber-400 shadow-[0_12px_24px_rgba(251,191,36,0.45)]'
       : playable
         ? 'ring-2 ring-emerald-400/80 shadow-lg'
-        : 'shadow-[0_4px_10px_rgba(0,0,0,0.45)]'
+        : dimmed
+          ? 'opacity-45 shadow-[0_2px_6px_rgba(0,0,0,0.35)]'
+          : 'shadow-[0_4px_10px_rgba(0,0,0,0.45)]'
   } flex ${isVertical ? 'flex-col' : 'flex-row'} items-center justify-between overflow-hidden select-none ${
     onClick ? 'cursor-pointer' : ''
   }`
@@ -279,6 +283,7 @@ export function DominoTile({
   return (
     <motion.button
       type="button"
+      aria-label={`Domino ${top}-${bottom}`}
       onClick={onClick}
       whileHover={{ y: -6, scale: 1.04 }}
       whileTap={{ scale: 0.96 }}

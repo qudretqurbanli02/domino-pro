@@ -59,6 +59,12 @@ export interface UndoSnapshot {
   hostHand: DominoTileData[]
   guestHand: DominoTileData[]
   handsByUserId?: Record<string, DominoTileData[]>
+  hostScore: number
+  guestScore: number
+  scoresByUserId?: Record<string, number>
+  teamScores?: { A: number; B: number }
+  activeTurnUserId?: string
+  turn: 'host' | 'guest'
   bazaar: DominoTileData[]
   rootTile: DominoTileData | null
   leftArm: PlacedArmTile[]
@@ -226,7 +232,7 @@ export function buildInitialOnlineGameState(
   seats.forEach((s, idx) => {
     handsByUserId[s.userId] = dealt.hands[idx] ?? []
     scoresByUserId[s.userId] =
-      prevScoresByUserId?.[s.userId] ?? (idx === 0 ? hostScore : guestScore)
+      prevScoresByUserId?.[s.userId] ?? (idx === 0 ? hostScore : idx === 1 ? guestScore : 0)
     timeoutsByUserId[s.userId] = 0
   })
 
@@ -256,7 +262,7 @@ export function buildInitialOnlineGameState(
     rightEnd: null,
     latestTileId: null,
     turn: dealt.starterIndex === 0 ? 'host' : 'guest',
-    turnStartedAt: Date.now() + 2600,
+    turnStartedAt: Date.now() + (normalizedMax >= 3 ? 5000 : 4300),
     hostConsecutiveTimeouts: 0,
     guestConsecutiveTimeouts: 0,
     roundSummary: null,

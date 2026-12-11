@@ -304,14 +304,14 @@ export function GameBoard({
                 <motion.button
                   type="button"
                   initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: [1, 1.05, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.25 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 48,
                     top: centerY + layout.leftDropTarget.cy - 24,
                   }}
-                  className="absolute w-24 h-12 rounded-xl border-2 border-dashed border-amber-400 bg-amber-400/15 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1 shadow-lg cursor-pointer"
+                  className="absolute w-24 h-12 rounded-xl border-2 border-dashed border-amber-400 bg-amber-400/15 text-amber-200 text-xs font-extrabold flex items-center justify-center gap-1 shadow-lg cursor-pointer animate-pulse"
                 >
                   <Plus className="w-4 h-4" />
                   {t('your_turn')}
@@ -358,10 +358,16 @@ export function GameBoard({
                   const isRightChoiceTile =
                     isBothEndsChoice && tile.id === rightEndTileId
                   const isEndChoiceTile = isLeftChoiceTile || isRightChoiceTile
+                  const expectsFlight = Boolean(
+                    latestTileId &&
+                    latestTileOrigin &&
+                    latestTileOrigin.tileId === latestTileId &&
+                    winningTileId !== latestTileId,
+                  )
                   const isWaitingForFlight =
+                    expectsFlight &&
                     tile.id === latestTileId &&
-                    settledTileId !== tile.id &&
-                    !isWinningTile
+                    settledTileId !== tile.id
 
                   return (
                     <motion.div
@@ -415,7 +421,7 @@ export function GameBoard({
                             ? {
                                 x: 0,
                                 y: 0,
-                                scale: [1.1, 1.18, 1.1],
+                                scale: 1.12,
                                 rotate: 0,
                                 opacity: 1,
                               }
@@ -435,13 +441,7 @@ export function GameBoard({
                               ease: [0.22, 1, 0.36, 1],
                             }
                           : isEndChoiceTile
-                            ? {
-                                scale: {
-                                  repeat: Infinity,
-                                  duration: 1.1,
-                                  ease: 'easeInOut',
-                                },
-                              }
+                            ? { duration: 0.2 }
                             : { duration: 0 }
                       }
                       style={{
@@ -460,7 +460,7 @@ export function GameBoard({
                         isWinningTile
                           ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_28px_rgba(251,191,36,0.95)]'
                           : isEndChoiceTile
-                            ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer'
+                            ? 'ring-[3px] ring-amber-400 rounded-xl shadow-[0_0_24px_rgba(251,191,36,0.95)] cursor-pointer animate-pulse'
                             : tile.isLatest && !isWaitingForFlight
                               ? activeToneStyle.tileRingClass
                               : ''
@@ -483,14 +483,14 @@ export function GameBoard({
                 <motion.button
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
-                  animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.25, ease: 'easeInOut' }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.2 }}
                   onClick={() => onSelectDropSide('left')}
                   style={{
                     left: centerX + layout.leftDropTarget.cx - 24,
                     top: centerY + layout.leftDropTarget.cy - 18,
                   }}
-                  className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20"
+                  className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20 animate-pulse"
                 >
                   +{layout.leftDropTarget.expectedValue}
                 </motion.button>
@@ -501,14 +501,14 @@ export function GameBoard({
                 <motion.button
                   type="button"
                   initial={{ scale: 0.8, opacity: 0 }}
-                  animate={{ scale: [1, 1.08, 1], opacity: 1 }}
-                  transition={{ repeat: Infinity, duration: 1.25, ease: 'easeInOut' }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.2 }}
                   onClick={() => onSelectDropSide('right')}
                   style={{
                     left: centerX + layout.rightDropTarget.cx - 24,
                     top: centerY + layout.rightDropTarget.cy - 18,
                   }}
-                  className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20"
+                  className="absolute w-12 h-9 rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/25 hover:bg-amber-400/40 text-amber-100 text-[10px] font-black flex items-center justify-center shadow-lg cursor-pointer z-20 animate-pulse"
                 >
                   +{layout.rightDropTarget.expectedValue}
                 </motion.button>

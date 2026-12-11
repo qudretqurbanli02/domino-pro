@@ -395,6 +395,7 @@ export function App() {
     setDominoVariant,
     toggleSound,
     economy,
+    heldWheelCoins,
     isAdmin, setIsAdmin, adminPrivileges, getHasClaimableRewards,
     unlockShopItem,
     updateUsername,
@@ -487,7 +488,6 @@ export function App() {
     })
   }
   const [profileTab, setProfileTab] = useState<'stats' | 'ranks'>('stats')
-  const [variantFilter, setVariantFilter] = useState<'all' | 'classic' | 'points' | 'large'>('all'); void variantFilter; void setVariantFilter
   const [lobbyFocusMode, setLobbyFocusMode] = useState<'quick' | 'private'>('quick')
   const [roomMaxPlayers, setRoomMaxPlayers] = useState<2 | 3 | 4>(2)
   const [roomTargetScore, setRoomTargetScore] = useState<number>(101)
@@ -497,6 +497,12 @@ export function App() {
   const [roomAssistMode, setRoomAssistMode] = useState<boolean>(true)
   const [privateLobbyTab, setPrivateLobbyTab] = useState<'create' | 'join'>('create')
   const [launchFlow, setLaunchFlow] = useState<{ mode: 'bot' | 'online' | 'private'; step: 'difficulty' | 'variant' } | null>(null)
+  const [inviteTargetFriend, setInviteTargetFriend] = useState<FriendItem | null>(null)
+  const [inviteVariant, setInviteVariant] = useState<DominoVariantId>('classic')
+  const [inviteMaxPlayers, setInviteMaxPlayers] = useState<2 | 3 | 4>(2)
+  const [inviteIsTeam2v2, setInviteIsTeam2v2] = useState<boolean>(false)
+  const [inviteTurnSeconds, setInviteTurnSeconds] = useState<number>(30)
+  const [inviteAssistMode, setInviteAssistMode] = useState<boolean>(true)
   const myRank = getPlayerRankInfo(user?.rating)
   const myExtraStats = getExtraPlayerStats(
     user?.id ?? user?.username,
@@ -779,17 +785,43 @@ export function App() {
     }
   }, [user, notificationsSubscribed])
 
-  const handleCreatePrivateRoom = async (inviteFriendId?: string) => {
+  const openFriendInviteModal = (friend: FriendItem) => {
+    setInviteVariant(dominoVariant)
+    setInviteMaxPlayers(roomMaxPlayers)
+    setInviteIsTeam2v2(roomMaxPlayers === 4 ? roomIsTeam2v2 : false)
+    setInviteTurnSeconds(roomTurnSeconds)
+    setInviteAssistMode(roomAssistMode)
+    setInviteTargetFriend(friend)
+  }
+
+  const handleCreatePrivateRoom = async (
+    inviteFriendId?: string,
+    overrides?: {
+      variant?: DominoVariantId
+      maxPlayers?: 2 | 3 | 4
+      isTeam2v2?: boolean
+      turnDurationSec?: number
+      assistMode?: boolean
+    },
+  ) => {
     if (!user || user.isGuest || !user.id) return
+    const finalVariant = overrides?.variant ?? dominoVariant
+    const finalMaxPlayers = overrides?.maxPlayers ?? roomMaxPlayers
+    const finalIsTeam2v2 =
+      finalMaxPlayers === 4 ? (overrides?.isTeam2v2 ?? roomIsTeam2v2) : false
+    const finalTargetScore = finalVariant === 'telefon' ? 150 : 101
+    const finalTurnSeconds = overrides?.turnDurationSec ?? roomTurnSeconds
+    const finalAssistMode = overrides?.assistMode ?? roomAssistMode
+
     setLobbyError(null)
     setLobbyBusy(true)
-    const res = await createRoom(user.id, user.username, true, dominoVariant, {
-      maxPlayers: roomMaxPlayers,
-      targetScore: roomTargetScore,
-      turnDurationSec: roomTurnSeconds,
+    const res = await createRoom(user.id, user.username, true, finalVariant, {
+      maxPlayers: finalMaxPlayers,
+      targetScore: finalTargetScore,
+      turnDurationSec: finalTurnSeconds,
       allowUndo: roomAllowUndo,
-      isTeam2v2: roomMaxPlayers === 4 ? roomIsTeam2v2 : false,
-      assistMode: roomAssistMode,
+      isTeam2v2: finalIsTeam2v2,
+      assistMode: finalAssistMode,
     })
     setLobbyBusy(false)
     if (res.error || !res.room) {
@@ -798,7 +830,7 @@ export function App() {
     }
     if (inviteFriendId) {
       const selectedVariantTitle =
-        (DOMINO_VARIANTS.find((v) => v.id === dominoVariant) ?? DOMINO_VARIANTS[0]).title
+        (DOMINO_VARIANTS.find((v) => v.id === finalVariant) ?? DOMINO_VARIANTS[0]).title
       void sendFriendMessage(
         user.id,
         inviteFriendId,
@@ -966,23 +998,6 @@ export function App() {
       window.history.pushState({ dominoScreen: screen }, '')
     }
   }, [screen])
-
-  const safeDisplayName =
-    (user?.username ?? '').replace(
-      /[^a-zA-Z0-9\u0259\u018f\u0131\u0130\u00f6\u00d6\u00fc\u00dc\u00e7\u00c7\u015f\u015e\u011f\u011e_-]/g,
-      '',
-    ).length >= 2
-      ? (user?.username ?? 'Oyun\u00e7u')
-      : 'Oyun\u00e7u'
-
-      .replace(
-        /[^a-zA-Z0-9\u0259\u018f\u0131\u0130\u00f6\u00d6\u00fc\u00dc\u00e7\u00c7\u015f\u015e\u011f\u011e]/g,
-        '',
-      )
-      .slice(0, 2)
-      .toUpperCase() || 'DP'
-
-  void safeDisplayName
 
   const activeTable =
     TABLE_THEMES.find((tbl) => tbl.id === tableTheme) ?? TABLE_THEMES[0]
@@ -1217,7 +1232,7 @@ export function App() {
                       onClick={() => void handleForgotPassword()}
                       className="text-[11px] font-bold text-amber-300 hover:text-amber-200 transition cursor-pointer disabled:opacity-50"
                     >
-                      Şifrəni unutdum?
+                      {t('forgot_password')}
                     </button>
                   )}
                 </div>
@@ -1234,7 +1249,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setShowAuthPassword((v) => !v)}
-                    aria-label="Şifrəni göstər və ya gizlət"
+                    aria-label={t('toggle_password_visibility')}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300/70 hover:text-amber-300 cursor-pointer"
                   >
                     {showAuthPassword ? (
@@ -1258,7 +1273,7 @@ export function App() {
 
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-emerald-400/20" />
-              <span className="text-xs text-emerald-200/50 uppercase">və ya</span>
+              <span className="text-xs text-emerald-200/50 uppercase">{t('or_separator')}</span>
               <div className="h-px flex-1 bg-emerald-400/20" />
             </div>
 
@@ -1287,7 +1302,7 @@ export function App() {
                     d="M21.1 12.3c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.2-1 2.2-2.1 2.9l2.9 2.4c1.7-1.6 2.9-4 2.9-7.6z"
                   />
                 </svg>
-                <span>Google ilə daxil ol</span>
+                <span>{t('google_auth')}</span>
               </button>
 
               <button
@@ -1360,11 +1375,11 @@ export function App() {
             <button
               type="button"
               onClick={() => setScreen('quests')}
-              title="Qəpik Balansı və Tapşırıqlar"
+              title={t('coins_quests_tooltip')}
               className="relative inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-100 text-xs font-black tabular-nums cursor-pointer transition active:scale-95"
             >
               <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>{economy.coins.toLocaleString()}</span>
+              <span>{Math.max(0, economy.coins - heldWheelCoins).toLocaleString()}</span>
               <span className="w-4 h-4 rounded-full bg-amber-400 text-[#041d15] flex items-center justify-center text-[11px] font-black leading-none">
                 +
               </span>
@@ -1385,7 +1400,8 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen(true)}
-                  title="Bildirişlər"
+                  aria-label={t('notifications_btn')}
+                  title={t('notifications_btn')}
                   className="relative w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-emerald-100 hover:text-amber-300 flex items-center justify-center transition active:scale-95 cursor-pointer"
                 >
                   <Bell className="w-4 h-4 shrink-0" />
@@ -1986,7 +2002,7 @@ export function App() {
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#072b21] border border-amber-400/35 text-xs font-black text-amber-200 tabular-nums">
                     <Coins className="w-3.5 h-3.5 text-amber-300" />
-                    <span>{economy.coins.toLocaleString()}</span>
+                    <span>{Math.max(0, economy.coins - heldWheelCoins).toLocaleString()}</span>
                   </div>
                   <button
                     type="button"
@@ -2390,6 +2406,7 @@ export function App() {
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
+                      aria-label={t('back_home')}
                       onClick={() => setScreen('home')}
                       className="w-9 h-9 rounded-xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"
                     >
@@ -2588,7 +2605,7 @@ export function App() {
                         {t('customize_shop')}
                       </div>
                       <div className="text-xl font-black text-amber-300 tabular-nums leading-tight">
-                        {economy.coins.toLocaleString()} Qəpik
+                        {Math.max(0, economy.coins - heldWheelCoins).toLocaleString()} {t('coins_unit')}
                       </div>
                     </div>
                   </div>
@@ -2939,9 +2956,9 @@ export function App() {
           })()}
 
           {screen === 'leaderboard' && (() => {
-            const canViewFullLeaderboardNames =
-              isAdminUser(user) &&
-              (isAdmin ? adminPrivileges.showFullLeaderboardNames : true)
+            const canViewFullLeaderboardNames = Boolean(
+              isAdminUser(user) && isAdmin && adminPrivileges.showFullLeaderboardNames,
+            )
             return (
               <motion.div
                 key="leaderboard"
@@ -2956,7 +2973,7 @@ export function App() {
                     </h2>
                     {!leaderboardLoading && (
                       <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-bold text-emerald-200 tabular-nums">
-                        {filteredLeaderboard.length} oyunçu
+                        {filteredLeaderboard.length} {t('players_unit')}
                       </span>
                     )}
                   </div>
@@ -2964,7 +2981,7 @@ export function App() {
                     type="button"
                     onClick={() => void loadLeaderboardData()}
                     className="p-2 rounded-xl bg-[#0b3f30] border border-emerald-500/25 text-amber-300 hover:brightness-110 cursor-pointer"
-                    title="Yenilə"
+                    title={t('refresh_btn')}
                   >
                     <RefreshCw
                       className={`w-4 h-4 ${leaderboardLoading ? 'animate-spin' : ''}`}
@@ -3005,7 +3022,7 @@ export function App() {
                         : 'bg-[#052219]/80 text-emerald-200/80 border-emerald-500/20 hover:border-emerald-400/40'
                     }`}
                   >
-                    Hamısı ({leaderboardCategoryCounts.all})
+                    {t('all_filter')} ({leaderboardCategoryCounts.all})
                   </button>
                   {Object.values(LEADERBOARD_CATEGORY_META).map((cat) => (
                     <button
@@ -3034,7 +3051,7 @@ export function App() {
                       </span>
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold text-amber-200/80">
-                          Sənin Reytinq Yerin
+                          {t('your_rank_pos')}
                         </div>
                         <div className="text-xs font-extrabold text-white truncate">
                           {user.username}
@@ -3046,7 +3063,7 @@ export function App() {
                         {user.rating} ELO
                       </div>
                       <div className="text-[10px] text-emerald-200/70 tabular-nums">
-                        {periodLeaderboard.length} oyunçu içində
+                        {t('among_players', { count: periodLeaderboard.length })}
                       </div>
                     </div>
                   </div>
@@ -3058,7 +3075,7 @@ export function App() {
                   </div>
                 ) : visibleLeaderboard.length === 0 ? (
                   <div className="p-6 rounded-2xl bg-[#0b3f30]/70 border border-emerald-500/20 text-center text-xs text-emerald-200/80">
-                    Bu kateqoriya üzrə oyunçu tapılmadı.
+                    {t('leaderboard_empty_cat')}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -3102,7 +3119,7 @@ export function App() {
                                 </span>
                                 {isMe && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#052219] font-extrabold">
-                                    Siz
+                                    {t('you_badge')}
                                   </span>
                                 )}
                                 {catMeta && (
@@ -3119,7 +3136,7 @@ export function App() {
                                 </span>
                                 <span>•</span>
                                 <span>
-                                  {row.wins} {t('stats_wins')} • {row.losses} məğlubiyyət
+                                  {row.wins} {t('stats_wins')} • {row.losses} {t('stats_losses').toLowerCase()}
                                 </span>
                               </div>
                             </div>
@@ -3140,7 +3157,7 @@ export function App() {
                           }
                           className="px-4 py-2 rounded-xl bg-[#0b3f30] border border-emerald-500/30 text-xs font-bold text-emerald-100 hover:border-amber-400/50 cursor-pointer"
                         >
-                          Daha 60 göstər ({filteredLeaderboard.length - leaderboardLimit} qalıb)
+                          {t('show_more_60', { count: filteredLeaderboard.length - leaderboardLimit })}
                         </button>
                         <button
                           type="button"
@@ -3149,7 +3166,7 @@ export function App() {
                           }
                           className="px-4 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
                         >
-                          Hamısını göstər ({filteredLeaderboard.length})
+                          {t('show_all_count', { count: filteredLeaderboard.length })}
                         </button>
                       </div>
                     )}
@@ -3242,15 +3259,19 @@ export function App() {
                               className="flex items-center justify-between p-3 rounded-2xl bg-[#0b3f30]/90 border border-amber-400/25"
                             >
                               <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-full bg-amber-400/20 text-amber-300 font-bold text-xs flex items-center justify-center">
-                                  {player.username.slice(0, 2).toUpperCase()}
-                                </div>
+                                <PlayerAvatar
+                                  username={player.username}
+                                  avatarId={player.avatar_id}
+                                  avatarUrl={player.avatar_url}
+                                  frameId={player.frame_id}
+                                  size="sm"
+                                />
                                 <div>
                                   <div className="text-sm font-bold text-white">
                                     {player.username}
                                   </div>
                                   <div className="text-[11px] text-emerald-200/70">
-                                    {player.rating} ELO • {player.wins} qələbə
+                                    {player.rating} ELO • {player.wins} {t('win_label')}
                                   </div>
                                 </div>
                               </div>
@@ -3258,7 +3279,7 @@ export function App() {
                               {alreadyConnected ? (
                                 <span className="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-[11px] font-bold flex items-center gap-1">
                                   <UserCheck className="w-3.5 h-3.5" />
-                                  Əlavə edilib
+                                  {t('friend_added_label')}
                                 </span>
                               ) : (
                                 <button
@@ -3269,7 +3290,7 @@ export function App() {
                                   className="px-3.5 py-2 rounded-xl bg-amber-400 text-[#052219] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                                 >
                                   <UserPlus className="w-3.5 h-3.5" />
-                                  Dost ol
+                                  {t('add_friend_btn')}
                                 </button>
                               )}
                             </div>
@@ -3282,7 +3303,7 @@ export function App() {
                   {socialData.incoming.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-xs font-bold text-amber-300">
-                        Gələn dostluq sorğuları ({socialData.incoming.length})
+                        {t('friend_requests_section')} ({socialData.incoming.length})
                       </div>
                       {socialData.incoming.map((req) => (
                         <div
@@ -3306,7 +3327,7 @@ export function App() {
                               className="px-3 py-1.5 rounded-xl bg-emerald-500 text-[#052219] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
-                              Qəbul et
+                              {t('accept_btn')}
                             </button>
                             <button
                               type="button"
@@ -3326,7 +3347,7 @@ export function App() {
                   {socialData.outgoing.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-xs font-bold text-emerald-200/75">
-                        Cavab gözləyən sorğular ({socialData.outgoing.length})
+                        {t('outgoing_requests_section')} ({socialData.outgoing.length})
                       </div>
                       {socialData.outgoing.map((req) => (
                         <div
@@ -3346,7 +3367,7 @@ export function App() {
                             }
                             className="text-xs text-rose-300 hover:underline cursor-pointer"
                           >
-                            Ləğv et
+                            {t('cancel_btn')}
                           </button>
                         </div>
                       ))}
@@ -3355,13 +3376,11 @@ export function App() {
 
                   <div className="space-y-2">
                     <div className="text-xs font-bold text-emerald-200">
-                      Dostlarım ({socialData.friends.length})
+                      {t('my_friends_section')} ({socialData.friends.length})
                     </div>
                     {socialData.friends.length === 0 ? (
                       <div className="p-5 rounded-2xl bg-[#0b3f30]/60 border border-emerald-500/20 text-center text-xs text-emerald-200/75">
-                        Hələlik dost siyahınız boşdur. Yuxarıdakı axtarış
-                        xanasından dostlarınızın istifadəçi adını yazıb sorğu
-                        göndərin.
+                        {t('friends_empty_hint')}
                       </div>
                     ) : (
                       socialData.friends.map((friend) => {
@@ -3396,14 +3415,14 @@ export function App() {
                                 </div>
                                 <div className="text-xs text-emerald-200/70 truncate">
                                   {friend.profile.rating} ELO •{' '}
-                                  {friend.profile.wins} qələbə
+                                  {friend.profile.wins} {t('win_label')}
                                 </div>
                               </div>
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => void handleCreatePrivateRoom(friend.profile.id)}
+                              onClick={() => openFriendInviteModal(friend)}
                               className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#052219] text-xs font-extrabold cursor-pointer"
                             >
                               {t('invite')}
@@ -3832,6 +3851,7 @@ export function App() {
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
+                    aria-label={t('back_home')}
                     onClick={() => setScreen('home')}
                     className="w-9 h-9 rounded-xl bg-[#093629] hover:bg-[#0d4a38] border border-emerald-500/25 flex items-center justify-center text-amber-300 transition active:scale-95 cursor-pointer"
                   >
@@ -3842,7 +3862,7 @@ export function App() {
                       {t('settings')}
                     </h2>
                     <p className="text-[11px] text-emerald-200/65">
-                      Oyun təcrübəsi və hesab tənzimləmələri
+                      {t('settings_sub')}
                     </p>
                   </div>
                 </div>
@@ -3851,7 +3871,7 @@ export function App() {
               {/* 1. Səs və Toxunuş Hissiyyatı */}
               <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-3">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
-                  Səs və Toxunuş Hissiyyatı
+                  {t('settings_audio_haptics')}
                 </div>
 
                 {/* Səs effektləri switch */}
@@ -3875,7 +3895,7 @@ export function App() {
                         {t('sound_fx')}
                       </div>
                       <div className="text-[11px] text-emerald-200/65 truncate">
-                        Daş səsi, gediş və qələbə effektləri
+                        {t('sound_fx_sub')}
                       </div>
                     </div>
                   </div>
@@ -3883,6 +3903,7 @@ export function App() {
                   <button
                     type="button"
                     role="switch"
+                    aria-label={t('sound_fx')}
                     aria-checked={soundEnabled}
                     onClick={toggleSound}
                     className={`relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 cursor-pointer border ${
@@ -3913,10 +3934,10 @@ export function App() {
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs sm:text-sm font-extrabold text-white">
-                        Vibrasiya (Haptic)
+                        {t('haptics_label')}
                       </div>
                       <div className="text-[11px] text-emerald-200/65 truncate">
-                        Daş qoyulanda və növbə keçəndə titrəmə
+                        {t('haptics_sub')}
                       </div>
                     </div>
                   </div>
@@ -3948,7 +3969,7 @@ export function App() {
                     {t('language')}
                   </span>
                   <span className="text-[11px] font-bold text-emerald-200/65">
-                    4 dil dəstəyi
+                    {t('four_lang_support')}
                   </span>
                 </div>
 
@@ -4009,7 +4030,7 @@ export function App() {
                     </div>
                     <div className="text-left min-w-0">
                       <div className="text-xs font-extrabold text-white">
-                        Masa və Daş Görünüşü
+                        {t('table_tile_look')}
                       </div>
                       <div className="text-[11px] text-emerald-200/65 truncate">
                         {activeTable.name} •{' '}
@@ -4018,7 +4039,7 @@ export function App() {
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-300 shrink-0">
-                    Dəyiş
+                    {t('change_btn')}
                     <ChevronRight className="w-4 h-4" />
                   </span>
                 </button>
@@ -4027,7 +4048,7 @@ export function App() {
               {/* 3. Qaydalar və Hüquqi Məlumatlar */}
               <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-2.5">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
-                  Qaydalar və Hüquqi Məlumatlar
+                  {t('legal_section_title')}
                 </div>
 
                 <div className="space-y-2">
@@ -4042,10 +4063,10 @@ export function App() {
                       </div>
                       <div className="text-left min-w-0">
                         <div className="text-xs font-extrabold text-white">
-                          Oyun Qaydaları
+                          {t('rules_card_title')}
                         </div>
                         <div className="text-[10px] text-emerald-200/65 truncate">
-                          Klassik, 101 və bütün domino rejimlərinin izahı
+                          {t('rules_card_sub')}
                         </div>
                       </div>
                     </div>
@@ -4063,10 +4084,10 @@ export function App() {
                       </div>
                       <div className="text-left min-w-0">
                         <div className="text-xs font-extrabold text-white">
-                          Məxfilik Siyasəti
+                          {t('privacy_card_title')}
                         </div>
                         <div className="text-[10px] text-emerald-200/65 truncate">
-                          Oyunçu məlumatlarının qorunması
+                          {t('privacy_card_sub')}
                         </div>
                       </div>
                     </div>
@@ -4084,10 +4105,10 @@ export function App() {
                       </div>
                       <div className="text-left min-w-0">
                         <div className="text-xs font-extrabold text-white">
-                          İstifadə Şərtləri
+                          {t('terms_card_title')}
                         </div>
                         <div className="text-[10px] text-emerald-200/65 truncate">
-                          Ədalətli oyun və platforma qaydaları
+                          {t('terms_card_sub')}
                         </div>
                       </div>
                     </div>
@@ -4099,7 +4120,7 @@ export function App() {
               {/* 4. Hesab və Təhlükəsizlik */}
               <div className="rounded-3xl bg-[#093629]/90 border border-emerald-500/25 p-4 shadow-lg space-y-2.5">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300/90">
-                  Hesab və İdarəetmə
+                  {t('account_mgmt_title')}
                 </div>
 
                 <div className="p-3 rounded-2xl bg-[#041d15] border border-white/10 flex items-center justify-between gap-2">
@@ -4113,8 +4134,8 @@ export function App() {
                       </div>
                       <div className="text-[10px] text-emerald-200/65 truncate">
                         {user?.isGuest
-                          ? 'Qonaq sessiyası (yerli yaddaş)'
-                          : 'Təsdiqlənmiş onlayn hesab'}
+                          ? t('guest_session_local')
+                          : t('verified_online_account')}
                       </div>
                     </div>
                   </div>
@@ -4125,7 +4146,7 @@ export function App() {
                         : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
                     }`}
                   >
-                    {user?.isGuest ? 'Qonaq' : 'Aktiv'}
+                    {user?.isGuest ? t('guest_badge') : t('active_badge')}
                   </span>
                 </div>
 
@@ -4164,7 +4185,7 @@ export function App() {
                         className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-[#052219] text-amber-300 text-[11px] font-extrabold flex items-center gap-1 transition shrink-0 cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
-                        {accountEditField === 'username' ? 'Bağla' : 'Dəyiş'}
+                        {accountEditField === 'username' ? t('close_btn') : t('change_btn')}
                       </button>
                     </div>
 
@@ -4204,12 +4225,12 @@ export function App() {
                         </div>
                         <div className="min-w-0">
                           <div className="text-[11px] font-bold text-emerald-200/70">
-                            Gmail / E-poçt
+                            {t('gmail_email_label')}
                           </div>
                           <div className="text-xs font-extrabold text-white truncate">
                             {user?.isGuest
-                              ? 'Qonaq hesabında bağlıdır'
-                              : user?.email ?? 'Təyin edilməyib'}
+                              ? t('linked_guest_account')
+                              : user?.email ?? t('not_set_label')}
                           </div>
                         </div>
                       </div>
@@ -4220,7 +4241,7 @@ export function App() {
                           className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-[#052219] text-amber-300 text-[11px] font-extrabold flex items-center gap-1 transition shrink-0 cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
-                          {accountEditField === 'email' ? 'Bağla' : 'Dəyiş'}
+                          {accountEditField === 'email' ? t('close_btn') : t('change_btn')}
                         </button>
                       )}
                     </div>
@@ -4262,7 +4283,7 @@ export function App() {
                             {t('password')}
                           </div>
                           <div className="text-xs font-extrabold text-white tracking-widest">
-                            {user?.isGuest ? 'Təyin edilməyib' : '••••••••'}
+                            {user?.isGuest ? t('not_set_label') : '••••••••'}
                           </div>
                         </div>
                       </div>
@@ -4273,7 +4294,7 @@ export function App() {
                           className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-[#052219] text-amber-300 text-[11px] font-extrabold flex items-center gap-1 transition shrink-0 cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
-                          {accountEditField === 'password' ? 'Bağla' : 'Dəyiş'}
+                          {accountEditField === 'password' ? t('close_btn') : t('change_btn')}
                         </button>
                       )}
                     </div>
@@ -4413,7 +4434,9 @@ export function App() {
           unreadCount={selectedFriend ? (unreadByFriend[selectedFriend.profile.id] ?? 0) : 0}
           currentUserId={user.id}
           onClose={() => setSelectedFriend(null)}
-          onInviteToPlay={() => void handleCreatePrivateRoom(selectedFriend?.profile.id)}
+          onInviteToPlay={() => {
+            if (selectedFriend) openFriendInviteModal(selectedFriend)
+          }}
           onJoinRoomCode={async (code) => {
             if (!user?.id) return
             setSelectedFriend(null)
@@ -4530,6 +4553,156 @@ export function App() {
           }
           onApplyFrame={(fid) => useAppStore.getState().setProfileFrame(fid)}
         />
+      )}
+
+      {inviteTargetFriend && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInviteTargetFriend(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#0b3e30] to-[#052219] border-2 border-amber-400/45 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  {t('invite_modal_subtitle')}
+                </div>
+                <h3 className="text-base font-black text-white truncate">
+                  {t('invite_modal_title', { name: inviteTargetFriend.profile.username })}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteTargetFriend(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-emerald-200/80">
+                {t('select_variant')}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {DOMINO_VARIANTS.map((v) => {
+                  const active = inviteVariant === v.id
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setInviteVariant(v.id)}
+                      className={`rounded-2xl p-2.5 border text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200 text-[#052219]'
+                          : 'bg-[#041d15] border-white/10 text-emerald-100 hover:bg-[#072c21]'
+                      }`}
+                    >
+                      <div className="text-xs font-black leading-tight">{v.shortTitle}</div>
+                      <div className={`text-[10px] font-bold mt-0.5 ${active ? 'text-[#052219]/80' : 'text-emerald-200/65'}`}>
+                        {v.id === 'telefon' ? '150' : '101'} {t('pts')}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-emerald-200/80">
+                {t('game_modes')}
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {([
+                  { id: '2p', max: 2 as const, team: false, label: t('mode_2p_short') },
+                  { id: '3p', max: 3 as const, team: false, label: t('mode_3p_short') },
+                  { id: '4p', max: 4 as const, team: false, label: t('mode_4p_short') },
+                  { id: '2v2', max: 4 as const, team: true, label: t('mode_2v2_short') },
+                ]).map((m) => {
+                  const active =
+                    inviteMaxPlayers === m.max &&
+                    (m.max !== 4 || inviteIsTeam2v2 === m.team)
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setInviteMaxPlayers(m.max)
+                        setInviteIsTeam2v2(m.team)
+                      }}
+                      className={`rounded-2xl py-2.5 px-2 border text-center text-[11px] font-black transition cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200 text-[#052219]'
+                          : 'bg-[#041d15] border-white/10 text-emerald-100 hover:bg-[#072c21]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setInviteTurnSeconds((p) => (p === 15 ? 30 : 15))}
+                className={`rounded-2xl px-3 py-2.5 border flex items-center justify-between text-[11px] font-extrabold cursor-pointer ${
+                  inviteTurnSeconds === 15
+                    ? 'bg-emerald-500/20 border-emerald-400/55 text-white'
+                    : 'bg-[#041d15] border-white/10 text-emerald-100/80'
+                }`}
+              >
+                <span>{t('fast_turn_15s')}</span>
+                <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black ${inviteTurnSeconds === 15 ? 'bg-amber-400 text-[#052219]' : 'bg-white/10 text-transparent'}`}>✓</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setInviteAssistMode((p) => !p)}
+                className={`rounded-2xl px-3 py-2.5 border flex items-center justify-between text-[11px] font-extrabold cursor-pointer ${
+                  inviteAssistMode
+                    ? 'bg-emerald-500/20 border-emerald-400/55 text-white'
+                    : 'bg-[#041d15] border-white/10 text-emerald-100/80'
+                }`}
+              >
+                <span>{t('assist_mode_label')}</span>
+                <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black ${inviteAssistMode ? 'bg-amber-400 text-[#052219]' : 'bg-white/10 text-transparent'}`}>✓</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setInviteTargetFriend(null)}
+                className="py-3 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {t('cancel_btn')}
+              </button>
+              <button
+                type="button"
+                disabled={lobbyBusy}
+                onClick={() => {
+                  const targetId = inviteTargetFriend.profile.id
+                  setInviteTargetFriend(null)
+                  void handleCreatePrivateRoom(targetId, {
+                    variant: inviteVariant,
+                    maxPlayers: inviteMaxPlayers,
+                    isTeam2v2: inviteIsTeam2v2,
+                    turnDurationSec: inviteTurnSeconds,
+                    assistMode: inviteAssistMode,
+                  })
+                }}
+                className="py-3 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#052219] text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer disabled:opacity-60"
+              >
+                {lobbyBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{t('send_invite_btn')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {legalModalTab && (

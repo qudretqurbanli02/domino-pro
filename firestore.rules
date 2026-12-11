@@ -177,9 +177,25 @@ service cloud.firestore {
         && data.created_at == request.time;
     }
 
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['message', 'updated_at'])
+        && data.keys().hasOnly(['message', 'updated_at'])
+        && data.message is string && data.message.size() <= 500
+        && data.updated_at == request.time;
+    }
+
     // Connection probe document
     match /test/{docId} {
       allow get: if docId == 'connection';
+    }
+
+    // Global App Configuration & Announcements
+    match /app_config/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow create, update: if isValidId(docId)
+        && isAdmin()
+        && isValidAppConfig(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
     }
 
     // Public Player Profiles (No PII)

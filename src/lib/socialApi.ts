@@ -10,9 +10,14 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore'
 import {
   auth,
@@ -92,11 +97,27 @@ export async function fetchLeaderboard(
   if (isFirebaseConfigured && auth.currentUser) {
     const path = 'profiles'
     try {
-      const q = query(collection(db, path), orderBy('rating', 'desc'), limit(100))
-      const snap = await getDocs(q)
-      realPlayers = snap.docs.map((d) =>
-        mapProfileRow(d.id, d.data() as Record<string, unknown>),
-      )
+      let lastSnap: QueryDocumentSnapshot<DocumentData> | null = null
+      const maxBatches = 5
+      for (let batchIdx = 0; batchIdx < maxBatches; batchIdx++) {
+        const q: Query<DocumentData> = lastSnap
+          ? query(
+              collection(db, path),
+              orderBy('rating', 'desc'),
+              startAfter(lastSnap),
+              limit(100),
+            )
+          : query(collection(db, path), orderBy('rating', 'desc'), limit(100))
+        const snap: QuerySnapshot<DocumentData> = await getDocs(q)
+        if (snap.empty) break
+        realPlayers.push(
+          ...snap.docs.map((d) =>
+            mapProfileRow(d.id, d.data() as Record<string, unknown>),
+          ),
+        )
+        if (snap.docs.length < 100) break
+        lastSnap = snap.docs[snap.docs.length - 1]
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, path)
     }

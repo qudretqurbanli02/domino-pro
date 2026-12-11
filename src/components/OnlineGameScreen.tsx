@@ -11,7 +11,6 @@ import {
   closeRoom,
   fetchRoomById,
   mutateRoomGameState,
-  pushGameState,
   subscribeToRoom,
   forfeitRoomKeepalive,
   type GameRoomRow,
@@ -38,6 +37,12 @@ import {
   getPlayableSides,
   hasAnyLegalMove,
 } from '../engine/dominoEngine'
+import {
+  computeRemainingTurnSeconds,
+  evaluateBlockedRound,
+  getMandatoryOpeningTileId,
+  isOpeningMoveLegal,
+} from '../engine/dominoRules'
 import {
   playDrawSound,
   playShuffleSound,
@@ -152,13 +157,11 @@ export function OnlineGameScreen({
     userId: string
   } | null>(null)
   const [latestTileTone, setLatestTileTone] = useState<PlayerToneId>('amber')
-  const pendingOppOriginRef = useRef<TileFlightOrigin | null>(null)
-  const pendingOppFlightRef = useRef<{
-    tileId: string
-    userId: string
-    tone: PlayerToneId
-    immediateSound: boolean
-  } | null>(null)
+  const latestTileOriginRef = useRef<TileFlightOrigin | null>(null)
+  const latestRoomRef = useRef<GameRoomRow | null>(null)
+  useEffect(() => {
+    latestRoomRef.current = room
+  }, [room])
   const getOnlineSeatToneRef = useRef<(userId?: string | null) => PlayerToneId>(() => 'amber')
   const handRowRef = useRef<HTMLDivElement | null>(null)
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false)
@@ -214,6 +217,8 @@ export function OnlineGameScreen({
     isSpeaking: isLocalSpeaking,
     isOppMicOn,
     isOppSpeaking,
+    micOnPeerIds,
+    speakingPeerIds,
     voiceError,
     toggleMic,
   } = useFriendVoiceChat({
@@ -368,11 +373,8 @@ export function OnlineGameScreen({
         syncBazaarSlotsFromServer(incoming.game_state.bazaar)
       }
 
-      setRoom((prev) => {
-        if (!prev || !prev.game_state || !incoming.game_state) {
-          return incoming
-        }
-
+      const prev = latestRoomRef.current
+      if (prev && prev.game_state && incoming.game_state) {
         const prevGs = prev.game_state
         const nextGs = incoming.game_state
         const prevBoardCount = getBoardTileCount(prevGs)
@@ -382,14 +384,16 @@ export function OnlineGameScreen({
           prevGs.matchOver && !nextGs.matchOver && nextGs.roundNumber === 1
 
         const isUndoApprovedTransition =
-          prevGs.undoRequest?.status === 'pending' &&
+          nextGs.roundNumber === prevGs.roundNumber &&
           !nextGs.undoRequest &&
           !nextGs.undoSnapshot &&
-          nextBoardCount < prevBoardCount
+          nextBoardCount < prevBoardCount &&
+          (prevGs.undoRequest?.status === 'pending' ||
+            (nextGs.stateSeq ?? 0) > (prevGs.stateSeq ?? 0))
 
         if (nextGs.roundNumber === prevGs.roundNumber && !isRematchReset) {
           if (nextBoardCount < prevBoardCount && !isUndoApprovedTransition) {
-            return prev
+            return
           }
 
           const prevSeq = Math.max(prevGs.stateSeq ?? 0, lastLocalSeqRef.current)
@@ -401,7 +405,7 @@ export function OnlineGameScreen({
             !isUndoApprovedTransition &&
             nextBoardCount <= prevBoardCount
           ) {
-            return prev
+            return
           }
 
           if (
@@ -414,7 +418,7 @@ export function OnlineGameScreen({
             (nextGs.turn !== prevGs.turn ||
               nextGs.bazaar.length !== prevGs.bazaar.length)
           ) {
-            return prev
+            return
           }
         }
 
@@ -442,12 +446,7 @@ export function OnlineGameScreen({
             prevGs.activeTurnUserId ??
             (prevGs.turn === 'host' ? incoming.host_id : incoming.guest_id) ??
             ''
-          pendingOppFlightRef.current = {
-            tileId: nextGs.latestTileId,
-            userId: moverId,
-            tone: getOnlineSeatToneRef.current(moverId),
-            immediateSound: Boolean(nextGs.roundSummary),
-          }
+          const moverTone = getOnlineSeatToneRef.current(moverId)
           if (typeof document !== 'undefined') {
             const oppEl =
               (moverId
@@ -464,13 +463,21 @@ export function OnlineGameScreen({
             if (oppEl) {
               const rect = oppEl.getBoundingClientRect()
               if (rect.width > 0 && rect.height > 0) {
-                pendingOppOriginRef.current = {
+                latestTileOriginRef.current = {
                   tileId: nextGs.latestTileId,
                   clientX: rect.left + rect.width / 2,
                   clientY: rect.top + rect.height / 2,
                 }
+                setLatestTileOrigin(latestTileOriginRef.current)
               }
             }
+          }
+          setLatestTileTone(moverTone)
+          if (nextGs.roundSummary) {
+            playTilePlaceSound(soundEnabled)
+            setPlayingFlight(null)
+          } else {
+            setPlayingFlight({ tileId: nextGs.latestTileId, userId: moverId })
           }
         }
 
@@ -487,25 +494,10 @@ export function OnlineGameScreen({
               : `${leaverName} oyunu tərk etdi. Texniki qələbə qazandınız.`,
           )
         }
+      }
 
-        return incoming
-      })
-      if (pendingOppOriginRef.current) {
-        const oppOrigin = pendingOppOriginRef.current
-        pendingOppOriginRef.current = null
-        setLatestTileOrigin(oppOrigin)
-      }
-      if (pendingOppFlightRef.current) {
-        const oppFlight = pendingOppFlightRef.current
-        pendingOppFlightRef.current = null
-        setLatestTileTone(oppFlight.tone)
-        if (oppFlight.immediateSound) {
-          playTilePlaceSound(soundEnabled)
-          setPlayingFlight(null)
-        } else {
-          setPlayingFlight({ tileId: oppFlight.tileId, userId: oppFlight.userId })
-        }
-      }
+      latestRoomRef.current = incoming
+      setRoom(incoming)
     },
     [soundEnabled, syncBazaarSlotsFromServer, triggerOnlineUndoFlight, showToast],
   )
@@ -851,23 +843,6 @@ export function OnlineGameScreen({
     roundSummaryKey && (isClosedByOpponent || revealedSummaryKey === roundSummaryKey),
   )
 
-  const syncStateToServer = useCallback(
-    async (
-      targetRoomId: string,
-      nextState: OnlineGameState,
-      status: 'playing' | 'finished' = 'playing',
-    ) => {
-      pendingSyncUntilRef.current = Date.now() + 2500
-      isPushingRef.current = true
-      try {
-        await pushGameState(targetRoomId, nextState, status)
-      } finally {
-        isPushingRef.current = false
-      }
-    },
-    [],
-  )
-
   const mutateStateOnServer = useCallback(
     async (
       targetRoomId: string,
@@ -885,6 +860,7 @@ export function OnlineGameScreen({
             lastLocalSeqRef.current,
             updated.game_state?.stateSeq ?? 0,
           )
+          latestRoomRef.current = updated
           setRoom(updated)
         }
         return updated
@@ -1029,7 +1005,7 @@ export function OnlineGameScreen({
     animatedRoundRef.current = gs.rootTile === null ? roundAnimKey : gs.roundNumber
     clearIntroTimers()
 
-    if (gs.rootTile !== null || (typeof gs.turnStartedAt === 'number' && Date.now() > gs.turnStartedAt)) {
+    if (gs.rootTile !== null || (typeof gs.turnStartedAt === 'number' && Date.now() > gs.turnStartedAt + 1500)) {
       return
     }
 
@@ -1152,6 +1128,14 @@ export function OnlineGameScreen({
     if (recordedMatchRef.current) return
     recordedMatchRef.current = true
 
+    if (myUserId && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(`domino_pending_forfeit_${myUserId}`)
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     if (gs.closedByOpponent && (isAdminOnline || gs.roundSummary?.winner === 'draw')) {
       return
     }
@@ -1259,6 +1243,9 @@ export function OnlineGameScreen({
         window.sessionStorage.removeItem('domino_live_match_v2')
         window.localStorage.removeItem('domino_live_match_v2')
         window.localStorage.removeItem('domino_active_room_id')
+        if (!ctx.isAdmin && ctx.myUserId) {
+          window.localStorage.setItem(`domino_pending_forfeit_${ctx.myUserId}`, ctx.roomId)
+        }
       } catch {
         // ignore storage errors
       }
@@ -1318,6 +1305,9 @@ export function OnlineGameScreen({
       window.sessionStorage.removeItem('domino_live_match_v2')
       window.localStorage.removeItem('domino_live_match_v2')
       window.localStorage.removeItem('domino_active_room_id')
+      if (myUserId) {
+        window.localStorage.removeItem(`domino_pending_forfeit_${myUserId}`)
+      }
     } catch {
       // ignore storage errors
     }
@@ -1723,22 +1713,24 @@ export function OnlineGameScreen({
 
   const executeOnlineMove = async (tile: DominoTileData, side: BoardSide) => {
     if (!room || !gs || !isMyTurn || moveLockRef.current) return
+    if (!isOpeningMoveLegal(tile.id, myHand, gs.rootTile)) {
+      playInvalidSound(soundEnabled)
+      showToast(t('must_open_highest_double'))
+      return
+    }
     moveLockRef.current = true
     window.setTimeout(() => {
       moveLockRef.current = false
     }, 650)
 
-    const snapshot: UndoSnapshot = {
-      hostHand: [...gs.hostHand],
-      guestHand: [...gs.guestHand],
-      handsByUserId: gs.handsByUserId ? { ...gs.handsByUserId } : undefined,
-      bazaar: [...gs.bazaar],
-      rootTile: gs.rootTile,
-      leftArm: [...gs.leftArm],
-      rightArm: [...gs.rightArm],
-      leftEnd: gs.leftEnd,
-      rightEnd: gs.rightEnd,
-      latestTileId: gs.latestTileId,
+    const targetRound = gs.roundNumber
+    const snapshotBase = {
+      hostScore: gs.hostScore,
+      guestScore: gs.guestScore,
+      scoresByUserId: gs.scoresByUserId ? { ...gs.scoresByUserId } : undefined,
+      teamScores: gs.teamScores ? { ...gs.teamScores } : undefined,
+      activeTurnUserId: gs.activeTurnUserId,
+      turn: gs.turn,
     }
 
     if (typeof document !== 'undefined') {
@@ -1761,237 +1753,261 @@ export function OnlineGameScreen({
     setSelectedTileId(null)
     setReturningTileId(null)
 
-    let nextRoot = gs.rootTile
-    let nextLeftArm = [...gs.leftArm]
-    let nextRightArm = [...gs.rightArm]
-    let nextLeftEnd = gs.leftEnd
-    let nextRightEnd = gs.rightEnd
-
-    if (nextRoot === null) {
-      nextRoot = tile
-      nextLeftEnd = tile.a
-      nextRightEnd = tile.b
-    } else if (side === 'left' && gs.leftEnd !== null) {
-      const inward = tile.a === gs.leftEnd ? tile.a : tile.b
-      const outward = tile.a === gs.leftEnd ? tile.b : tile.a
-      nextLeftArm.push({ id: tile.id, inward, outward })
-      nextLeftEnd = outward
-    } else if (side === 'right' && gs.rightEnd !== null) {
-      const inward = tile.a === gs.rightEnd ? tile.a : tile.b
-      const outward = tile.a === gs.rightEnd ? tile.b : tile.a
-      nextRightArm.push({ id: tile.id, inward, outward })
-      nextRightEnd = outward
-    }
-
-    const updatedMyHand = myHand.filter((t) => t.id !== tile.id)
-    const nextHandsByUserId: Record<string, DominoTileData[]> = {
-      ...(gs.handsByUserId ?? {}),
-    }
-    onlineSeats.forEach((s) => {
-      if (!nextHandsByUserId[s.userId]) {
-        nextHandsByUserId[s.userId] = getSeatHand(gs, s)
+    const updated = await mutateStateOnServer(room.id, (latestRoom) => {
+      const latestGs = latestRoom.game_state
+      if (
+        !latestGs ||
+        latestGs.roundNumber !== targetRound ||
+        latestGs.roundSummary ||
+        latestGs.matchOver
+      ) {
+        return null
       }
-    })
-    if (myUserId) nextHandsByUserId[myUserId] = updatedMyHand
-
-    const nextHostHand = isHost ? updatedMyHand : gs.hostHand
-    const nextGuestHand = !isHost && mySeatIndex === 1 ? updatedMyHand : gs.guestHand
-
-    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-    lastLocalSeqRef.current = nextSeq
-
-    const bonusPts = calculateOpenEndsBonus(
-      activeVariant,
-      nextRoot,
-      nextLeftArm,
-      nextRightArm,
-    )
-    const nextScoresByUserId: Record<string, number> = {
-      ...(gs.scoresByUserId ?? {}),
-    }
-    onlineSeats.forEach((s) => {
-      if (typeof nextScoresByUserId[s.userId] !== 'number') {
-        nextScoresByUserId[s.userId] = getSeatScore(gs, s)
+      if (latestGs.activeTurnUserId && latestGs.activeTurnUserId !== myUserId) {
+        return null
       }
-    })
-    const nextTeamScores = {
-      A: gs.teamScores?.A ?? gs.hostScore,
-      B: gs.teamScores?.B ?? gs.guestScore,
-    }
-    if (bonusPts > 0) {
-      if (isTeam2v2 && mySeat?.team) {
-        nextTeamScores[mySeat.team] += bonusPts
-        onlineSeats
-          .filter((s) => s.team === mySeat.team)
-          .forEach((s) => {
-            nextScoresByUserId[s.userId] = nextTeamScores[mySeat.team!]
-          })
-      } else if (myUserId) {
-        nextScoresByUserId[myUserId] = (nextScoresByUserId[myUserId] ?? 0) + bonusPts
+      const latestMyHand =
+        (myUserId ? latestGs.handsByUserId?.[myUserId] : undefined) ??
+        (isHost ? latestGs.hostHand : latestGs.guestHand)
+      if (!latestMyHand.some((t) => t.id === tile.id)) {
+        return null
       }
-      showToast(`+${bonusPts} xal (${onlineVariantCfg.shortLabel})!`)
-    }
+      if (!isOpeningMoveLegal(tile.id, latestMyHand, latestGs.rootTile)) {
+        return null
+      }
 
-    const nextHostScoreWithBonus = isTeam2v2
-      ? nextTeamScores.A
-      : (nextScoresByUserId[onlineSeats[0]?.userId ?? room.host_id] ??
-        gs.hostScore + (isHost ? bonusPts : 0))
-    const nextGuestScoreWithBonus = isTeam2v2
-      ? nextTeamScores.B
-      : (nextScoresByUserId[onlineSeats[1]?.userId ?? room.guest_id ?? ''] ??
-        gs.guestScore + (!isHost ? bonusPts : 0))
+      const snapshot: UndoSnapshot = {
+        ...snapshotBase,
+        hostHand: [...latestGs.hostHand],
+        guestHand: [...latestGs.guestHand],
+        handsByUserId: latestGs.handsByUserId ? { ...latestGs.handsByUserId } : undefined,
+        bazaar: [...latestGs.bazaar],
+        rootTile: latestGs.rootTile,
+        leftArm: [...latestGs.leftArm],
+        rightArm: [...latestGs.rightArm],
+        leftEnd: latestGs.leftEnd,
+        rightEnd: latestGs.rightEnd,
+        latestTileId: latestGs.latestTileId,
+        hostScore: latestGs.hostScore,
+        guestScore: latestGs.guestScore,
+        scoresByUserId: latestGs.scoresByUserId ? { ...latestGs.scoresByUserId } : undefined,
+        teamScores: latestGs.teamScores ? { ...latestGs.teamScores } : undefined,
+        activeTurnUserId: latestGs.activeTurnUserId,
+        turn: latestGs.turn,
+      }
 
-    const disconnectedIds = gs.disconnectedUserIds ?? []
-    const nextSeat = getNextActiveSeat(mySeatIndex, disconnectedIds)
-    const nextTurnUserId = nextSeat?.userId
-    const nextTurnRole: 'host' | 'guest' =
-      nextTurnUserId === room.host_id ? 'host' : 'guest'
-    const nextTimeoutsByUserId = {
-      ...(gs.timeoutsByUserId ?? {}),
-      ...(myUserId ? { [myUserId]: 0 } : {}),
-    }
+      let nextRoot = latestGs.rootTile
+      const nextLeftArm = [...latestGs.leftArm]
+      const nextRightArm = [...latestGs.rightArm]
+      let nextLeftEnd = latestGs.leftEnd
+      let nextRightEnd = latestGs.rightEnd
 
-    let nextState: OnlineGameState = {
-      ...gs,
-      variant: activeVariant,
-      stateSeq: nextSeq,
-      scoresByUserId: nextScoresByUserId,
-      teamScores: nextTeamScores,
-      handsByUserId: nextHandsByUserId,
-      activeTurnUserId: nextTurnUserId,
-      timeoutsByUserId: nextTimeoutsByUserId,
-      hostScore: nextHostScoreWithBonus,
-      guestScore: nextGuestScoreWithBonus,
-      hostHand: nextHostHand,
-      guestHand: nextGuestHand,
-      rootTile: nextRoot,
-      leftArm: nextLeftArm,
-      rightArm: nextRightArm,
-      leftEnd: nextLeftEnd,
-      rightEnd: nextRightEnd,
-      latestTileId: tile.id,
-      turn: nextTurnRole,
-      turnStartedAt: Date.now(),
-      hostConsecutiveTimeouts: isHost ? 0 : (gs.hostConsecutiveTimeouts ?? 0),
-      guestConsecutiveTimeouts: !isHost ? 0 : (gs.guestConsecutiveTimeouts ?? 0),
-      undoSnapshot: room.is_private && onlineSeats.length === 2 ? snapshot : null,
-      undoRequest: null,
-    }
+      if (nextRoot === null) {
+        nextRoot = tile
+        nextLeftEnd = tile.a
+        nextRightEnd = tile.b
+      } else if (side === 'left' && latestGs.leftEnd !== null) {
+        const inward = tile.a === latestGs.leftEnd ? tile.a : tile.b
+        const outward = tile.a === latestGs.leftEnd ? tile.b : tile.a
+        nextLeftArm.push({ id: tile.id, inward, outward })
+        nextLeftEnd = outward
+      } else if (side === 'right' && latestGs.rightEnd !== null) {
+        const inward = tile.a === latestGs.rightEnd ? tile.a : tile.b
+        const outward = tile.a === latestGs.rightEnd ? tile.b : tile.a
+        nextRightArm.push({ id: tile.id, inward, outward })
+        nextRightEnd = outward
+      }
 
-    const myTotalScore = isTeam2v2 && mySeat?.team
-      ? nextTeamScores[mySeat.team]
-      : (nextScoresByUserId[myUserId] ?? (isHost ? nextHostScoreWithBonus : nextGuestScoreWithBonus))
-
-    const activeSeats = onlineSeats.filter((s) => !disconnectedIds.includes(s.userId))
-    const seatsToCheckBlocked = activeSeats.length >= 2 ? activeSeats : onlineSeats
-
-    if (myTotalScore >= targetMatchScore) {
-      const finishedEmpty = updatedMyHand.length === 0
-      nextState = finalizeRoundState(
-        nextState,
-        {
-          winnerRole: myRole,
-          winnerUserId: myUserId || (isHost ? room.host_id : room.guest_id),
-          winnerTeam: mySeat?.team ?? null,
-          winnerLabel: !finishedEmpty
-            ? isTeam2v2
-              ? `Komanda ${mySeat?.team ?? 'A'} hədəf xala çatdı!`
-              : `${user?.username ?? mySeat?.username ?? 'Oyunçu'} hədəf xala çatdı!`
-            : undefined,
-        },
-        'domino',
-        !finishedEmpty,
-      )
-    } else if (updatedMyHand.length === 0) {
-      nextState = finalizeRoundState(
-        nextState,
-        {
-          winnerRole: myRole,
-          winnerUserId: myUserId || (isHost ? room.host_id : room.guest_id),
-          winnerTeam: mySeat?.team ?? null,
-        },
-        'domino',
-      )
-    } else if (
-      gs.bazaar.length === 0 &&
-      seatsToCheckBlocked.every((s) =>
-        !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
-      )
-    ) {
-      if (isTeam2v2) {
-        const teamAPips = seatsToCheckBlocked
-          .filter((s) => s.team === 'A')
-          .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
-        const teamBPips = seatsToCheckBlocked
-          .filter((s) => s.team === 'B')
-          .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
-        const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
-        nextState = finalizeRoundState(
-          nextState,
-          {
-            winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
-            winnerTeam: winTeam,
-          },
-          'blocked',
-        )
-      } else {
-        let minPips = Infinity
-        let bestSeat: RoomSeatPlayer | null = null
-        let tie = false
-        for (const s of seatsToCheckBlocked) {
-          const p = calculateHandPips(nextHandsByUserId[s.userId] ?? [])
-          if (p < minPips) {
-            minPips = p
-            bestSeat = s
-            tie = false
-          } else if (p === minPips) {
-            tie = true
-          }
+      const updatedMyHand = latestMyHand.filter((t) => t.id !== tile.id)
+      const nextHandsByUserId: Record<string, DominoTileData[]> = {
+        ...(latestGs.handsByUserId ?? {}),
+      }
+      onlineSeats.forEach((s) => {
+        if (!nextHandsByUserId[s.userId]) {
+          nextHandsByUserId[s.userId] = getSeatHand(latestGs, s)
         }
-        const blockedWinnerRole = tie
-          ? 'draw'
-          : bestSeat?.userId === room.host_id
-            ? 'host'
-            : 'guest'
+      })
+      if (myUserId) nextHandsByUserId[myUserId] = updatedMyHand
+
+      const nextHostHand = isHost ? updatedMyHand : latestGs.hostHand
+      const nextGuestHand = !isHost && mySeatIndex === 1 ? updatedMyHand : latestGs.guestHand
+
+      const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
+
+      const bonusPts = calculateOpenEndsBonus(
+        activeVariant,
+        nextRoot,
+        nextLeftArm,
+        nextRightArm,
+      )
+      const nextScoresByUserId: Record<string, number> = {
+        ...(latestGs.scoresByUserId ?? {}),
+      }
+      onlineSeats.forEach((s) => {
+        if (typeof nextScoresByUserId[s.userId] !== 'number') {
+          nextScoresByUserId[s.userId] = getSeatScore(latestGs, s)
+        }
+      })
+      const nextTeamScores = {
+        A: latestGs.teamScores?.A ?? latestGs.hostScore,
+        B: latestGs.teamScores?.B ?? latestGs.guestScore,
+      }
+      if (bonusPts > 0) {
+        if (isTeam2v2 && mySeat?.team) {
+          nextTeamScores[mySeat.team] += bonusPts
+          onlineSeats
+            .filter((s) => s.team === mySeat.team)
+            .forEach((s) => {
+              nextScoresByUserId[s.userId] = nextTeamScores[mySeat.team!]
+            })
+        } else if (myUserId) {
+          nextScoresByUserId[myUserId] = (nextScoresByUserId[myUserId] ?? 0) + bonusPts
+        }
+        showToast(`+${bonusPts} xal (${onlineVariantCfg.shortLabel})!`)
+      }
+
+      const nextHostScoreWithBonus = isTeam2v2
+        ? nextTeamScores.A
+        : (nextScoresByUserId[onlineSeats[0]?.userId ?? latestRoom.host_id] ??
+          latestGs.hostScore + (isHost ? bonusPts : 0))
+      const nextGuestScoreWithBonus = isTeam2v2
+        ? nextTeamScores.B
+        : (nextScoresByUserId[onlineSeats[1]?.userId ?? latestRoom.guest_id ?? ''] ??
+          latestGs.guestScore + (!isHost ? bonusPts : 0))
+
+      const disconnectedIds = latestGs.disconnectedUserIds ?? []
+      const nextSeat = getNextActiveSeat(mySeatIndex, disconnectedIds)
+      const nextTurnUserId = nextSeat?.userId
+      const nextTurnRole: 'host' | 'guest' =
+        nextTurnUserId === latestRoom.host_id ? 'host' : 'guest'
+      const nextTimeoutsByUserId = {
+        ...(latestGs.timeoutsByUserId ?? {}),
+        ...(myUserId ? { [myUserId]: 0 } : {}),
+      }
+
+      let nextState: OnlineGameState = {
+        ...latestGs,
+        chatMessages: latestGs.chatMessages ?? [],
+        reaction: latestGs.reaction ?? null,
+        variant: activeVariant,
+        stateSeq: nextSeq,
+        scoresByUserId: nextScoresByUserId,
+        teamScores: nextTeamScores,
+        handsByUserId: nextHandsByUserId,
+        activeTurnUserId: nextTurnUserId,
+        timeoutsByUserId: nextTimeoutsByUserId,
+        hostScore: nextHostScoreWithBonus,
+        guestScore: nextGuestScoreWithBonus,
+        hostHand: nextHostHand,
+        guestHand: nextGuestHand,
+        rootTile: nextRoot,
+        leftArm: nextLeftArm,
+        rightArm: nextRightArm,
+        leftEnd: nextLeftEnd,
+        rightEnd: nextRightEnd,
+        latestTileId: tile.id,
+        turn: nextTurnRole,
+        turnStartedAt: Date.now(),
+        hostConsecutiveTimeouts: isHost ? 0 : (latestGs.hostConsecutiveTimeouts ?? 0),
+        guestConsecutiveTimeouts: !isHost ? 0 : (latestGs.guestConsecutiveTimeouts ?? 0),
+        undoSnapshot: latestRoom.is_private && onlineSeats.length === 2 ? snapshot : null,
+        undoRequest: null,
+      }
+
+      const myTotalScore = isTeam2v2 && mySeat?.team
+        ? nextTeamScores[mySeat.team]
+        : (nextScoresByUserId[myUserId] ?? (isHost ? nextHostScoreWithBonus : nextGuestScoreWithBonus))
+
+      const activeSeats = onlineSeats.filter((s) => !disconnectedIds.includes(s.userId))
+      const seatsToCheckBlocked = activeSeats.length >= 2 ? activeSeats : onlineSeats
+
+      if (myTotalScore >= targetMatchScore) {
+        const finishedEmpty = updatedMyHand.length === 0
         nextState = finalizeRoundState(
           nextState,
           {
-            winnerRole: blockedWinnerRole,
-            winnerUserId: tie ? null : (bestSeat?.userId ?? null),
+            winnerRole: myRole,
+            winnerUserId: myUserId || (isHost ? latestRoom.host_id : latestRoom.guest_id),
+            winnerTeam: mySeat?.team ?? null,
+            winnerLabel: !finishedEmpty
+              ? isTeam2v2
+                ? `Komanda ${mySeat?.team ?? 'A'} hədəf xala çatdı!`
+                : `${user?.username ?? mySeat?.username ?? 'Oyunçu'} hədəf xala çatdı!`
+              : undefined,
           },
-          'blocked',
+          'domino',
+          !finishedEmpty,
         )
+      } else if (updatedMyHand.length === 0) {
+        nextState = finalizeRoundState(
+          nextState,
+          {
+            winnerRole: myRole,
+            winnerUserId: myUserId || (isHost ? latestRoom.host_id : latestRoom.guest_id),
+            winnerTeam: mySeat?.team ?? null,
+          },
+          'domino',
+        )
+      } else if (
+        latestGs.bazaar.length === 0 &&
+        seatsToCheckBlocked.every((s) =>
+          !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
+        )
+      ) {
+        const blocked = evaluateBlockedRound(seatsToCheckBlocked, nextHandsByUserId, isTeam2v2)
+        if (isTeam2v2) {
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole:
+                blocked.winnerTeam === 'A'
+                  ? 'host'
+                  : blocked.winnerTeam === 'B'
+                    ? 'guest'
+                    : 'draw',
+              winnerTeam: blocked.winnerTeam,
+            },
+            'blocked',
+          )
+        } else {
+          const blockedWinnerRole = blocked.isTie
+            ? 'draw'
+            : blocked.winnerUserId === latestRoom.host_id
+              ? 'host'
+              : 'guest'
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: blockedWinnerRole,
+              winnerUserId: blocked.winnerUserId,
+            },
+            'blocked',
+          )
+        }
+      }
+
+      return {
+        nextStatus: nextState.matchOver ? 'finished' : 'playing',
+        nextState,
+      }
+    })
+
+    if (updated?.game_state) {
+      if (updated.game_state.roundSummary) {
+        playTilePlaceSound(soundEnabled)
+        setPlayingFlight(null)
+      } else {
+        setPlayingFlight({ tileId: tile.id, userId: myUserId })
       }
     }
-
-    if (nextState.roundSummary) {
-      playTilePlaceSound(soundEnabled)
-      setPlayingFlight(null)
-    } else {
-      setPlayingFlight({ tileId: tile.id, userId: myUserId })
-    }
-
-    setRoom((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: nextState.matchOver ? 'finished' : 'playing',
-            game_state: nextState,
-          }
-        : prev,
-    )
-
-    await syncStateToServer(
-      room.id,
-      nextState,
-      nextState.matchOver ? 'finished' : 'playing',
-    )
   }
 
   const handleTurnTimeout = useCallback(
     async (timedOutUserId: string, isDisconnectedSkip = false) => {
       if (!room || !gs || gs.roundSummary || gs.matchOver) return
 
+      const targetRound = gs.roundNumber
       const timedOutSeat =
         onlineSeats.find((s) => s.userId === timedOutUserId) ??
         (timedOutUserId === room.host_id ? onlineSeats[0] : onlineSeats[1])
@@ -2001,8 +2017,7 @@ export function OnlineGameScreen({
       )
       const timedOutRole: 'host' | 'guest' =
         timedOutSeat?.userId === room.host_id ? 'host' : 'guest'
-      const disconnectedIds = gs.disconnectedUserIds ?? []
-      const nextSeat = getNextActiveSeat(timedOutSeatIdx, disconnectedIds)
+      const nextSeat = getNextActiveSeat(timedOutSeatIdx, gs.disconnectedUserIds ?? [])
       const otherRole: 'host' | 'guest' =
         nextSeat?.userId === room.host_id ? 'host' : 'guest'
 
@@ -2011,129 +2026,370 @@ export function OnlineGameScreen({
       setSelectedTileId(null)
 
       if (isDisconnectedSkip) {
-        const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-        lastLocalSeqRef.current = nextSeq
-        const skipState: OnlineGameState = {
-          ...gs,
-          stateSeq: nextSeq,
-          activeTurnUserId: nextSeat?.userId,
-          turn: otherRole,
-          turnStartedAt: Date.now(),
-        }
-        setRoom({ ...room, game_state: skipState })
-        await syncStateToServer(room.id, skipState, 'playing')
-        return
-      }
-
-      const prevTimeouts =
-        gs.timeoutsByUserId?.[timedOutUserId] ??
-        (timedOutRole === 'host'
-          ? (gs.hostConsecutiveTimeouts ?? 0)
-          : (gs.guestConsecutiveTimeouts ?? 0))
-      const nextTimeouts = prevTimeouts + 1
-      const nextTimeoutsByUserId = {
-        ...(gs.timeoutsByUserId ?? {}),
-        [timedOutUserId]: nextTimeouts,
-      }
-
-      const nextHostTimeouts =
-        timedOutRole === 'host'
-          ? nextTimeouts
-          : (gs.hostConsecutiveTimeouts ?? 0)
-      const nextGuestTimeouts =
-        timedOutRole === 'guest'
-          ? nextTimeouts
-          : (gs.guestConsecutiveTimeouts ?? 0)
-
-      const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-      lastLocalSeqRef.current = nextSeq
-
-      if (nextTimeouts >= 2) {
-        if (onlineSeats.length > 2) {
-          const updatedBase: OnlineGameState = {
-            ...gs,
-            stateSeq: nextSeq,
-            timeoutsByUserId: nextTimeoutsByUserId,
-            hostConsecutiveTimeouts: nextHostTimeouts,
-            guestConsecutiveTimeouts: nextGuestTimeouts,
+        await mutateStateOnServer(room.id, (latestRoom) => {
+          const latestGs = latestRoom.game_state
+          if (
+            !latestGs ||
+            latestGs.roundNumber !== targetRound ||
+            latestGs.roundSummary ||
+            latestGs.matchOver
+          ) {
+            return null
           }
-          const { nextState, nextStatus } = buildLeaveRoomGameState(
-            updatedBase,
-            room.host_id,
-            timedOutRole,
-            timedOutUserId,
-            false,
-          )
-          setRoom({ ...room, status: nextStatus, game_state: nextState })
-          showToast(
-            `${timedOutSeat?.username ?? 'Oyunçu'} ardıcıl 2 dəfə vaxt itirdiyi üçün masadan çıxarıldı.`,
-          )
-          await syncStateToServer(room.id, nextState, nextStatus)
-          return
-        }
-
-        const winState = finalizeRoundState(
-          {
-            ...gs,
-            stateSeq: nextSeq,
-            timeoutsByUserId: nextTimeoutsByUserId,
-            hostConsecutiveTimeouts: nextHostTimeouts,
-            guestConsecutiveTimeouts: nextGuestTimeouts,
-          },
-          {
-            winnerRole: otherRole,
-            winnerUserId: nextSeat?.userId ?? null,
-            winnerTeam: nextSeat?.team ?? null,
-          },
-          'timeout',
-        )
-        setRoom({ ...room, status: 'finished', game_state: winState })
-        showToast(
-          timedOutUserId === myUserId
-            ? 'Ardıcıl 2 dəfə vaxt bitdi — texniki məğlubiyyət'
-            : `${timedOutSeat?.username ?? 'Rəqib'} ardıcıl 2 dəfə vaxt itirdi!`,
-        )
-        await syncStateToServer(room.id, winState, 'finished')
+          const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+          lastLocalSeqRef.current = nextSeq
+          return {
+            nextStatus: 'playing',
+            nextState: {
+              ...latestGs,
+              chatMessages: latestGs.chatMessages ?? [],
+              reaction: latestGs.reaction ?? null,
+              stateSeq: nextSeq,
+              activeTurnUserId: nextSeat?.userId,
+              turn: otherRole,
+              turnStartedAt: Date.now(),
+            },
+          }
+        })
         return
       }
 
-      let activeHand = [
-        ...(timedOutSeat ? getSeatHand(gs, timedOutSeat) : timedOutRole === 'host' ? gs.hostHand : gs.guestHand),
-      ]
-      let activeBazaar = [...gs.bazaar]
+      let toastToShow: string | null = null
+      let chosenTileForUi: DominoTileData | null = null
+      let drawnTileForUi: DominoTileData | null = null
+      let roundEnded = false
 
-      let chosenTile =
-        activeHand
-          .filter((t) => canPlayTile(t, gs.leftEnd, gs.rightEnd))
-          .sort((a, b) => b.a + b.b - (a.a + a.b))[0] ?? null
-
-      while (!chosenTile && activeBazaar.length > 0) {
-        const [drawn, ...rest] = activeBazaar
-        activeBazaar = rest
-        activeHand.push(drawn)
-        setJustDrawnTileId(drawn.id)
-        window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
-
-        if (canPlayTile(drawn, gs.leftEnd, gs.rightEnd)) {
-          chosenTile = drawn
+      const updated = await mutateStateOnServer(room.id, (latestRoom) => {
+        const latestGs = latestRoom.game_state
+        if (
+          !latestGs ||
+          latestGs.roundNumber !== targetRound ||
+          latestGs.roundSummary ||
+          latestGs.matchOver
+        ) {
+          return null
         }
+
+        const disconnectedIds = latestGs.disconnectedUserIds ?? []
+        const latestNextSeat = getNextActiveSeat(timedOutSeatIdx, disconnectedIds)
+        const latestOtherRole: 'host' | 'guest' =
+          latestNextSeat?.userId === latestRoom.host_id ? 'host' : 'guest'
+
+        const prevTimeouts =
+          latestGs.timeoutsByUserId?.[timedOutUserId] ??
+          (timedOutRole === 'host'
+            ? (latestGs.hostConsecutiveTimeouts ?? 0)
+            : (latestGs.guestConsecutiveTimeouts ?? 0))
+        const nextTimeouts = prevTimeouts + 1
+        const nextTimeoutsByUserId = {
+          ...(latestGs.timeoutsByUserId ?? {}),
+          [timedOutUserId]: nextTimeouts,
+        }
+
+        const nextHostTimeouts =
+          timedOutRole === 'host'
+            ? nextTimeouts
+            : (latestGs.hostConsecutiveTimeouts ?? 0)
+        const nextGuestTimeouts =
+          timedOutRole === 'guest'
+            ? nextTimeouts
+            : (latestGs.guestConsecutiveTimeouts ?? 0)
+
+        const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+        lastLocalSeqRef.current = nextSeq
+
+        if (nextTimeouts >= 2) {
+          if (onlineSeats.length > 2) {
+            const updatedBase: OnlineGameState = {
+              ...latestGs,
+              chatMessages: latestGs.chatMessages ?? [],
+              reaction: latestGs.reaction ?? null,
+              stateSeq: nextSeq,
+              timeoutsByUserId: nextTimeoutsByUserId,
+              hostConsecutiveTimeouts: nextHostTimeouts,
+              guestConsecutiveTimeouts: nextGuestTimeouts,
+            }
+            const { nextState, nextStatus } = buildLeaveRoomGameState(
+              updatedBase,
+              latestRoom.host_id,
+              timedOutRole,
+              timedOutUserId,
+              false,
+            )
+            toastToShow = `${timedOutSeat?.username ?? 'Oyunçu'} ardıcıl 2 dəfə vaxt itirdiyi üçün masadan çıxarıldı.`
+            return { nextStatus, nextState }
+          }
+
+          const winState = finalizeRoundState(
+            {
+              ...latestGs,
+              chatMessages: latestGs.chatMessages ?? [],
+              reaction: latestGs.reaction ?? null,
+              stateSeq: nextSeq,
+              timeoutsByUserId: nextTimeoutsByUserId,
+              hostConsecutiveTimeouts: nextHostTimeouts,
+              guestConsecutiveTimeouts: nextGuestTimeouts,
+            },
+            {
+              winnerRole: latestOtherRole,
+              winnerUserId: latestNextSeat?.userId ?? null,
+              winnerTeam: latestNextSeat?.team ?? null,
+            },
+            'timeout',
+          )
+          toastToShow =
+            timedOutUserId === myUserId
+              ? 'Ardıcıl 2 dəfə vaxt bitdi — texniki məğlubiyyət'
+              : `${timedOutSeat?.username ?? 'Rəqib'} ardıcıl 2 dəfə vaxt itirdi!`
+          return { nextStatus: 'finished', nextState: winState }
+        }
+
+        let activeHand = [
+          ...(timedOutSeat
+            ? getSeatHand(latestGs, timedOutSeat)
+            : timedOutRole === 'host'
+              ? latestGs.hostHand
+              : latestGs.guestHand),
+        ]
+        let activeBazaar = [...latestGs.bazaar]
+
+        let chosenTile: DominoTileData | null = null
+        if (latestGs.rootTile === null) {
+          const reqId = getMandatoryOpeningTileId(activeHand)
+          chosenTile =
+            activeHand.find((t) => t.id === reqId) ?? activeHand[0] ?? null
+        } else {
+          chosenTile =
+            activeHand
+              .filter((t) => canPlayTile(t, latestGs.leftEnd, latestGs.rightEnd))
+              .sort((a, b) => b.a + b.b - (a.a + a.b))[0] ?? null
+        }
+
+        while (!chosenTile && activeBazaar.length > 0) {
+          const [drawn, ...rest] = activeBazaar
+          activeBazaar = rest
+          activeHand.push(drawn)
+          drawnTileForUi = drawn
+          if (canPlayTile(drawn, latestGs.leftEnd, latestGs.rightEnd)) {
+            chosenTile = drawn
+          }
+        }
+
+        chosenTileForUi = chosenTile
+
+        let nextRoot = latestGs.rootTile
+        const nextLeftArm = [...latestGs.leftArm]
+        const nextRightArm = [...latestGs.rightArm]
+        let nextLeftEnd = latestGs.leftEnd
+        let nextRightEnd = latestGs.rightEnd
+        let nextLatestId = latestGs.latestTileId
+
+        if (chosenTile) {
+          const sides = getPlayableSides(chosenTile, latestGs.leftEnd, latestGs.rightEnd)
+          const chosenSide = sides[0] ?? 'right'
+
+          if (nextRoot === null) {
+            nextRoot = chosenTile
+            nextLeftEnd = chosenTile.a
+            nextRightEnd = chosenTile.b
+          } else if (chosenSide === 'left' && latestGs.leftEnd !== null) {
+            const inward =
+              chosenTile.a === latestGs.leftEnd ? chosenTile.a : chosenTile.b
+            const outward =
+              chosenTile.a === latestGs.leftEnd ? chosenTile.b : chosenTile.a
+            nextLeftArm.push({ id: chosenTile.id, inward, outward })
+            nextLeftEnd = outward
+          } else if (chosenSide === 'right' && latestGs.rightEnd !== null) {
+            const inward =
+              chosenTile.a === latestGs.rightEnd ? chosenTile.a : chosenTile.b
+            const outward =
+              chosenTile.a === latestGs.rightEnd ? chosenTile.b : chosenTile.a
+            nextRightArm.push({ id: chosenTile.id, inward, outward })
+            nextRightEnd = outward
+          }
+
+          activeHand = activeHand.filter((t) => t.id !== chosenTile!.id)
+          nextLatestId = chosenTile.id
+        }
+
+        const nextHandsByUserId: Record<string, DominoTileData[]> = {
+          ...(latestGs.handsByUserId ?? {}),
+        }
+        onlineSeats.forEach((s) => {
+          if (!nextHandsByUserId[s.userId]) {
+            nextHandsByUserId[s.userId] = getSeatHand(latestGs, s)
+          }
+        })
+        nextHandsByUserId[timedOutUserId] = activeHand
+
+        const nextHostHand =
+          timedOutRole === 'host' ? activeHand : latestGs.hostHand
+        const nextGuestHand =
+          timedOutRole === 'guest' && timedOutSeatIdx === 1
+            ? activeHand
+            : latestGs.guestHand
+
+        const timeoutBonusPts = chosenTile
+          ? calculateOpenEndsBonus(activeVariant, nextRoot, nextLeftArm, nextRightArm)
+          : 0
+
+        const nextScoresByUserId: Record<string, number> = {
+          ...(latestGs.scoresByUserId ?? {}),
+        }
+        onlineSeats.forEach((s) => {
+          if (typeof nextScoresByUserId[s.userId] !== 'number') {
+            nextScoresByUserId[s.userId] = getSeatScore(latestGs, s)
+          }
+        })
+        const nextTeamScores = {
+          A: latestGs.teamScores?.A ?? latestGs.hostScore,
+          B: latestGs.teamScores?.B ?? latestGs.guestScore,
+        }
+        if (timeoutBonusPts > 0) {
+          if (isTeam2v2 && timedOutSeat?.team) {
+            nextTeamScores[timedOutSeat.team] += timeoutBonusPts
+            onlineSeats
+              .filter((s) => s.team === timedOutSeat.team)
+              .forEach((s) => {
+                nextScoresByUserId[s.userId] = nextTeamScores[timedOutSeat.team!]
+              })
+          } else {
+            nextScoresByUserId[timedOutUserId] =
+              (nextScoresByUserId[timedOutUserId] ?? 0) + timeoutBonusPts
+          }
+        }
+
+        const nextHostScoreTimeout = isTeam2v2
+          ? nextTeamScores.A
+          : (nextScoresByUserId[onlineSeats[0]?.userId ?? latestRoom.host_id] ??
+            latestGs.hostScore + (timedOutRole === 'host' ? timeoutBonusPts : 0))
+        const nextGuestScoreTimeout = isTeam2v2
+          ? nextTeamScores.B
+          : (nextScoresByUserId[onlineSeats[1]?.userId ?? latestRoom.guest_id ?? ''] ??
+            latestGs.guestScore + (timedOutRole === 'guest' ? timeoutBonusPts : 0))
+
+        let nextState: OnlineGameState = {
+          ...latestGs,
+          chatMessages: latestGs.chatMessages ?? [],
+          reaction: latestGs.reaction ?? null,
+          variant: activeVariant,
+          stateSeq: nextSeq,
+          scoresByUserId: nextScoresByUserId,
+          teamScores: nextTeamScores,
+          handsByUserId: nextHandsByUserId,
+          activeTurnUserId: latestNextSeat?.userId,
+          timeoutsByUserId: nextTimeoutsByUserId,
+          hostScore: nextHostScoreTimeout,
+          guestScore: nextGuestScoreTimeout,
+          hostHand: nextHostHand,
+          guestHand: nextGuestHand,
+          bazaar: activeBazaar,
+          rootTile: nextRoot,
+          leftArm: nextLeftArm,
+          rightArm: nextRightArm,
+          leftEnd: nextLeftEnd,
+          rightEnd: nextRightEnd,
+          latestTileId: nextLatestId,
+          turn: latestOtherRole,
+          turnStartedAt: Date.now(),
+          hostConsecutiveTimeouts: nextHostTimeouts,
+          guestConsecutiveTimeouts: nextGuestTimeouts,
+          undoSnapshot: null,
+          undoRequest: null,
+        }
+
+        const timedOutScoreVal = isTeam2v2 && timedOutSeat?.team
+          ? nextTeamScores[timedOutSeat.team]
+          : (nextScoresByUserId[timedOutUserId] ??
+            (timedOutRole === 'host' ? nextHostScoreTimeout : nextGuestScoreTimeout))
+
+        const activeSeats = onlineSeats.filter((s) => !disconnectedIds.includes(s.userId))
+        const seatsToCheckBlocked = activeSeats.length >= 2 ? activeSeats : onlineSeats
+
+        if (timedOutScoreVal >= targetMatchScore) {
+          const finishedEmpty = activeHand.length === 0
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: timedOutRole,
+              winnerUserId: timedOutUserId,
+              winnerTeam: timedOutSeat?.team ?? null,
+            },
+            'domino',
+            !finishedEmpty,
+          )
+        } else if (activeHand.length === 0) {
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: timedOutRole,
+              winnerUserId: timedOutUserId,
+              winnerTeam: timedOutSeat?.team ?? null,
+            },
+            'domino',
+          )
+        } else if (
+          activeBazaar.length === 0 &&
+          seatsToCheckBlocked.every((s) =>
+            !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
+          )
+        ) {
+          const blocked = evaluateBlockedRound(seatsToCheckBlocked, nextHandsByUserId, isTeam2v2)
+          if (isTeam2v2) {
+            nextState = finalizeRoundState(
+              nextState,
+              {
+                winnerRole:
+                  blocked.winnerTeam === 'A'
+                    ? 'host'
+                    : blocked.winnerTeam === 'B'
+                      ? 'guest'
+                      : 'draw',
+                winnerTeam: blocked.winnerTeam,
+              },
+              'blocked',
+            )
+          } else {
+            nextState = finalizeRoundState(
+              nextState,
+              {
+                winnerRole: blocked.isTie
+                  ? 'draw'
+                  : blocked.winnerUserId === latestRoom.host_id
+                    ? 'host'
+                    : 'guest',
+                winnerUserId: blocked.winnerUserId,
+              },
+              'blocked',
+            )
+          }
+        }
+
+        roundEnded = Boolean(nextState.roundSummary)
+        toastToShow =
+          timedOutUserId === myUserId
+            ? t('timeout_auto_move')
+            : `${timedOutSeat?.username ?? 'Rəqib'} vaxtı bitirdi — növbə keçdi.`
+
+        return {
+          nextStatus: nextState.matchOver ? 'finished' : 'playing',
+          nextState,
+        }
+      })
+
+      if (drawnTileForUi) {
+        const drawnId = (drawnTileForUi as DominoTileData).id
+        setJustDrawnTileId(drawnId)
+        window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawnId ? null : cur)), 650)
       }
 
-      let nextRoot = gs.rootTile
-      let nextLeftArm = [...gs.leftArm]
-      let nextRightArm = [...gs.rightArm]
-      let nextLeftEnd = gs.leftEnd
-      let nextRightEnd = gs.rightEnd
-      let nextLatestId = gs.latestTileId
-
-      if (chosenTile) {
-        const sides = getPlayableSides(chosenTile, gs.leftEnd, gs.rightEnd)
-        const chosenSide = sides[0] ?? 'right'
+      if (updated && chosenTileForUi) {
+        const chosen = chosenTileForUi as DominoTileData
         if (typeof document !== 'undefined') {
           const selector =
             timedOutUserId === myUserId
-              ? '[data-player-hand="true"] [data-tile-id="' + chosenTile.id + '"]'
-              : `[data-opp-seat="${timedOutUserId}"] [data-tile-id="${chosenTile.id}"]`
+              ? '[data-player-hand="true"] [data-tile-id="' + chosen.id + '"]'
+              : `[data-opp-seat="${timedOutUserId}"] [data-tile-id="${chosen.id}"]`
           const sourceEl =
             (document.querySelector(selector) as HTMLElement | null) ??
             (document.querySelector(`[data-opp-seat="${timedOutUserId}"]`) as HTMLElement | null)
@@ -2141,222 +2397,26 @@ export function OnlineGameScreen({
             const rect = sourceEl.getBoundingClientRect()
             if (rect.width > 0 && rect.height > 0) {
               setLatestTileOrigin({
-                tileId: chosenTile.id,
+                tileId: chosen.id,
                 clientX: rect.left + rect.width / 2,
                 clientY: rect.top + rect.height / 2,
               })
             }
           }
         }
-        lastOwnTileIdRef.current = chosenTile.id
-
-        if (nextRoot === null) {
-          nextRoot = chosenTile
-          nextLeftEnd = chosenTile.a
-          nextRightEnd = chosenTile.b
-        } else if (chosenSide === 'left' && gs.leftEnd !== null) {
-          const inward =
-            chosenTile.a === gs.leftEnd ? chosenTile.a : chosenTile.b
-          const outward =
-            chosenTile.a === gs.leftEnd ? chosenTile.b : chosenTile.a
-          nextLeftArm.push({ id: chosenTile.id, inward, outward })
-          nextLeftEnd = outward
-        } else if (chosenSide === 'right' && gs.rightEnd !== null) {
-          const inward =
-            chosenTile.a === gs.rightEnd ? chosenTile.a : chosenTile.b
-          const outward =
-            chosenTile.a === gs.rightEnd ? chosenTile.b : chosenTile.a
-          nextRightArm.push({ id: chosenTile.id, inward, outward })
-          nextRightEnd = outward
-        }
-
-        activeHand = activeHand.filter((t) => t.id !== chosenTile!.id)
-        nextLatestId = chosenTile.id
-      }
-
-      const nextHandsByUserId: Record<string, DominoTileData[]> = {
-        ...(gs.handsByUserId ?? {}),
-      }
-      onlineSeats.forEach((s) => {
-        if (!nextHandsByUserId[s.userId]) {
-          nextHandsByUserId[s.userId] = getSeatHand(gs, s)
-        }
-      })
-      nextHandsByUserId[timedOutUserId] = activeHand
-
-      const nextHostHand =
-        timedOutRole === 'host' ? activeHand : gs.hostHand
-      const nextGuestHand =
-        timedOutRole === 'guest' && timedOutSeatIdx === 1 ? activeHand : gs.guestHand
-
-      const timeoutBonusPts = chosenTile
-        ? calculateOpenEndsBonus(activeVariant, nextRoot, nextLeftArm, nextRightArm)
-        : 0
-
-      const nextScoresByUserId: Record<string, number> = {
-        ...(gs.scoresByUserId ?? {}),
-      }
-      onlineSeats.forEach((s) => {
-        if (typeof nextScoresByUserId[s.userId] !== 'number') {
-          nextScoresByUserId[s.userId] = getSeatScore(gs, s)
-        }
-      })
-      const nextTeamScores = {
-        A: gs.teamScores?.A ?? gs.hostScore,
-        B: gs.teamScores?.B ?? gs.guestScore,
-      }
-      if (timeoutBonusPts > 0) {
-        if (isTeam2v2 && timedOutSeat?.team) {
-          nextTeamScores[timedOutSeat.team] += timeoutBonusPts
-          onlineSeats
-            .filter((s) => s.team === timedOutSeat.team)
-            .forEach((s) => {
-              nextScoresByUserId[s.userId] = nextTeamScores[timedOutSeat.team!]
-            })
-        } else {
-          nextScoresByUserId[timedOutUserId] =
-            (nextScoresByUserId[timedOutUserId] ?? 0) + timeoutBonusPts
-        }
-      }
-
-      const nextHostScoreTimeout = isTeam2v2
-        ? nextTeamScores.A
-        : (nextScoresByUserId[onlineSeats[0]?.userId ?? room.host_id] ??
-          gs.hostScore + (timedOutRole === 'host' ? timeoutBonusPts : 0))
-      const nextGuestScoreTimeout = isTeam2v2
-        ? nextTeamScores.B
-        : (nextScoresByUserId[onlineSeats[1]?.userId ?? room.guest_id ?? ''] ??
-          gs.guestScore + (timedOutRole === 'guest' ? timeoutBonusPts : 0))
-
-      let nextState: OnlineGameState = {
-        ...gs,
-        variant: activeVariant,
-        stateSeq: nextSeq,
-        scoresByUserId: nextScoresByUserId,
-        teamScores: nextTeamScores,
-        handsByUserId: nextHandsByUserId,
-        activeTurnUserId: nextSeat?.userId,
-        timeoutsByUserId: nextTimeoutsByUserId,
-        hostScore: nextHostScoreTimeout,
-        guestScore: nextGuestScoreTimeout,
-        hostHand: nextHostHand,
-        guestHand: nextGuestHand,
-        bazaar: activeBazaar,
-        rootTile: nextRoot,
-        leftArm: nextLeftArm,
-        rightArm: nextRightArm,
-        leftEnd: nextLeftEnd,
-        rightEnd: nextRightEnd,
-        latestTileId: nextLatestId,
-        turn: otherRole,
-        turnStartedAt: Date.now(),
-        hostConsecutiveTimeouts: nextHostTimeouts,
-        guestConsecutiveTimeouts: nextGuestTimeouts,
-        undoSnapshot: null,
-        undoRequest: null,
-      }
-
-      const timedOutScoreVal = isTeam2v2 && timedOutSeat?.team
-        ? nextTeamScores[timedOutSeat.team]
-        : (nextScoresByUserId[timedOutUserId] ??
-          (timedOutRole === 'host' ? nextHostScoreTimeout : nextGuestScoreTimeout))
-
-      if (timedOutScoreVal >= targetMatchScore) {
-        const finishedEmpty = activeHand.length === 0
-        nextState = finalizeRoundState(
-          nextState,
-          {
-            winnerRole: timedOutRole,
-            winnerUserId: timedOutUserId,
-            winnerTeam: timedOutSeat?.team ?? null,
-          },
-          'domino',
-          !finishedEmpty,
-        )
-      } else if (activeHand.length === 0) {
-        nextState = finalizeRoundState(
-          nextState,
-          {
-            winnerRole: timedOutRole,
-            winnerUserId: timedOutUserId,
-            winnerTeam: timedOutSeat?.team ?? null,
-          },
-          'domino',
-        )
-      } else if (
-        activeBazaar.length === 0 &&
-        onlineSeats.every((s) =>
-          !hasAnyLegalMove(nextHandsByUserId[s.userId] ?? getSeatHand(nextState, s), nextLeftEnd, nextRightEnd),
-        )
-      ) {
-        if (isTeam2v2) {
-          const teamAPips = onlineSeats
-            .filter((s) => s.team === 'A')
-            .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
-          const teamBPips = onlineSeats
-            .filter((s) => s.team === 'B')
-            .reduce((sum, s) => sum + calculateHandPips(nextHandsByUserId[s.userId] ?? []), 0)
-          const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
-          nextState = finalizeRoundState(
-            nextState,
-            {
-              winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
-              winnerTeam: winTeam,
-            },
-            'blocked',
-          )
-        } else {
-          let minPips = Infinity
-          let bestSeat: RoomSeatPlayer | null = null
-          let tie = false
-          for (const s of onlineSeats) {
-            const p = calculateHandPips(nextHandsByUserId[s.userId] ?? [])
-            if (p < minPips) {
-              minPips = p
-              bestSeat = s
-              tie = false
-            } else if (p === minPips) {
-              tie = true
-            }
-          }
-          nextState = finalizeRoundState(
-            nextState,
-            {
-              winnerRole: tie ? 'draw' : bestSeat?.userId === room.host_id ? 'host' : 'guest',
-              winnerUserId: tie ? null : (bestSeat?.userId ?? null),
-            },
-            'blocked',
-          )
-        }
-      }
-
-      if (chosenTile) {
+        lastOwnTileIdRef.current = chosen.id
         setLatestTileTone(getOnlineSeatTone(timedOutUserId))
-        if (nextState.roundSummary) {
+        if (roundEnded) {
           playTilePlaceSound(soundEnabled)
           setPlayingFlight(null)
         } else {
-          setPlayingFlight({ tileId: chosenTile.id, userId: timedOutUserId })
+          setPlayingFlight({ tileId: chosen.id, userId: timedOutUserId })
         }
       }
 
-      setRoom({
-        ...room,
-        status: nextState.matchOver ? 'finished' : 'playing',
-        game_state: nextState,
-      })
-
-      showToast(
-        timedOutUserId === myUserId
-          ? 'Vaxt bitdi! Sistem avtomatik gediş etdi.'
-          : `${timedOutSeat?.username ?? 'Rəqib'} vaxtı bitirdi — növbə keçdi.`,
-      )
-
-      await syncStateToServer(
-        room.id,
-        nextState,
-        nextState.matchOver ? 'finished' : 'playing',
-      )
+      if (toastToShow) {
+        showToast(toastToShow)
+      }
     },
     [
       room,
@@ -2373,7 +2433,8 @@ export function OnlineGameScreen({
       finalizeRoundState,
       soundEnabled,
       showToast,
-      syncStateToServer,
+      mutateStateOnServer,
+      t,
     ],
   )
 
@@ -2408,12 +2469,12 @@ export function OnlineGameScreen({
     const turnKey = `${gs.roundNumber}-${currentTurnUid}-${startedAt}`
 
     const tick = () => {
-      const elapsedMs = Date.now() - startedAt
-      const remaining = Math.min(
+      const { remainingSec, elapsedMs } = computeRemainingTurnSeconds(
+        startedAt,
         turnDurationSec,
-        Math.max(0, Math.ceil((turnDurationSec * 1000 - elapsedMs) / 1000)),
+        Date.now(),
       )
-      setSecondsLeft(remaining)
+      setSecondsLeft(remainingSec)
 
       if (
         isCurrentTurnDisconnected &&
@@ -2466,6 +2527,11 @@ export function OnlineGameScreen({
 
   const handleSelectTile = (tile: DominoTileData) => {
     if (!isMyTurn || !gs) return
+    if (!isOpeningMoveLegal(tile.id, myHand, gs.rootTile)) {
+      playInvalidSound(soundEnabled)
+      showToast(t('must_open_highest_double'))
+      return
+    }
     const sides = getPlayableSides(tile, gs.leftEnd, gs.rightEnd)
     if (sides.length === 0) {
       playInvalidSound(soundEnabled)
@@ -2504,141 +2570,178 @@ export function OnlineGameScreen({
     }
     playDrawSound(soundEnabled)
 
-    const drawn = gs.bazaar[index]
-    const restBazaar = gs.bazaar.filter((_, idx) => idx !== index)
-    const nextMyHand = [...myHand, drawn]
+    const targetTileId = gs.bazaar[index]?.id
+    let drawnResult: DominoTileData | null = null
+    let remainingBazaarCount = 0
+    let matchesEnds = false
 
-    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-    lastLocalSeqRef.current = nextSeq
+    const updated = await mutateStateOnServer(room.id, (latestRoom) => {
+      const latestGs = latestRoom.game_state
+      if (
+        !latestGs ||
+        latestGs.roundSummary ||
+        latestGs.matchOver ||
+        (latestGs.activeTurnUserId && latestGs.activeTurnUserId !== myUserId)
+      ) {
+        return null
+      }
+      const liveIdx = targetTileId
+        ? latestGs.bazaar.findIndex((t) => t.id === targetTileId)
+        : index
+      const resolvedIdx =
+        liveIdx >= 0 ? liveIdx : index < latestGs.bazaar.length ? index : -1
+      if (resolvedIdx < 0) return null
 
-    const nextHandsByUserId: Record<string, DominoTileData[]> = {
-      ...(gs.handsByUserId ?? {}),
-    }
-    if (myUserId) nextHandsByUserId[myUserId] = nextMyHand
+      const drawn = latestGs.bazaar[resolvedIdx]
+      const restBazaar = latestGs.bazaar.filter((_, idx) => idx !== resolvedIdx)
+      const latestMyHand =
+        (myUserId ? latestGs.handsByUserId?.[myUserId] : undefined) ??
+        (isHost ? latestGs.hostHand : latestGs.guestHand)
+      const nextMyHand = [...latestMyHand, drawn]
 
-    const nextState: OnlineGameState = {
-      ...gs,
-      stateSeq: nextSeq,
-      handsByUserId: nextHandsByUserId,
-      hostHand: isHost ? nextMyHand : gs.hostHand,
-      guestHand: !isHost && mySeatIndex === 1 ? nextMyHand : gs.guestHand,
-      bazaar: restBazaar,
-      turnStartedAt: Date.now(),
-      undoSnapshot: null,
-      undoRequest: null,
-    }
+      const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
 
-    setRoom({ ...room, game_state: nextState })
+      const nextHandsByUserId: Record<string, DominoTileData[]> = {
+        ...(latestGs.handsByUserId ?? {}),
+      }
+      if (myUserId) nextHandsByUserId[myUserId] = nextMyHand
 
-    setJustDrawnTileId(drawn.id)
-    window.setTimeout(() => setJustDrawnTileId((cur) => (cur === drawn.id ? null : cur)), 650)
+      drawnResult = drawn
+      remainingBazaarCount = restBazaar.length
+      matchesEnds = canPlayTile(drawn, latestGs.leftEnd, latestGs.rightEnd)
 
-    if (canPlayTile(drawn, gs.leftEnd, gs.rightEnd)) {
+      return {
+        nextStatus: 'playing',
+        nextState: {
+          ...latestGs,
+          chatMessages: latestGs.chatMessages ?? [],
+          reaction: latestGs.reaction ?? null,
+          stateSeq: nextSeq,
+          handsByUserId: nextHandsByUserId,
+          hostHand: isHost ? nextMyHand : latestGs.hostHand,
+          guestHand: !isHost && mySeatIndex === 1 ? nextMyHand : latestGs.guestHand,
+          bazaar: restBazaar,
+          turnStartedAt: Date.now(),
+          undoSnapshot: null,
+          undoRequest: null,
+        },
+      }
+    })
+
+    if (!updated || !drawnResult) return
+    const resolvedDrawn = drawnResult as DominoTileData
+    setJustDrawnTileId(resolvedDrawn.id)
+    window.setTimeout(
+      () => setJustDrawnTileId((cur) => (cur === resolvedDrawn.id ? null : cur)),
+      650,
+    )
+
+    if (matchesEnds) {
       setLastDrawnHint(null)
       setIsBazaarOpen(false)
-    } else if (restBazaar.length > 0) {
+    } else if (remainingBazaarCount > 0) {
       setLastDrawnHint(
-        `Seçilən daş (${drawn.a}|${drawn.b}) uyğun gəlmədi — başqa daş seçin`,
+        `Seçilən daş (${resolvedDrawn.a}|${resolvedDrawn.b}) uyğun gəlmədi — başqa daş seçin`,
       )
     } else {
       setLastDrawnHint(null)
       setIsBazaarOpen(false)
     }
-
-    await syncStateToServer(room.id, nextState, 'playing')
   }
 
   const handlePassTurn = async () => {
     if (!room || !gs || !isMyTurn || gs.bazaar.length > 0) return
+    const targetRound = gs.roundNumber
 
-    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-    lastLocalSeqRef.current = nextSeq
-
-    const disconnectedIds = gs.disconnectedUserIds ?? []
-    const nextSeat = getNextActiveSeat(mySeatIndex, disconnectedIds)
-    const nextTurnUserId = nextSeat?.userId
-    const nextTurnRole: 'host' | 'guest' =
-      nextTurnUserId === room.host_id ? 'host' : 'guest'
-
-    let nextState: OnlineGameState = {
-      ...gs,
-      stateSeq: nextSeq,
-      activeTurnUserId: nextTurnUserId,
-      timeoutsByUserId: {
-        ...(gs.timeoutsByUserId ?? {}),
-        ...(myUserId ? { [myUserId]: 0 } : {}),
-      },
-      turn: nextTurnRole,
-      turnStartedAt: Date.now(),
-      hostConsecutiveTimeouts: isHost ? 0 : (gs.hostConsecutiveTimeouts ?? 0),
-      guestConsecutiveTimeouts: !isHost ? 0 : (gs.guestConsecutiveTimeouts ?? 0),
-      undoSnapshot: null,
-      undoRequest: null,
-    }
-
-    const activeSeats = onlineSeats.filter((s) => !disconnectedIds.includes(s.userId))
-    const seatsToCheck = activeSeats.length >= 2 ? activeSeats : onlineSeats
-
-    const anyoneCanMove = seatsToCheck.some((s) =>
-      hasAnyLegalMove(getSeatHand(gs, s), gs.leftEnd, gs.rightEnd),
-    )
-
-    if (!anyoneCanMove) {
-      if (isTeam2v2) {
-        const teamAPips = seatsToCheck
-          .filter((s) => s.team === 'A')
-          .reduce((sum, s) => sum + calculateHandPips(getSeatHand(gs, s)), 0)
-        const teamBPips = seatsToCheck
-          .filter((s) => s.team === 'B')
-          .reduce((sum, s) => sum + calculateHandPips(getSeatHand(gs, s)), 0)
-        const winTeam = teamAPips < teamBPips ? 'A' : teamBPips < teamAPips ? 'B' : null
-        nextState = finalizeRoundState(
-          nextState,
-          {
-            winnerRole: winTeam === 'A' ? 'host' : winTeam === 'B' ? 'guest' : 'draw',
-            winnerTeam: winTeam,
-          },
-          'blocked',
-        )
-      } else {
-        let minPips = Infinity
-        let bestSeat: RoomSeatPlayer | null = null
-        let tie = false
-        for (const s of seatsToCheck) {
-          const p = calculateHandPips(getSeatHand(gs, s))
-          if (p < minPips) {
-            minPips = p
-            bestSeat = s
-            tie = false
-          } else if (p === minPips) {
-            tie = true
-          }
-        }
-        nextState = finalizeRoundState(
-          nextState,
-          {
-            winnerRole: tie ? 'draw' : bestSeat?.userId === room.host_id ? 'host' : 'guest',
-            winnerUserId: tie ? null : (bestSeat?.userId ?? null),
-          },
-          'blocked',
-        )
+    await mutateStateOnServer(room.id, (latestRoom) => {
+      const latestGs = latestRoom.game_state
+      if (
+        !latestGs ||
+        latestGs.roundNumber !== targetRound ||
+        latestGs.roundSummary ||
+        latestGs.matchOver ||
+        latestGs.bazaar.length > 0 ||
+        (latestGs.activeTurnUserId && latestGs.activeTurnUserId !== myUserId)
+      ) {
+        return null
       }
-    }
 
-    setRoom((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: nextState.matchOver ? 'finished' : 'playing',
-            game_state: nextState,
-          }
-        : prev,
-    )
-    await syncStateToServer(
-      room.id,
-      nextState,
-      nextState.matchOver ? 'finished' : 'playing',
-    )
+      const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
+
+      const disconnectedIds = latestGs.disconnectedUserIds ?? []
+      const nextSeat = getNextActiveSeat(mySeatIndex, disconnectedIds)
+      const nextTurnUserId = nextSeat?.userId
+      const nextTurnRole: 'host' | 'guest' =
+        nextTurnUserId === latestRoom.host_id ? 'host' : 'guest'
+
+      let nextState: OnlineGameState = {
+        ...latestGs,
+        chatMessages: latestGs.chatMessages ?? [],
+        reaction: latestGs.reaction ?? null,
+        stateSeq: nextSeq,
+        activeTurnUserId: nextTurnUserId,
+        timeoutsByUserId: {
+          ...(latestGs.timeoutsByUserId ?? {}),
+          ...(myUserId ? { [myUserId]: 0 } : {}),
+        },
+        turn: nextTurnRole,
+        turnStartedAt: Date.now(),
+        hostConsecutiveTimeouts: isHost ? 0 : (latestGs.hostConsecutiveTimeouts ?? 0),
+        guestConsecutiveTimeouts: !isHost ? 0 : (latestGs.guestConsecutiveTimeouts ?? 0),
+        undoSnapshot: null,
+        undoRequest: null,
+      }
+
+      const activeSeats = onlineSeats.filter((s) => !disconnectedIds.includes(s.userId))
+      const seatsToCheck = activeSeats.length >= 2 ? activeSeats : onlineSeats
+
+      const anyoneCanMove = seatsToCheck.some((s) =>
+        hasAnyLegalMove(getSeatHand(latestGs, s), latestGs.leftEnd, latestGs.rightEnd),
+      )
+
+      if (!anyoneCanMove) {
+        const handsMap: Record<string, DominoTileData[]> = {}
+        seatsToCheck.forEach((s) => {
+          handsMap[s.userId] = getSeatHand(latestGs, s)
+        })
+        const blocked = evaluateBlockedRound(seatsToCheck, handsMap, isTeam2v2)
+        if (isTeam2v2) {
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole:
+                blocked.winnerTeam === 'A'
+                  ? 'host'
+                  : blocked.winnerTeam === 'B'
+                    ? 'guest'
+                    : 'draw',
+              winnerTeam: blocked.winnerTeam,
+            },
+            'blocked',
+          )
+        } else {
+          nextState = finalizeRoundState(
+            nextState,
+            {
+              winnerRole: blocked.isTie
+                ? 'draw'
+                : blocked.winnerUserId === latestRoom.host_id
+                  ? 'host'
+                  : 'guest',
+              winnerUserId: blocked.winnerUserId,
+            },
+            'blocked',
+          )
+        }
+      }
+
+      return {
+        nextStatus: nextState.matchOver ? 'finished' : 'playing',
+        nextState,
+      }
+    })
   }
 
   const handleRequestUndo = async () => {
@@ -2655,22 +2758,36 @@ export function OnlineGameScreen({
       return
     }
 
-    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-    lastLocalSeqRef.current = nextSeq
+    await mutateStateOnServer(room.id, (latestRoom) => {
+      const latestGs = latestRoom.game_state
+      if (
+        !latestGs ||
+        latestGs.roundSummary ||
+        latestGs.turn !== oppRole ||
+        !latestGs.undoSnapshot ||
+        latestGs.undoRequest
+      ) {
+        return null
+      }
+      const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
 
-    const nextState: OnlineGameState = {
-      ...gs,
-      stateSeq: nextSeq,
-      undoRequest: {
-        id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        requester: myRole,
-        requesterUserId: myUserId,
-        status: 'pending',
-      },
-    }
-
-    setRoom({ ...room, game_state: nextState })
-    await syncStateToServer(room.id, nextState, 'playing')
+      return {
+        nextStatus: 'playing',
+        nextState: {
+          ...latestGs,
+          chatMessages: latestGs.chatMessages ?? [],
+          reaction: latestGs.reaction ?? null,
+          stateSeq: nextSeq,
+          undoRequest: {
+            id: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            requester: myRole,
+            requesterUserId: myUserId,
+            status: 'pending',
+          },
+        },
+      }
+    })
   }
 
   const handleRespondUndo = async (approve: boolean) => {
@@ -2683,57 +2800,83 @@ export function OnlineGameScreen({
       return
     }
 
-    const nextSeq = Math.max(gs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
-    lastLocalSeqRef.current = nextSeq
-
-    if (approve && gs.undoSnapshot) {
-      const snap = gs.undoSnapshot
-      const oppSnapHand = oppRole === 'host' ? snap.hostHand : snap.guestHand
-      const oppCurHand = oppRole === 'host' ? gs.hostHand : gs.guestHand
-      const returnedTile =
-        oppSnapHand.find((t) => !oppCurHand.some((c) => c.id === t.id)) ?? null
-
-      if (returnedTile) {
-        triggerOnlineUndoFlight(returnedTile, 'to-opp')
+    let returnedTileForUi: DominoTileData | null = null
+    await mutateStateOnServer(room.id, (latestRoom) => {
+      const latestGs = latestRoom.game_state
+      if (
+        !latestGs ||
+        !latestGs.undoRequest ||
+        latestGs.undoRequest.requester !== oppRole
+      ) {
+        return null
       }
 
-      const oppUid = oppRole === 'host' ? room.host_id : (room.guest_id ?? otherSeats[0]?.userId)
-      const restoredHandsByUserId = snap.handsByUserId ?? {
-        ...(gs.handsByUserId ?? {}),
-        ...(room.host_id ? { [room.host_id]: snap.hostHand } : {}),
-        ...(room.guest_id ? { [room.guest_id]: snap.guestHand } : {}),
+      const nextSeq = Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+      lastLocalSeqRef.current = nextSeq
+
+      if (approve && latestGs.undoSnapshot) {
+        const snap = latestGs.undoSnapshot
+        const oppSnapHand = oppRole === 'host' ? snap.hostHand : snap.guestHand
+        const oppCurHand = oppRole === 'host' ? latestGs.hostHand : latestGs.guestHand
+        returnedTileForUi =
+          oppSnapHand.find((t) => !oppCurHand.some((c) => c.id === t.id)) ?? null
+
+        const oppUid =
+          snap.activeTurnUserId ??
+          (oppRole === 'host'
+            ? latestRoom.host_id
+            : (latestRoom.guest_id ?? otherSeats[0]?.userId))
+        const restoredHandsByUserId = snap.handsByUserId ?? {
+          ...(latestGs.handsByUserId ?? {}),
+          ...(latestRoom.host_id ? { [latestRoom.host_id]: snap.hostHand } : {}),
+          ...(latestRoom.guest_id ? { [latestRoom.guest_id]: snap.guestHand } : {}),
+        }
+
+        return {
+          nextStatus: 'playing',
+          nextState: {
+            ...latestGs,
+            chatMessages: latestGs.chatMessages ?? [],
+            reaction: latestGs.reaction ?? null,
+            stateSeq: nextSeq,
+            handsByUserId: restoredHandsByUserId,
+            activeTurnUserId: oppUid,
+            hostHand: snap.hostHand,
+            guestHand: snap.guestHand,
+            bazaar: snap.bazaar,
+            rootTile: snap.rootTile,
+            leftArm: snap.leftArm,
+            rightArm: snap.rightArm,
+            leftEnd: snap.leftEnd,
+            rightEnd: snap.rightEnd,
+            latestTileId: snap.latestTileId,
+            hostScore: snap.hostScore ?? latestGs.hostScore,
+            guestScore: snap.guestScore ?? latestGs.guestScore,
+            scoresByUserId: snap.scoresByUserId ?? latestGs.scoresByUserId,
+            teamScores: snap.teamScores ?? latestGs.teamScores,
+            turn: snap.turn ?? oppRole,
+            turnStartedAt: Date.now(),
+            undoSnapshot: null,
+            undoRequest: null,
+          },
+        }
       }
 
-      const nextState: OnlineGameState = {
-        ...gs,
-        stateSeq: nextSeq,
-        handsByUserId: restoredHandsByUserId,
-        activeTurnUserId: oppUid,
-        hostHand: snap.hostHand,
-        guestHand: snap.guestHand,
-        bazaar: snap.bazaar,
-        rootTile: snap.rootTile,
-        leftArm: snap.leftArm,
-        rightArm: snap.rightArm,
-        leftEnd: snap.leftEnd,
-        rightEnd: snap.rightEnd,
-        latestTileId: snap.latestTileId,
-        turn: oppRole,
-        turnStartedAt: Date.now(),
-        undoSnapshot: null,
-        undoRequest: null,
+      return {
+        nextStatus: 'playing',
+        nextState: {
+          ...latestGs,
+          chatMessages: latestGs.chatMessages ?? [],
+          reaction: latestGs.reaction ?? null,
+          stateSeq: nextSeq,
+          undoSnapshot: null,
+          undoRequest: null,
+        },
       }
-      setRoom({ ...room, game_state: nextState })
-      await syncStateToServer(room.id, nextState, 'playing')
-    } else {
-      const nextState: OnlineGameState = {
-        ...gs,
-        stateSeq: nextSeq,
-        undoSnapshot: null,
-        undoRequest: null,
-      }
-      setRoom({ ...room, game_state: nextState })
-      await syncStateToServer(room.id, nextState, 'playing')
+    })
+
+    if (returnedTileForUi) {
+      triggerOnlineUndoFlight(returnedTileForUi, 'to-opp')
     }
   }
 
@@ -3377,7 +3520,13 @@ export function OnlineGameScreen({
             </div>
           ) : (
             <div className="text-center min-w-[34px] sm:min-w-[48px] justify-self-center max-w-full">
-              <div className="text-[9.5px] sm:text-[10px] text-rose-300 font-bold leading-tight truncate max-w-[54px] sm:max-w-[72px]">
+              <div
+                className={`text-[9.5px] sm:text-[10px] font-bold leading-tight truncate max-w-[54px] sm:max-w-[72px] transition-colors ${
+                  effectiveDealPhase === 'ready' && !isVisuallyMyTurn && !gs.roundSummary
+                    ? PLAYER_TONE_STYLES[isTeam2v2 ? 'rose' : 'amber'].nameActiveClass
+                    : PLAYER_TONE_STYLES[isTeam2v2 ? 'rose' : 'amber'].nameIdleClass
+                }`}
+              >
                 {isTeam2v2 ? 'RƏQİB KOM.' : oppName.slice(0, 8)}
               </div>
               <div className="text-sm font-black text-white leading-tight">
@@ -3404,6 +3553,7 @@ export function OnlineGameScreen({
         >
           <button
             type="button"
+            aria-label={t('sound_fx')}
             onClick={toggleSound}
             className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
           >
@@ -3459,7 +3609,7 @@ export function OnlineGameScreen({
                   <div className="flex items-center justify-between gap-1 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <div
-                        className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center transition-colors ${
+                        className={`relative w-6 h-6 shrink-0 rounded-full border flex items-center justify-center transition-colors ${
                           isSeatTurn
                             ? sTone.avatarActiveClass
                             : isPartner
@@ -3468,6 +3618,15 @@ export function OnlineGameScreen({
                         }`}
                       >
                         <User className="w-3.5 h-3.5" />
+                        {room.is_private && micOnPeerIds[s.userId] && (
+                          <span
+                            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#031b13] ${
+                              speakingPeerIds[s.userId]
+                                ? 'bg-emerald-400 animate-ping'
+                                : 'bg-emerald-400'
+                            }`}
+                          />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold truncate flex items-center gap-1">
@@ -3566,7 +3725,7 @@ export function OnlineGameScreen({
 
             <div
               data-opp-hand="true"
-              className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
+              className="flex justify-start sm:justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-x-auto overflow-y-hidden no-scrollbar"
             >
               {displayedOppTiles.map((tile, idx) => (
                 <motion.div
@@ -3582,8 +3741,8 @@ export function OnlineGameScreen({
                   transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                   className={
                     gs.roundSummary
-                      ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
-                      : ''
+                      ? 'shrink-0 ring-2 ring-rose-400/80 rounded-lg shadow-lg'
+                      : 'shrink-0'
                   }
                 >
                   <DominoTile
@@ -4030,47 +4189,60 @@ export function OnlineGameScreen({
         </div>
 
         <div ref={handRowRef} data-player-hand="true" className={`flex items-end ${displayedMyHand.length <= 7 ? 'justify-start sm:justify-center' : 'justify-start'} gap-2 sm:gap-2.5 px-3 pb-1.5 pt-4 overflow-x-auto overflow-y-hidden h-[112px] shrink-0 w-full`}>
-          {displayedMyHand.map((tile) => {
-            const playable =
-              isMyTurn && canPlayTile(tile, gs.leftEnd, gs.rightEnd)
-            const isReturning = returningTileId === tile.id
-            const isJustDrawn = justDrawnTileId === tile.id
+          {(() => {
+            const isOpeningTurn = Boolean(isMyTurn && gs.rootTile === null)
+            const mandatoryOpeningId = isOpeningTurn
+              ? getMandatoryOpeningTileId(myHand)
+              : null
+            return displayedMyHand.map((tile) => {
+              const playable =
+                isMyTurn &&
+                canPlayTile(tile, gs.leftEnd, gs.rightEnd) &&
+                (!isOpeningTurn || tile.id === mandatoryOpeningId)
+              const dimmed =
+                isOpeningTurn &&
+                mandatoryOpeningId !== null &&
+                tile.id !== mandatoryOpeningId
+              const isReturning = returningTileId === tile.id
+              const isJustDrawn = justDrawnTileId === tile.id
 
-            return (
-              <motion.div
-                key={tile.id}
-                data-hand-tile="true"
-                data-tile-id={tile.id}
-                layout
-                initial={
-                  isJustDrawn
-                    ? { opacity: 1, x: 0, y: 0, scale: 1 }
-                    : isReturning
-                      ? { opacity: 1, y: -14, scale: 1.08 }
-                    : effectiveDealPhase === 'ready'
-                      ? { opacity: 1, scale: 1.04 }
-                      : { opacity: 0, y: -32, scale: 0.78 }
-                }
-                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-                className={
-                  isReturning
-                    ? 'shrink-0 rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
-                    : 'shrink-0'
-                }
-              >
-                <DominoTile
-                  top={tile.a}
-                  bottom={tile.b}
-                  theme={tileTheme}
-                  size="md"
-                  playable={playable && assistMode}
-                  selected={selectedTileId === tile.id}
-                  onClick={() => handleSelectTile(tile)}
-                />
-              </motion.div>
-            )
-          })}
+              return (
+                <motion.div
+                  key={tile.id}
+                  data-hand-tile="true"
+                  data-tile-id={tile.id}
+                  layout
+                  initial={
+                    isJustDrawn
+                      ? { opacity: 1, x: 0, y: 0, scale: 1 }
+                      : isReturning
+                        ? { opacity: 1, y: -14, scale: 1.08 }
+                      : effectiveDealPhase === 'ready'
+                        ? { opacity: 1, scale: 1.04 }
+                        : { opacity: 0, y: -32, scale: 0.78 }
+                  }
+                  animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                  className={
+                    isReturning
+                      ? 'shrink-0 rounded-xl ring-2 ring-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.6)]'
+                      : 'shrink-0'
+                  }
+                >
+                  <DominoTile
+                    top={tile.a}
+                    bottom={tile.b}
+                    theme={tileTheme}
+                    size="md"
+                    playable={playable && assistMode}
+                    dimmed={dimmed}
+                    selected={selectedTileId === tile.id}
+                    onClick={() => handleSelectTile(tile)}
+                  />
+                </motion.div>
+              )
+            })
+          })()}
         </div>
       </div>
 
@@ -4104,22 +4276,19 @@ export function OnlineGameScreen({
             {onlineSeats.length >= 3 ? (
               onlineSeats.map((s) => {
                 const isMe = s.userId === myUserId
+                const sTone = PLAYER_TONE_STYLES[getOnlineSeatTone(s.userId)]
                 const sTiles = gs.roundSummary?.tilesByUserId?.[s.userId] ?? getSeatHand(gs, s)
                 return (
                   <div
                     key={s.userId}
-                    className={`rounded-2xl bg-[#041c15] border p-2.5 ${
-                      isMe ? 'border-emerald-400/35' : 'border-rose-400/25'
-                    }`}
+                    className={`rounded-2xl bg-[#041c15] border p-2.5 ${sTone.cardActiveClass}`}
                   >
                     <div className="flex items-center justify-between text-xs font-extrabold mb-1.5 px-1">
-                      <span className={isMe ? 'text-emerald-300' : 'text-rose-300'}>
+                      <span className={sTone.nameActiveClass}>
                         {isMe ? `${s.username} (Siz)` : s.username}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-lg ${
-                          isMe ? 'bg-emerald-500/20 text-emerald-200' : 'bg-rose-500/20 text-rose-200'
-                        }`}
+                        className={`px-2 py-0.5 rounded-lg border ${sTone.badgeActiveClass}`}
                       >
                         Cəmi: {calculateHandPips(sTiles)} xal
                       </span>
@@ -4374,10 +4543,11 @@ export function OnlineGameScreen({
                   {onlineSeats.length >= 3 ? (
                     onlineSeats.map((s) => {
                       const isMe = s.userId === myUserId
+                      const sTone = PLAYER_TONE_STYLES[getOnlineSeatTone(s.userId)]
                       const sTiles = gs.roundSummary?.tilesByUserId?.[s.userId] ?? getSeatHand(gs, s)
                       return (
                         <div key={`sum-blk-${s.userId}`} className="pt-2 first:pt-0 border-t first:border-t-0 border-white/10">
-                          <div className={`flex items-center justify-between text-[11px] font-extrabold mb-1.5 ${isMe ? 'text-emerald-300' : 'text-rose-300'}`}>
+                          <div className={`flex items-center justify-between text-[11px] font-extrabold mb-1.5 ${sTone.nameActiveClass}`}>
                             <span>{isMe ? 'Sizin daşlarınız:' : `${s.username}:`}</span>
                             <span>Cəmi: {calculateHandPips(sTiles)} {t('pts')}</span>
                           </div>
@@ -4474,6 +4644,7 @@ export function OnlineGameScreen({
                   <div className="space-y-1.5">
                     {onlineSeats.map((s) => {
                       const sc = getSeatScore(gs, s)
+                      const sTone = PLAYER_TONE_STYLES[getOnlineSeatTone(s.userId)]
                       const isWinnerSeat = gs.roundSummary?.winnerUserId === s.userId
                       const isMe = s.userId === myUserId
                       return (
@@ -4481,11 +4652,11 @@ export function OnlineGameScreen({
                           key={`score-row-${s.userId}`}
                           className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
                             isWinnerSeat
-                              ? 'bg-emerald-400/15 border-emerald-400/40'
+                              ? sTone.cardActiveClass
                               : 'bg-white/[0.03] border-white/[0.06]'
                           }`}
                         >
-                          <span className={`text-xs font-extrabold ${isMe ? 'text-emerald-300' : 'text-white'}`}>
+                          <span className={`text-xs font-extrabold ${sTone.nameActiveClass}`}>
                             {isMe ? `${s.username} (SİZ)` : s.username}
                           </span>
                           <span className="text-base font-black text-amber-300 tabular-nums">
@@ -4896,15 +5067,22 @@ export function OnlineGameScreen({
               const firstOppSeat = otherSeats[0]
 
               const applyOnlinePatch = async (patch: Partial<OnlineGameState>) => {
-                const nextSeq = (gs.stateSeq ?? 0) + 1
-                const nextState: OnlineGameState = {
-                  ...gs,
-                  ...patch,
-                  stateSeq: nextSeq,
-                }
-                lastLocalSeqRef.current = nextSeq
-                setRoom((prev) => (prev ? { ...prev, game_state: nextState } : prev))
-                await pushGameState(roomId, nextState)
+                await mutateStateOnServer(roomId, (latestRoom) => {
+                  const latestGs = latestRoom.game_state
+                  if (!latestGs) return null
+                  const nextSeq =
+                    Math.max(latestGs.stateSeq ?? 0, lastLocalSeqRef.current) + 1
+                  lastLocalSeqRef.current = nextSeq
+                  const nextState: OnlineGameState = {
+                    ...latestGs,
+                    ...patch,
+                    stateSeq: nextSeq,
+                  }
+                  return {
+                    nextStatus: nextState.matchOver ? 'finished' : latestRoom.status === 'finished' ? 'finished' : 'playing',
+                    nextState,
+                  }
+                })
               }
 
               const buildMyScorePatch = (nextVal: number): Partial<OnlineGameState> => {

@@ -35,6 +35,10 @@ import {
   hasAnyLegalMove,
 } from '../engine/dominoEngine'
 import {
+  getMandatoryOpeningTileId,
+  isOpeningMoveLegal,
+} from '../engine/dominoRules'
+import {
   calculateOpenEndsBonus,
   dealVariantRound,
   getVariantConfig,
@@ -1168,6 +1172,12 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       return
     }
 
+    if (!isOpeningMoveLegal(tile.id, playerHand, rootTile)) {
+      playInvalidSound(soundEnabled)
+      showToast(t('must_open_highest_double'))
+      return
+    }
+
     if (rootTile === null) {
       executeMove(0, tile, 'right')
       return
@@ -1350,6 +1360,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     hands,
     scores,
     playerCount,
+    rootTile,
     leftEnd,
     rightEnd,
     bazaar,
@@ -1365,6 +1376,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
       hands,
       scores,
       playerCount,
+      rootTile,
       leftEnd,
       rightEnd,
       bazaar,
@@ -1379,6 +1391,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
     hands,
     scores,
     playerCount,
+    rootTile,
     leftEnd,
     rightEnd,
     bazaar,
@@ -1412,13 +1425,17 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         window.clearInterval(interval)
         setBotTurnSecondsLeft(turnDurationSec)
         const ctx = turnTimeoutCtxRef.current
-        const playable = ctx.playerHand.find((t) =>
-          canPlayTile(t, ctx.leftEnd, ctx.rightEnd),
-        )
+        const mandatoryId =
+          ctx.rootTile === null ? getMandatoryOpeningTileId(ctx.playerHand) : null
+        const playable =
+          (mandatoryId
+            ? ctx.playerHand.find((t) => t.id === mandatoryId)
+            : undefined) ??
+          ctx.playerHand.find((t) => canPlayTile(t, ctx.leftEnd, ctx.rightEnd))
         if (playable) {
           const sides = getPlayableSides(playable, ctx.leftEnd, ctx.rightEnd)
           ctx.executeMove(0, playable, sides[0] ?? 'right')
-          ctx.showToast('Vaxt bitdi — sistem avtomatik gediş etdi')
+          ctx.showToast(t('timeout_auto_move'))
         } else if (ctx.bazaar.length > 0) {
           const [drawn, ...rest] = ctx.bazaar
           playDrawSound(ctx.soundEnabled)
@@ -1700,9 +1717,24 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
           {isCenteredClockLayout ? (
             <div className="text-center min-w-[34px] sm:min-w-[48px] justify-self-center max-w-full">
-              <div className="text-[9.5px] sm:text-[10px] text-rose-300 font-bold leading-tight truncate">
-                {isTeam2v2 ? 'RƏQİB KOM.' : 'RƏQİB'}
-              </div>
+              {(() => {
+                const oppLabelTone = isTeam2v2
+                  ? PLAYER_TONE_STYLES.rose
+                  : PLAYER_TONE_STYLES.amber
+                const isOppLabelActive =
+                  dealPhase === 'ready' && visualTurnSeat !== 0 && !roundSummary
+                return (
+                  <div
+                    className={`text-[9.5px] sm:text-[10px] font-bold leading-tight truncate transition-colors ${
+                      isOppLabelActive
+                        ? oppLabelTone.nameActiveClass
+                        : oppLabelTone.nameIdleClass
+                    }`}
+                  >
+                    {isTeam2v2 ? 'RƏQİB KOM.' : 'RƏQİB'}
+                  </div>
+                )
+              })()}
               <div className="text-sm font-black text-white leading-tight">
                 <AnimatedScoreValue
                   value={
@@ -1751,6 +1783,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
         >
           <button
             type="button"
+            aria-label={t('sound_fx')}
             onClick={toggleSound}
             className="p-2 rounded-xl bg-black/40 border border-white/15 text-amber-300 cursor-pointer shrink-0"
           >
@@ -1816,7 +1849,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
           <div
             data-opp-hand="true"
-            className="flex justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-visible"
+            className="flex justify-start sm:justify-center items-center gap-1.5 max-w-full min-h-[76px] py-1 px-2 shrink-0 overflow-x-auto no-scrollbar"
           >
             {opponentHand.map((tile) => (
               <motion.div
@@ -1828,11 +1861,9 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   scale: roundSummary ? 1.04 : 1,
                 }}
                 transition={{ duration: 0.18 }}
-                className={
-                  roundSummary
-                    ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg'
-                    : ''
-                }
+                className={`shrink-0 ${
+                  roundSummary ? 'ring-2 ring-rose-400/80 rounded-lg shadow-lg' : ''
+                }`}
               >
                 <DominoTile
                   top={tile.a}
@@ -2311,12 +2342,23 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
           } gap-2 sm:gap-2.5 px-3 pb-1 pt-4 overflow-x-auto h-[112px] shrink-0 w-full`}
         >
           {playerHand.map((tile) => {
+            const mandatoryOpeningId =
+              rootTile === null ? getMandatoryOpeningTileId(playerHand) : null
+            const isOpeningTurn =
+              dealPhase === 'ready' &&
+              turnSeat === 0 &&
+              !roundSummary &&
+              undoFlight === null &&
+              rootTile === null &&
+              mandatoryOpeningId !== null
             const playable =
               dealPhase === 'ready' &&
               turnSeat === 0 &&
               !roundSummary &&
               undoFlight === null &&
-              canPlayTile(tile, leftEnd, rightEnd)
+              canPlayTile(tile, leftEnd, rightEnd) &&
+              (!isOpeningTurn || tile.id === mandatoryOpeningId)
+            const dimmed = isOpeningTurn && tile.id !== mandatoryOpeningId
             const isReturning = returningTileId === tile.id
             const isJustDrawn = justDrawnTileId === tile.id
             const isSuggested = suggestedHintTileId === tile.id
@@ -2351,6 +2393,7 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   theme={tileTheme}
                   size="md"
                   playable={playable}
+                  dimmed={dimmed}
                   selected={selectedTileId === tile.id}
                   onClick={() => handleSelectPlayerTile(tile)}
                 />
@@ -2387,23 +2430,19 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
               OYUN BAĞLANDI — DAŞLAR AÇILIR
             </div>
 
-            {(roundSummary.allHands ?? []).map((entry) => (
+            {(roundSummary.allHands ?? []).map((entry) => {
+              const eTone = PLAYER_TONE_STYLES[getSeatTone(entry.seat)]
+              return (
               <div
                 key={`blk-seat-${entry.seat}`}
                 className={`rounded-2xl bg-[#041c15] border p-2.5 ${
                   entry.seat === 0 || entry.isPartner
                     ? 'border-emerald-400/35'
-                    : 'border-rose-400/30'
+                    : 'border-white/15'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs font-extrabold mb-1.5 px-1">
-                  <span
-                    className={
-                      entry.seat === 0 || entry.isPartner
-                        ? 'text-emerald-300'
-                        : 'text-rose-300'
-                    }
-                  >
+                  <span className={eTone.nameActiveClass}>
                     {entry.name}
                   </span>
                   <span className="px-2 py-0.5 rounded-lg bg-white/10 text-amber-200">
@@ -2435,7 +2474,8 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                   )}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </motion.div>
         </div>
       )}
@@ -2507,25 +2547,22 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
 
             {playerCount > 2 && roundSummary.allHands && (
               <div className="mt-3.5 rounded-2xl bg-[#052219] border border-amber-400/25 p-3 space-y-2 text-left">
-                {roundSummary.allHands.map((entry) => (
+                {roundSummary.allHands.map((entry) => {
+                  const eTone = PLAYER_TONE_STYLES[getSeatTone(entry.seat)]
+                  return (
                   <div
                     key={`sum-seat-${entry.seat}`}
                     className="flex items-center justify-between text-xs border-b border-white/10 pb-1.5 last:border-b-0 last:pb-0"
                   >
-                    <span
-                      className={`font-extrabold ${
-                        entry.seat === 0 || entry.isPartner
-                          ? 'text-emerald-300'
-                          : 'text-rose-300'
-                      }`}
-                    >
+                    <span className={`font-extrabold ${eTone.nameActiveClass}`}>
                       {entry.name}
                     </span>
                     <span className="font-bold text-amber-200">
-                      {entry.tiles.length} daş ({entry.pips} xal)
+                      {entry.tiles.length} {t('tiles_unit')} ({entry.pips} {t('pts')})
                     </span>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )}
 
@@ -2581,17 +2618,18 @@ export function GameScreen({ tableGradient, tableBorder }: GameScreenProps) {
                 </div>
               ) : (
                 <div className="pt-1.5 border-t border-emerald-500/20 grid grid-cols-2 gap-1.5 text-xs font-black">
-                  {seatLabels.map((s) => (
+                  {seatLabels.map((s) => {
+                    const sTone = PLAYER_TONE_STYLES[getSeatTone(s.seat)]
+                    return (
                     <div
                       key={`sc-${s.seat}`}
-                      className={`flex justify-between px-2 py-1 rounded-lg bg-black/30 ${
-                        s.seat === 0 ? 'text-emerald-300' : 'text-rose-300'
-                      }`}
+                      className={`flex justify-between px-2 py-1 rounded-lg bg-black/30 ${sTone.nameActiveClass}`}
                     >
                       <span>{s.short}:</span>
                       <span>{scores[s.seat] ?? 0}</span>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>

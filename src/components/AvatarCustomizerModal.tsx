@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -66,6 +67,7 @@ function AvatarCustomizerModalBody({
   onApplyCustomPhoto,
   onApplyFrame,
 }: AvatarCustomizerModalProps) {
+  const { t } = useTranslation()
   const [tab, setTab] = useState<'avatars' | 'frames'>('avatars')
   const [uploading, setUploading] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -89,7 +91,7 @@ function AvatarCustomizerModalBody({
     setNotice(null)
 
     if (isGuest || !userId) {
-      setErrorMsg('Şəxsi şəkil yükləmək üçün hesabınıza daxil olun.')
+      setErrorMsg(t('avatar_login_required'))
       return
     }
 
@@ -98,12 +100,12 @@ function AvatarCustomizerModalBody({
     setUploading(false)
 
     if (res.error || !res.url) {
-      setErrorMsg(res.error ?? 'Şəkil yüklənə bilmədi.')
+      setErrorMsg(res.error ?? t('avatar_upload_failed'))
       return
     }
 
     onApplyCustomPhoto(res.url)
-    setNotice('Şəxsi profil şəkliniz uğurla yeniləndi!')
+    setNotice(t('avatar_upload_success'))
   }
 
   return (
@@ -131,11 +133,11 @@ function AvatarCustomizerModalBody({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 text-xs font-extrabold transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Geri</span>
+                <span>{t('back_label')}</span>
               </button>
 
               <div className="text-xs font-black uppercase tracking-widest text-amber-300">
-                Profil Şəkli və Çərçivə
+                {t('avatar_modal_title')}
               </div>
 
               <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-black tabular-nums">
@@ -158,7 +160,7 @@ function AvatarCustomizerModalBody({
                 </div>
                 <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1 mt-0.5">
                   <Trophy className="w-3 h-3" />
-                  <span>{rating} ELO • Səviyyə & Qəpik Kolleksiyası</span>
+                  <span>{rating} ELO • {t('avatar_collection_sub')}</span>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
                   <input
@@ -179,7 +181,7 @@ function AvatarCustomizerModalBody({
                     ) : (
                       <Upload className="w-3.5 h-3.5" />
                     )}
-                    <span>Öz Şəklini Yüklə</span>
+                    <span>{t('upload_own_photo')}</span>
                   </button>
                   {avatarUrl && (
                     <button
@@ -187,7 +189,7 @@ function AvatarCustomizerModalBody({
                       onClick={() => onApplyAvatarPreset(avatarId)}
                       className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-100 text-[11px] font-bold transition cursor-pointer"
                     >
-                      Fiqura qayıt
+                      {t('back_to_preset')}
                     </button>
                   )}
                 </div>
@@ -205,7 +207,7 @@ function AvatarCustomizerModalBody({
                 }`}
               >
                 <Camera className="w-3.5 h-3.5" />
-                <span>Fiqurlar ({AVATAR_PRESETS.length})</span>
+                <span>{t('avatars_tab')} ({AVATAR_PRESETS.length})</span>
               </button>
               <button
                 type="button"
@@ -217,7 +219,7 @@ function AvatarCustomizerModalBody({
                 }`}
               >
                 <Frame className="w-3.5 h-3.5" />
-                <span>Çərçivələr ({PROFILE_FRAMES.length})</span>
+                <span>{t('frames_tab')} ({PROFILE_FRAMES.length})</span>
               </button>
             </div>
           </div>
@@ -270,9 +272,9 @@ function AvatarCustomizerModalBody({
                           </div>
                           <div className="text-[10px] font-bold text-emerald-200/70 truncate mt-0.5">
                             {preset.unlock.type === 'free'
-                              ? 'Ödənişsiz'
+                              ? t('free_label')
                               : preset.unlock.type === 'coins'
-                                ? `${preset.unlock.price} qəpik`
+                                ? `${preset.unlock.price} ${t('coins_unit').toLowerCase()}`
                                 : preset.unlock.rankLabel}
                           </div>
                         </div>
@@ -281,7 +283,7 @@ function AvatarCustomizerModalBody({
                       {selected ? (
                         <div className="py-1.5 px-2.5 rounded-xl bg-amber-400 text-[#052219] text-[11px] font-black flex items-center justify-center gap-1">
                           <Check className="w-3.5 h-3.5" />
-                          <span>Seçilib</span>
+                          <span>{t('selected_label')}</span>
                         </div>
                       ) : unlocked ? (
                         <button
@@ -289,11 +291,11 @@ function AvatarCustomizerModalBody({
                           onClick={() => {
                             setErrorMsg(null)
                             onApplyAvatarPreset(preset.id)
-                            setNotice(`${preset.name} avatarı seçildi.`)
+                            setNotice(t('avatar_selected_notice', { name: preset.name }))
                           }}
                           className="py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-extrabold transition cursor-pointer"
                         >
-                          Seç
+                          {t('select_btn')}
                         </button>
                       ) : preset.unlock.type === 'coins' ? (
                         <button
@@ -307,12 +309,12 @@ function AvatarCustomizerModalBody({
                               preset.name,
                             )
                             if (!ok) {
-                              setErrorMsg('Kifayət qədər qəpik yoxdur.')
+                              setErrorMsg(t('not_enough_coins'))
                               return
                             }
                             setErrorMsg(null)
                             onApplyAvatarPreset(preset.id)
-                            setNotice(`${preset.name} alındı və tətbiq olundu!`)
+                            setNotice(t('avatar_bought_notice', { name: preset.name }))
                           }}
                           className={`py-1.5 px-2.5 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 transition ${
                             canAfford
@@ -321,7 +323,7 @@ function AvatarCustomizerModalBody({
                           }`}
                         >
                           <Coins className="w-3 h-3" />
-                          <span>Al ({preset.unlock.price})</span>
+                          <span>{t('buy_btn')} ({preset.unlock.price})</span>
                         </button>
                       ) : (
                         <div className="py-1.5 px-2 rounded-xl bg-black/40 border border-white/10 text-emerald-200/60 text-[10px] font-extrabold flex items-center justify-center gap-1">
@@ -387,14 +389,14 @@ function AvatarCustomizerModalBody({
                           </div>
                           <div className="mt-0.5 text-[10px] font-extrabold">
                             {frame.unlock.type === 'free' ? (
-                              <span className="text-emerald-300">İlk səviyyə</span>
+                              <span className="text-emerald-300">{t('starter_tier_label')}</span>
                             ) : frame.unlock.type === 'coins' ? (
                               <span className="text-amber-300">
-                                Qəpiklə • {frame.unlock.price} qəpik
+                                {frame.unlock.price} {t('coins_unit').toLowerCase()}
                               </span>
                             ) : (
                               <span className="text-sky-300">
-                                Səviyyə • {frame.unlock.rankLabel}
+                                {frame.unlock.rankLabel}
                               </span>
                             )}
                           </div>
@@ -405,7 +407,7 @@ function AvatarCustomizerModalBody({
                         {selected ? (
                           <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-[#052219] text-[11px] font-black inline-flex items-center gap-1">
                             <Check className="w-3.5 h-3.5" />
-                            <span>Aktiv</span>
+                            <span>{t('active_label')}</span>
                           </span>
                         ) : unlocked ? (
                           <button
@@ -413,11 +415,11 @@ function AvatarCustomizerModalBody({
                             onClick={() => {
                               setErrorMsg(null)
                               onApplyFrame(frame.id)
-                              setNotice(`${frame.name} çərçivəsi aktiv edildi.`)
+                              setNotice(t('frame_applied_notice', { name: frame.name }))
                             }}
                             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-extrabold transition cursor-pointer"
                           >
-                            Tax
+                            {t('equip_btn')}
                           </button>
                         ) : frame.unlock.type === 'coins' ? (
                           <button
@@ -431,12 +433,12 @@ function AvatarCustomizerModalBody({
                                 frame.name,
                               )
                               if (!ok) {
-                                setErrorMsg('Kifayət qədər qəpik yoxdur.')
+                                setErrorMsg(t('not_enough_coins'))
                                 return
                               }
                               setErrorMsg(null)
                               onApplyFrame(frame.id)
-                              setNotice(`${frame.name} çərçivəsi alındı!`)
+                              setNotice(t('frame_bought_notice', { name: frame.name }))
                             }}
                             className={`px-3 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 transition ${
                               canAfford

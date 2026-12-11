@@ -2,15 +2,29 @@
 <html lang="az">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DOMINO PRO</title>
+    <meta
+      name="description"
+      content="Peşəkar Onlayn və Klassik Domino Platforması — 1v1, 2v2, 3 və 4 nəfərlik rejimlərlə oyna."
+    />
+    <meta property="og:title" content="DOMINO PRO" />
+    <meta
+      property="og:description"
+      content="Peşəkar Onlayn və Klassik Domino Platforması"
+    />
     <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#064e3b" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
-</head>
+    <meta name="theme-color" content="#064e3b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DOMINO PRO" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));}</script>
-</body>
+  </body>
 </html>

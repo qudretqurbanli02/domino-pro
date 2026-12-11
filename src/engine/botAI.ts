@@ -6,6 +6,7 @@ import type {
   PlacedArmTile,
 } from '../types/domino'
 import { getPlayableSides } from './dominoEngine'
+import { getMandatoryOpeningTileId } from './dominoRules'
 import { calculateOpenEndsBonus } from './variantRules'
 
 export type BotAction =
@@ -224,7 +225,14 @@ export function chooseBotAction(
     context?.rightArm ?? [],
   )
 
-  for (const tile of hand) {
+  const isOpeningBoard = leftEnd === null && rightEnd === null
+  const mandatoryOpeningId = isOpeningBoard ? getMandatoryOpeningTileId(hand) : null
+  const candidateHand =
+    isOpeningBoard && mandatoryOpeningId
+      ? hand.filter((t) => t.id === mandatoryOpeningId)
+      : hand
+
+  for (const tile of candidateHand) {
     const sides = getPlayableSides(tile, leftEnd, rightEnd)
     const remainingHand = hand.filter((t) => t.id !== tile.id)
     for (const side of sides) {

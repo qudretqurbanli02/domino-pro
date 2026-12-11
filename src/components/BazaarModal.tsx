@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Layers, X } from 'lucide-react'
 import { DominoTile } from './DominoTile'
@@ -103,9 +104,15 @@ export function BazaarModal({
   onPickTile,
   onClose,
 }: BazaarModalProps) {
+  const { t } = useTranslation()
   const [flight, setFlight] = useState<FlightState | null>(null)
   const flipTimerRef = useRef<number | null>(null)
   const landTimerRef = useRef<number | null>(null)
+  const latestTilesRef = useRef(tiles)
+
+  useEffect(() => {
+    latestTilesRef.current = tiles
+  }, [tiles])
 
   const clearTimers = () => {
     if (flipTimerRef.current) {
@@ -198,9 +205,11 @@ export function BazaarModal({
 
     landTimerRef.current = window.setTimeout(() => {
       landTimerRef.current = null
-      const pickIdx = realIdx
+      const liveIdx = latestTilesRef.current.findIndex((t) => t.id === slotTile.id)
       setFlight(null)
-      onPickTile(pickIdx)
+      if (liveIdx >= 0) {
+        onPickTile(liveIdx)
+      }
     }, 920)
   }
 
@@ -235,12 +244,12 @@ export function BazaarModal({
                   </div>
                   <div>
                     <h3 className="text-sm sm:text-base font-black text-amber-300">
-                      Bazardan bir daş seç
+                      {t('bazaar_pick_title')}
                     </h3>
                     {leftEnd !== null && rightEnd !== null && (
                       <p className="text-[11px] text-emerald-100/80">
-                        Masadakı açıq uclar:{' '}
-                        <strong className="text-amber-300">{leftEnd}</strong> və{' '}
+                        {t('bazaar_open_ends')}:{' '}
+                        <strong className="text-amber-300">{leftEnd}</strong> /{' '}
                         <strong className="text-amber-300">{rightEnd}</strong>
                       </p>
                     )}
@@ -249,13 +258,13 @@ export function BazaarModal({
 
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-1 rounded-xl bg-black/40 border border-white/10 text-xs font-extrabold text-amber-300">
-                    {tiles.length} daş
+                    {tiles.length} {t('tiles_unit')}
                   </span>
                   <button
                     type="button"
                     disabled={flight !== null}
                     onClick={onClose}
-                    title="Masaya bax"
+                    title={t('bazaar_look_board')}
                     className="p-1.5 rounded-xl bg-black/40 hover:bg-black/60 border border-white/15 text-emerald-100 disabled:opacity-40 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -275,8 +284,8 @@ export function BazaarModal({
                   }`}
                 >
                   {flight.matched
-                    ? `Açılan daş: [${flight.tile.a} | ${flight.tile.b}] — Masaya uyğundur!`
-                    : `Açılan daş: [${flight.tile.a} | ${flight.tile.b}] — Uyğun gəlmədi`}
+                    ? `${t('bazaar_drawn_tile')}: [${flight.tile.a} | ${flight.tile.b}] — ${t('bazaar_tile_matches')}`
+                    : `${t('bazaar_drawn_tile')}: [${flight.tile.a} | ${flight.tile.b}] — ${t('bazaar_tile_mismatch')}`}
                 </motion.div>
               ) : (
                 hintMessage && (
@@ -315,6 +324,7 @@ export function BazaarModal({
                       <motion.button
                         key={slotTile.id}
                         type="button"
+                        aria-label={`${t('bazaar')} #${slotIdx + 1}`}
                         disabled={flight !== null}
                         whileHover={
                           flight === null ? { y: -4, scale: 1.06 } : undefined
@@ -362,7 +372,7 @@ export function BazaarModal({
               </div>
 
               <p className="text-center text-[11px] text-emerald-200/75 mt-2.5">
-                İstədiyiniz daşa toxunaraq çevirin
+                {t('bazaar_tap_flip')}
               </p>
             </motion.div>
           </motion.div>

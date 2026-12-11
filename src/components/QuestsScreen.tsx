@@ -20,14 +20,14 @@ import {
 import { useAppStore, loadPersistedComponentState, savePersistedComponentState, getLocalCalendarDateKey, getLockedCheckInDisplayDay } from '../store/useAppStore'
 
 const WHEEL_SECTORS = [
-  { label: '+15', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
-  { label: '+60', sub: 'Qəpik', fill: '#d97706', text: '#ffffff' },
-  { label: '+30', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
-  { label: '2X', sub: 'BONUS', fill: '#0284c7', text: '#ffffff' },
-  { label: '+45', sub: 'Qəpik', fill: '#0b4a38', text: '#fde68a' },
-  { label: '+150', sub: 'SUPER', fill: '#7e22ce', text: '#ffffff' },
-  { label: '+20', sub: 'Qəpik', fill: '#063729', text: '#6ee7b7' },
-  { label: '+300', sub: 'JACKPOT', fill: '#f59e0b', text: '#041d15' },
+  { label: '+15', subKey: 'wheel_sector_coins', fill: '#0b4a38', text: '#fde68a' },
+  { label: '+60', subKey: 'wheel_sector_coins', fill: '#d97706', text: '#ffffff' },
+  { label: '+30', subKey: 'wheel_sector_coins', fill: '#063729', text: '#6ee7b7' },
+  { label: '2X', subKey: 'wheel_sector_bonus', fill: '#0284c7', text: '#ffffff' },
+  { label: '+45', subKey: 'wheel_sector_coins', fill: '#0b4a38', text: '#fde68a' },
+  { label: '+150', subKey: 'wheel_sector_super', fill: '#7e22ce', text: '#ffffff' },
+  { label: '+20', subKey: 'wheel_sector_coins', fill: '#063729', text: '#6ee7b7' },
+  { label: '+300', subKey: 'wheel_sector_jackpot', fill: '#f59e0b', text: '#041d15' },
 ]
 
 const DAILY_STREAK_REWARDS = [
@@ -42,8 +42,8 @@ const DAILY_STREAK_REWARDS = [
 
 const LED_ANGLES = Array.from({ length: 16 }, (_, i) => i * 22.5)
 
-function formatDuration(ms: number): string {
-  if (ms <= 0) return 'Hazırdır!'
+function formatDuration(ms: number, readyLabel: string): string {
+  if (ms <= 0) return readyLabel
   const totalSec = Math.floor(ms / 1000)
   const h = Math.floor(totalSec / 3600)
   const m = Math.floor((totalSec % 3600) / 60)
@@ -55,7 +55,7 @@ function getQuestVisual(questId: string) {
   if (questId.includes('online')) {
     return {
       icon: Users,
-      badge: 'Onlayn',
+      badgeKey: 'quest_badge_online',
       badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/35',
       iconBox: 'from-sky-400/25 to-blue-600/20 border-sky-400/40 text-sky-300',
     }
@@ -63,7 +63,7 @@ function getQuestVisual(questId: string) {
   if (questId.includes('hard') || questId.includes('wins-15')) {
     return {
       icon: Shield,
-      badge: 'Usta',
+      badgeKey: 'quest_badge_master',
       badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-400/35',
       iconBox: 'from-purple-400/25 to-fuchsia-600/20 border-purple-400/40 text-purple-300',
     }
@@ -71,7 +71,7 @@ function getQuestVisual(questId: string) {
   if (questId.includes('streak')) {
     return {
       icon: Flame,
-      badge: 'Seriya',
+      badgeKey: 'quest_badge_streak',
       badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-400/35',
       iconBox: 'from-orange-400/25 to-red-600/20 border-orange-400/40 text-orange-300',
     }
@@ -79,14 +79,14 @@ function getQuestVisual(questId: string) {
   if (questId.includes('variants')) {
     return {
       icon: Target,
-      badge: 'Növlər',
+      badgeKey: 'quest_badge_variants',
       badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-400/35',
       iconBox: 'from-teal-400/25 to-emerald-600/20 border-teal-400/40 text-teal-300',
     }
   }
   return {
     icon: Trophy,
-    badge: 'Gündəlik',
+    badgeKey: 'quest_badge_daily',
     badgeClass: 'bg-amber-400/20 text-amber-300 border-amber-400/35',
     iconBox: 'from-amber-400/25 to-yellow-600/20 border-amber-400/40 text-amber-300',
   }
@@ -115,6 +115,8 @@ export function QuestsScreen({
   const { t } = useTranslation()
   const {
     economy,
+    heldWheelCoins,
+    setHeldWheelCoins,
     claimDailyLogin,
     claimFreeChest,
     claimQuestReward,
@@ -141,8 +143,11 @@ export function QuestsScreen({
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
+    return () => {
+      window.clearInterval(timer)
+      setHeldWheelCoins(0)
+    }
+  }, [setHeldWheelCoins])
 
   const todayKey = getLocalCalendarDateKey()
   const dailyLoginReady = economy.lastDailyClaimDate !== todayKey
@@ -172,6 +177,7 @@ export function QuestsScreen({
     const result = spinLuckyWheel()
     if (!result.ok) return
 
+    setHeldWheelCoins(result.rewardCoins)
     setIsSpinning(true)
     const sliceDeg = 360 / WHEEL_SECTORS.length
     const targetAngle = 360 - (result.sectorIndex * sliceDeg + sliceDeg / 2)
@@ -181,14 +187,15 @@ export function QuestsScreen({
     setWheelRotation(nextRotation)
 
     window.setTimeout(() => {
+      setHeldWheelCoins(0)
       setIsSpinning(false)
       setRewardPopup({
-        title: result.label === '+300' ? 'JACKPOT UDUŞU!' : 'Bəxt Çarxı Mükafatı!',
+        title: result.label === '+300' ? t('wheel_jackpot_title') : t('wheel_reward_title'),
         subtitle: result.isDoubleBoost
-          ? 'Qəpik balansınıza əlavə olundu və növbəti qələbə üçün 2X Qəpik aktivləşdi!'
-          : 'Mükafat balansınıza dərhal əlavə edildi.',
+          ? t('wheel_boost_sub')
+          : t('wheel_reward_sub'),
         coins: result.rewardCoins,
-        extra: result.isDoubleBoost ? '2X Qəpik Kartı Aktivdir' : undefined,
+        extra: result.isDoubleBoost ? t('wheel_boost_badge') : undefined,
       })
     }, 3600)
   }
@@ -197,8 +204,8 @@ export function QuestsScreen({
     const res = claimFreeChest()
     if (!res.ok) return
     setRewardPopup({
-      title: 'Kömək Sandığı Açıldı!',
-      subtitle: 'Hər 4 saatdan bir pulsuz Qəpik sandığı götürə bilərsiniz.',
+      title: t('chest_opened_title'),
+      subtitle: t('chest_opened_sub'),
       coins: res.reward,
     })
   }
@@ -208,8 +215,8 @@ export function QuestsScreen({
     if (!res.ok) return
     const claimedDay = res.day ?? displayStreakDay
     setRewardPopup({
-      title: `${claimedDay}-ci Gün Mükafatı!`,
-      subtitle: 'Ardıcıl hər gün daxil olaraq daha böyük Qəpik qazanın.',
+      title: t('daily_day_reward_title', { day: claimedDay }),
+      subtitle: t('daily_day_reward_sub'),
       coins: res.reward,
     })
   }
@@ -218,7 +225,7 @@ export function QuestsScreen({
     const res = claimQuestReward(questId)
     if (!res.ok) return
     setRewardPopup({
-      title: 'Tapşırıq Tamamlandı!',
+      title: t('quest_done_popup_title'),
       subtitle: questTitle,
       coins: res.reward,
     })
@@ -228,12 +235,14 @@ export function QuestsScreen({
     const res = claimDailyMasterBonus()
     if (!res.ok) return
     setRewardPopup({
-      title: 'Gündəlik Böyük Sandıq!',
-      subtitle: 'Bütün gündəlik tapşırıqları tamamladığınız üçün xüsusi mükafat!',
+      title: t('daily_master_popup_title'),
+      subtitle: t('daily_master_popup_sub'),
       coins: res.reward,
-      extra: '+1 Bəxt Çarxı Bileti',
+      extra: t('daily_master_popup_extra'),
     })
   }
+
+  const displayedQuestCoins = Math.max(0, economy.coins - heldWheelCoins)
 
   return (
     <motion.div
@@ -262,7 +271,7 @@ export function QuestsScreen({
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-300 to-yellow-500 tabular-nums leading-none">
-                  {economy.coins.toLocaleString()}
+                  {displayedQuestCoins.toLocaleString()}
                 </span>
                 <span className="text-xs font-black text-amber-200/90">{t('coins_unit')}</span>
               </div>
@@ -305,7 +314,7 @@ export function QuestsScreen({
                 <span>
                   {freeChestReady
                     ? t('chest_ready_desc')
-                    : `${t('next_chest_prefix')}: ${formatDuration(chestRemainingMs)}`}
+                    : `${t('next_chest_prefix')}: ${formatDuration(chestRemainingMs, t('ready_now'))}`}
                 </span>
               </div>
             </div>
@@ -346,7 +355,7 @@ export function QuestsScreen({
                 ? t('free_spin_ready')
                 : economy.spinTickets > 0
                   ? `${economy.spinTickets}`
-                  : formatDuration(spinRemainingMs)}
+                  : formatDuration(spinRemainingMs, t('ready_now'))}
             </span>
           </div>
         </div>
@@ -445,7 +454,7 @@ export function QuestsScreen({
                           opacity="0.9"
                           fontFamily="system-ui, sans-serif"
                         >
-                          {sec.sub}
+                          {t(sec.subKey)}
                         </text>
                       </g>
                     </g>
@@ -465,7 +474,7 @@ export function QuestsScreen({
                   : 'bg-gradient-to-b from-[#0d4635] to-[#041d15] border-amber-400/40 text-amber-200/70 cursor-not-allowed'
               }`}
             >
-              {isSpinning ? '...' : 'FIRLAT'}
+              {isSpinning ? '...' : t('wheel_spin_short')}
             </button>
           </div>
 
@@ -473,13 +482,13 @@ export function QuestsScreen({
           <div className="w-full flex-1 min-w-0 space-y-2.5">
             <div className="p-3 rounded-2xl bg-black/35 border border-white/10 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-white">Böyük Uduş Sektorları</span>
+                <span className="text-xs font-black text-white">{t('wheel_sectors_title')}</span>
                 <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-[10px] font-black text-amber-300">
-                  8 Mükafat
+                  {t('wheel_rewards_count')}
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/80 leading-relaxed">
-                Çarxı fırladıb <span className="text-amber-300 font-black">+300 Qəpik Jackpot</span>, <span className="text-purple-300 font-black">+150 Super</span> və ya <span className="text-sky-300 font-black">2X Qəpik</span> kartı qazanın!
+                {t('wheel_promo_desc')}
               </p>
             </div>
 
@@ -496,12 +505,12 @@ export function QuestsScreen({
               <Zap className="w-4 h-4 fill-current" />
               <span>
                 {isSpinning
-                  ? 'Çarx Fırlanır...'
+                  ? t('wheel_spinning')
                   : freeSpinReady
-                    ? 'Pulsuz Fırlat'
+                    ? t('wheel_spin_free')
                     : economy.spinTickets > 0
-                      ? `Biletlə Fırlat (${economy.spinTickets})`
-                      : `Növbəti: ${formatDuration(spinRemainingMs)}`}
+                      ? t('wheel_spin_ticket', { count: economy.spinTickets })
+                      : t('wheel_next_in', { time: formatDuration(spinRemainingMs, t('ready_now')) })}
               </span>
             </button>
           </div>
@@ -513,10 +522,10 @@ export function QuestsScreen({
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-black text-white flex items-center gap-1.5">
             <Calendar className="w-4 h-4 text-amber-300" />
-            <span>7 Günlük Giriş Təqvimi</span>
+            <span>{t('daily_calendar_title')}</span>
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[11px] font-black text-amber-300">
-            Gün {displayStreakDay}/7
+            {t('daily_calendar_progress', { day: displayStreakDay })}
           </span>
         </div>
 
@@ -540,7 +549,7 @@ export function QuestsScreen({
                 }`}
               >
                 <span className="text-[9px] font-black text-emerald-200/80">
-                  G{item.day}
+                  {t('daily_day_short', { day: item.day })}
                 </span>
 
                 {isPast || isClaimedToday ? (
@@ -572,8 +581,8 @@ export function QuestsScreen({
           }`}
         >
           {dailyLoginReady
-            ? `Bugünkü Mükafatı Götür (+${DAILY_STREAK_REWARDS[displayStreakDay - 1]?.coins ?? 15} Qəpik)`
-            : 'Bugünkü Giriş Mükafatı Götürülüb ✓'}
+            ? t('daily_claim_today', { coins: DAILY_STREAK_REWARDS[displayStreakDay - 1]?.coins ?? 15 })
+            : t('daily_claimed_today')}
         </button>
       </div>
 
@@ -673,16 +682,16 @@ export function QuestsScreen({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-black text-white truncate">
-                          {q.title}
+                          {t(`quest_${q.id}_title`, { defaultValue: q.title })}
                         </span>
                         <span
                           className={`text-[9px] font-black px-1.5 py-0.5 rounded-md border shrink-0 ${vis.badgeClass}`}
                         >
-                          {vis.badge}
+                          {t(vis.badgeKey)}
                         </span>
                       </div>
                       <p className="text-[11px] text-emerald-200/75 mt-0.5 leading-snug">
-                        {q.desc}
+                        {t(`quest_${q.id}_desc`, { defaultValue: q.desc })}
                       </p>
                     </div>
                   </div>
@@ -695,7 +704,12 @@ export function QuestsScreen({
                   ) : done ? (
                     <button
                       type="button"
-                      onClick={() => handleClaimQuest(q.id, q.title)}
+                      onClick={() =>
+                        handleClaimQuest(
+                          q.id,
+                          t(`quest_${q.id}_title`, { defaultValue: q.title }),
+                        )
+                      }
                       className="shrink-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 text-[#041d15] text-xs font-black shadow transition active:scale-95 cursor-pointer"
                     >
                       {t('quest_claim_btn', { coins: q.rewardCoins })}
@@ -757,7 +771,7 @@ export function QuestsScreen({
                   {rewardPopup.title}
                 </h3>
                 <div className="text-3xl font-black text-amber-300 tabular-nums">
-                  +{rewardPopup.coins} Qəpik
+                  +{rewardPopup.coins} {t('coins_unit')}
                 </div>
                 {rewardPopup.extra && (
                   <div className="inline-block px-3 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/45 text-[11px] font-black text-sky-200">
@@ -774,7 +788,7 @@ export function QuestsScreen({
                 onClick={() => setRewardPopup(null)}
                 className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 text-[#041d15] font-black text-xs shadow-lg cursor-pointer"
               >
-                Əla!
+                {t('popup_awesome')}
               </button>
             </motion.div>
           </motion.div>
